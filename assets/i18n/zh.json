@@ -801,6 +801,7 @@
   "ui.mark_unread": "标记为未读",
   "ui.format": "格式",
   "rss.syncing": "正在同步",
+  "rss.sync_paused": "已暂停",
   "ui.fetching": "正在抓取",
   "ui.article": "正文",
   "ui.text_size": "正文字号",

@@ -446,6 +446,10 @@ class SubscriptionCard extends StatelessWidget {
                       tr('ui.no_unread'),
                       style: TextStyle(fontSize: 11.5, color: c.faint),
                     ),
+                  if (!feed.syncEnabled) ...[
+                    const SizedBox(width: 6),
+                    const SyncPausedPill(),
+                  ],
                   const Spacer(),
                   if (failed)
                     Icon(Icons.error_outline, size: 14, color: c.danger),
@@ -562,6 +566,38 @@ class UnreadPill extends StatelessWidget {
           fontWeight: FontWeight.w600,
           color: c.accent,
         ),
+      ),
+    );
+  }
+}
+
+/// 暂停同步的订阅源徽标。
+class SyncPausedPill extends StatelessWidget {
+  const SyncPausedPill({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: c.muted.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.pause_circle_outline, size: 12, color: c.muted),
+          const SizedBox(width: 3),
+          Text(
+            tr('rss.sync_paused'),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: c.muted,
+            ),
+          ),
+        ],
       ),
     );
   }

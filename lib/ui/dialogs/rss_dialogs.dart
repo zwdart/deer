@@ -913,15 +913,17 @@ Future<void> _exportFile(
   }
   String saved;
   if (target == null) {
-    saved = await rss.writeExport(filename, content);
-  } else {
-    saved = target.path;
     try {
-      await File(saved).writeAsString(content);
+      saved = await rss.writeExport(filename, content);
     } catch (e) {
       if (context.mounted) showAppSnack(context, trf('ui.could_not_write__arg_0', ['$e']));
       return;
     }
+  } else {
+    // saveFile(bytes:) 已在各平台写入文件。Android 返回的是 content URI 的
+    // 路径片段（如 /document/primary:Download/x.opml），用 dart:io 再写一次
+    // 会抛 PathNotFoundException。
+    saved = target.scheme == 'file' ? target.toFilePath() : target.path;
   }
   if (context.mounted) showAppSnack(context, '${tr('ui.exported_to')}$saved');
 }

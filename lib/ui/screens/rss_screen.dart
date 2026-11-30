@@ -278,6 +278,11 @@ class _RssScreenState extends State<RssScreen> {
   Widget _buildFeeds(RssController rss) {
     final c = appColors(context);
     final folders = rss.folders;
+    // 暂停同步的源排在最后，其余保持原有顺序。
+    final feeds = [
+      ...rss.feeds.where((f) => f.syncEnabled),
+      ...rss.feeds.where((f) => !f.syncEnabled),
+    ];
     return RefreshIndicator(
       onRefresh: () => rss.syncAll(),
       child: CustomScrollView(
@@ -314,7 +319,7 @@ class _RssScreenState extends State<RssScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    trf('ui.arg_0__items', [rss.feeds.length]),
+                    trf('ui.arg_0__items', [feeds.length]),
                     style: TextStyle(fontSize: 11.5, color: c.faint),
                   ),
                   const SizedBox(width: 4),
@@ -326,16 +331,16 @@ class _RssScreenState extends State<RssScreen> {
               ),
             ),
           ),
-          if (rss.feeds.isEmpty)
+          if (feeds.isEmpty)
             const SliverToBoxAdapter(
               child: SizedBox(height: 120),
             )
           else
             _cardsGrid(
-              count: rss.feeds.length + 1,
+              count: feeds.length + 1,
               builder: (context, index) {
-                if (index == rss.feeds.length) return const _AddFeedTile();
-                final feed = rss.feeds[index];
+                if (index == feeds.length) return const _AddFeedTile();
+                final feed = feeds[index];
                 return SubscriptionCard(
                   feed: feed,
                   onTap: () => rss.openScope(RssScope.feed, feedId: feed.id),

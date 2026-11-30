@@ -801,6 +801,7 @@
   "ui.mark_unread": "Mark unread",
   "ui.format": "Format",
   "rss.syncing": "Syncing",
+  "rss.sync_paused": "Paused",
   "ui.fetching": "Fetching",
   "ui.article": "Article",
   "ui.text_size": "Text size",
