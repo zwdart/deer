@@ -105,6 +105,13 @@ jobs:
           storeFile=upload-keystore.jks
           EOF
 
+      - name: Verify signing config
+        run: |
+          if [ ! -f android/key.properties ]; then
+            echo "::error::缺少签名配置，请在仓库 Secrets 设置 ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD"
+            exit 1
+          fi
+
       - run: flutter pub get
 
       - name: Build APKs + AAB (带网络重试)

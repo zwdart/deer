@@ -4,8 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:pasteboard/pasteboard.dart';
 
 class MobileBridge {
-  static const MethodChannel _channel =
-      MethodChannel('xin.dart.deer/mobile');
+  static const MethodChannel _channel = MethodChannel('xin.dart.deer/mobile');
 
   static bool get isMobile => Platform.isAndroid || Platform.isIOS;
 
@@ -36,7 +35,9 @@ class MobileBridge {
     }
     if (!isMobile) return null;
     try {
-      final result = await _channel.invokeMethod<Uint8List>('getClipboardImage');
+      final result = await _channel.invokeMethod<Uint8List>(
+        'getClipboardImage',
+      );
       return result;
     } catch (_) {
       return null;
@@ -57,6 +58,37 @@ class MobileBridge {
       return await _channel.invokeMethod<String>('deviceLabel');
     } catch (_) {
       return null;
+    }
+  }
+
+  /// 把已下载文件另存到公共下载目录 `Download/deer`，返回展示路径。
+  /// Android 10+ 走 MediaStore，无需存储权限；旧系统写入失败时返回 null。
+  static Future<String?> saveToPublicDownloads(
+    String path,
+    String name,
+    String mime,
+  ) async {
+    if (!Platform.isAndroid) return null;
+    try {
+      return await _channel.invokeMethod<String>('saveToPublicDownloads', {
+        'path': path,
+        'name': name,
+        'mime': mime,
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 打开接收文件所在目录。Android 打开公共 `Download/deer`，
+  /// iOS 打开应用 Documents 目录（需在 Files 中显示）。
+  static Future<bool> openFolder(String path) async {
+    if (!Platform.isAndroid && !Platform.isIOS) return false;
+    try {
+      return await _channel.invokeMethod<bool>('openFolder', {'path': path}) ??
+          false;
+    } catch (_) {
+      return false;
     }
   }
 }

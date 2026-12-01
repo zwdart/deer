@@ -14,6 +14,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/helpers.dart';
 import '../../core/i18n.dart';
 import '../../core/models.dart';
+import '../../services/folder_opener.dart';
 import '../../services/screenshot_service.dart';
 import '../../state/chat_controller.dart';
 import '../../state/chat_view_model.dart';
@@ -189,8 +190,12 @@ class _ChatScreenState extends State<ChatScreen> {
                           icon: Icons.waving_hand_outlined,
                           title: L10n.instance.tr('chat.start_chatting'),
                           message: conv.kind == ConvKind.group
-                              ? L10n.instance.tr('chat.send_the_first_message_to_the_devices_in_this_group')
-                              : L10n.instance.tr('chat.messages_are_sent_directly_over_the_lan_without_a_server'),
+                              ? L10n.instance.tr(
+                                  'chat.send_the_first_message_to_the_devices_in_this_group',
+                                )
+                              : L10n.instance.tr(
+                                  'chat.messages_are_sent_directly_over_the_lan_without_a_server',
+                                ),
                         )
                       : ListView.builder(
                           controller: _scroll,
@@ -304,12 +309,18 @@ class _ChatScreenState extends State<ChatScreen> {
     Peer? peer,
     List<String> typing,
   ) {
-    if (typing.isNotEmpty) return trf('chat.arg_0__is_typing', [typing.join('、')]);
+    if (typing.isNotEmpty) {
+      return trf('chat.arg_0__is_typing', [typing.join('、')]);
+    }
     if (conv.kind == ConvKind.group) {
       return trf('chat.arg_0__members', [conv.members.length]);
     }
     if (peer == null) return L10n.instance.tr('device.device_info_unavailable');
-    if (!peer.connected) return L10n.instance.tr('chat.offline_messages_will_be_sent_after_connecting');
+    if (!peer.connected) {
+      return L10n.instance.tr(
+        'chat.offline_messages_will_be_sent_after_connecting',
+      );
+    }
     return L10n.instance.tr(presenceLabelKey(peer.status));
   }
 
@@ -320,14 +331,14 @@ class _ChatScreenState extends State<ChatScreen> {
     _jumpToBottom();
   }
 
-  Future<void> _takeScreenshot(
-    BuildContext context,
-    ChatController c,
-  ) async {
+  Future<void> _takeScreenshot(BuildContext context, ChatController c) async {
     final bytes = await ScreenshotService.instance.capture();
     if (bytes == null) {
       if (context.mounted) {
-        showAppSnack(context, L10n.instance.tr('image.could_not_create_the_screenshot'));
+        showAppSnack(
+          context,
+          L10n.instance.tr('image.could_not_create_the_screenshot'),
+        );
       }
       return;
     }
@@ -386,8 +397,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     runSpacing: 8,
                     children: [
                       TextButton(
-                        onPressed: () =>
-                            Navigator.of(dialogContext).pop(),
+                        onPressed: () => Navigator.of(dialogContext).pop(),
                         child: Text(L10n.instance.tr('system.close')),
                       ),
                       OutlinedButton.icon(
@@ -412,7 +422,9 @@ class _ChatScreenState extends State<ChatScreen> {
                         onPressed: () =>
                             Navigator.of(dialogContext).pop('send'),
                         icon: const Icon(Icons.send_outlined, size: 17),
-                        label: Text(L10n.instance.tr('chat.send_to_current_chat')),
+                        label: Text(
+                          L10n.instance.tr('chat.send_to_current_chat'),
+                        ),
                       ),
                     ],
                   ),
@@ -433,7 +445,10 @@ class _ChatScreenState extends State<ChatScreen> {
         );
         if (path == null) {
           if (context.mounted) {
-            showAppSnack(context, L10n.instance.tr('image.could_not_save_the_screenshot_2'));
+            showAppSnack(
+              context,
+              L10n.instance.tr('image.could_not_save_the_screenshot_2'),
+            );
           }
           return;
         }
@@ -448,7 +463,10 @@ class _ChatScreenState extends State<ChatScreen> {
           }
         } catch (_) {
           if (context.mounted) {
-            showAppSnack(context, L10n.instance.tr('image.could_not_copy_the_screenshot_2'));
+            showAppSnack(
+              context,
+              L10n.instance.tr('image.could_not_copy_the_screenshot_2'),
+            );
           }
         }
         break;
@@ -481,7 +499,10 @@ class _ChatScreenState extends State<ChatScreen> {
           }
         } catch (e) {
           if (context.mounted) {
-            showAppSnack(context, '${L10n.instance.tr('image.could_not_save_the_screenshot')}$e');
+            showAppSnack(
+              context,
+              '${L10n.instance.tr('image.could_not_save_the_screenshot')}$e',
+            );
           }
         }
         break;
@@ -524,9 +545,7 @@ class _ChatScreenState extends State<ChatScreen> {
       case 'gallery':
         try {
           if (AppPlatform.isDesktop) {
-            final result = await FilePicker.pickFiles(
-              type: FileType.image,
-            );
+            final result = await FilePicker.pickFiles(type: FileType.image);
             final paths =
                 result.map((e) => e.path).whereType<String>().toList();
             if (paths.isNotEmpty) await c.sendFiles(paths);
@@ -536,28 +555,43 @@ class _ChatScreenState extends State<ChatScreen> {
             await c.sendFiles(images.map((e) => e.path).toList());
           }
         } catch (e) {
-          if (context.mounted) showAppSnack(context, trf('image.could_not_choose_image__arg_0', ['$e']));
+          if (context.mounted) {
+            showAppSnack(
+              context,
+              trf('image.could_not_choose_image__arg_0', ['$e']),
+            );
+          }
         }
         break;
       case 'camera':
         try {
-          final image =
-              await ImagePicker().pickImage(source: ImageSource.camera);
+          final image = await ImagePicker().pickImage(
+            source: ImageSource.camera,
+          );
           if (image == null) return;
           await c.sendFiles([image.path]);
         } catch (e) {
-          if (context.mounted) showAppSnack(context, trf('image.could_not_take_photo__arg_0', ['$e']));
+          if (context.mounted) {
+            showAppSnack(
+              context,
+              trf('image.could_not_take_photo__arg_0', ['$e']),
+            );
+          }
         }
         break;
       case 'file':
         try {
           final result = await FilePicker.pickFiles();
           if (result.isEmpty) return;
-          final paths =
-              result.map((e) => e.path).whereType<String>().toList();
+          final paths = result.map((e) => e.path).whereType<String>().toList();
           if (paths.isNotEmpty) await c.sendFiles(paths);
         } catch (e) {
-          if (context.mounted) showAppSnack(context, trf('ui.could_not_choose_file__arg_0', ['$e']));
+          if (context.mounted) {
+            showAppSnack(
+              context,
+              trf('ui.could_not_choose_file__arg_0', ['$e']),
+            );
+          }
         }
         break;
       case 'clipboard':
@@ -574,11 +608,21 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     final url = c.shareUrl();
     if (url.isEmpty) {
-      if (context.mounted) showAppSnack(context, L10n.instance.tr('share.file_sharing_is_off'));
+      if (context.mounted) {
+        showAppSnack(context, L10n.instance.tr('share.file_sharing_is_off'));
+      }
       return;
     }
-    await c.sendText('${L10n.instance.tr('share.i_shared_a_folder_with_zchat')}$url');
+    await c.sendText(
+      '${L10n.instance.tr('share.i_shared_a_folder_with_zchat')}$url',
+    );
     _jumpToBottom();
+  }
+
+  Future<String?> _ensureDownloaded(ChatController c, Message m) async {
+    final path = m.file?.path ?? '';
+    if (path.isNotEmpty && await File(path).exists()) return path;
+    return c.downloadMessage(m.convId, m.id);
   }
 
   Future<void> _download(
@@ -586,13 +630,9 @@ class _ChatScreenState extends State<ChatScreen> {
     ChatController c,
     Message m,
   ) async {
-    final path = m.file?.path ?? '';
-    if (path.isNotEmpty && await File(path).exists()) {
-      if (!context.mounted) return;
-      await _openPath(context, path, m.file?.mime ?? '');
-      return;
-    }
-    await c.downloadMessage(m.convId, m.id);
+    final saved = await _ensureDownloaded(c, m);
+    if (saved == null || saved.isEmpty || !context.mounted) return;
+    await _openPath(context, saved, m.file?.mime ?? '');
   }
 
   Future<void> _openImage(
@@ -622,14 +662,26 @@ class _ChatScreenState extends State<ChatScreen> {
     ChatController c,
     Message m,
   ) async {
-    await _download(context, c, m);
+    if (m.mine) {
+      await _download(context, c, m);
+      return;
+    }
+    final saved = await _ensureDownloaded(c, m);
+    if (saved == null || saved.isEmpty || !context.mounted) return;
+    await _openFolder(context, saved);
   }
 
-  Future<void> _openPath(
-    BuildContext context,
-    String path,
-    String mime,
-  ) async {
+  Future<void> _openFolder(BuildContext context, String path) async {
+    final opened = await FolderOpener.open(path);
+    if (!opened && context.mounted) {
+      showAppSnack(
+        context,
+        L10n.instance.tr('ui.could_not_open_download_folder'),
+      );
+    }
+  }
+
+  Future<void> _openPath(BuildContext context, String path, String mime) async {
     if (mime.toLowerCase().startsWith('image/')) {
       if (!context.mounted) return;
       await Navigator.of(context).push(
@@ -645,10 +697,15 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final result = await OpenFilex.open(path);
       if (result.type != ResultType.done && context.mounted) {
-        showAppSnack(context, trf('ui.could_not_open_file__arg_0', [result.message]));
+        showAppSnack(
+          context,
+          trf('ui.could_not_open_file__arg_0', [result.message]),
+        );
       }
     } catch (e) {
-      if (context.mounted) showAppSnack(context, trf('ui.could_not_open_file__arg_0', ['$e']));
+      if (context.mounted) {
+        showAppSnack(context, trf('ui.could_not_open_file__arg_0', ['$e']));
+      }
     }
   }
 
@@ -685,6 +742,12 @@ class _ChatScreenState extends State<ChatScreen> {
             icon: Icons.link,
             label: L10n.instance.tr('ui.copy_file_link'),
           ),
+          if (!m.mine && m.kind == MessageKind.file)
+            AdaptiveSheetAction(
+              value: 'open-downloads',
+              icon: Icons.folder_open,
+              label: L10n.instance.tr('chat.open_download_folder'),
+            ),
         ],
         if (m.mine)
           AdaptiveSheetAction(
@@ -704,7 +767,9 @@ class _ChatScreenState extends State<ChatScreen> {
     switch (action) {
       case 'copy':
         await Clipboard.setData(ClipboardData(text: m.text));
-        if (context.mounted) showAppSnack(context, L10n.instance.tr('ui.copied_2'));
+        if (context.mounted) {
+          showAppSnack(context, L10n.instance.tr('ui.copied_2'));
+        }
         break;
       case 'download':
         await _download(context, c, m);
@@ -712,7 +777,12 @@ class _ChatScreenState extends State<ChatScreen> {
       case 'share-file':
         final path = m.file?.path ?? '';
         if (path.isEmpty || !await File(path).exists()) {
-          if (context.mounted) showAppSnack(context, L10n.instance.tr('ui.download_the_file_first'));
+          if (context.mounted) {
+            showAppSnack(
+              context,
+              L10n.instance.tr('ui.download_the_file_first'),
+            );
+          }
           return;
         }
         await SharePlus.instance.share(
@@ -722,11 +792,26 @@ class _ChatScreenState extends State<ChatScreen> {
       case 'copy-link':
         final link = c.shareLinkForMessage(m);
         if (link.isEmpty) {
-          if (context.mounted) showAppSnack(context, L10n.instance.tr('ui.no_file_link_available'));
+          if (context.mounted) {
+            showAppSnack(
+              context,
+              L10n.instance.tr('ui.no_file_link_available'),
+            );
+          }
           return;
         }
         await Clipboard.setData(ClipboardData(text: link));
-        if (context.mounted) showAppSnack(context, L10n.instance.tr('ui.link_copied'));
+        if (context.mounted) {
+          showAppSnack(context, L10n.instance.tr('ui.link_copied'));
+        }
+        break;
+      case 'open-downloads':
+        final path = m.file?.path ?? '';
+        final target = path.isNotEmpty && await File(path).exists()
+            ? path
+            : c.paths.downloadDir;
+        if (!context.mounted) return;
+        await _openFolder(context, target);
         break;
       case 'recall':
         c.recallMessage(conv.id, m.id);
@@ -813,20 +898,31 @@ class _ChatScreenState extends State<ChatScreen> {
                       children: [
                         InfoRow(
                           label: L10n.instance.tr('ui.status'),
-                          value:
-                              L10n.instance.tr(presenceLabelKey(peer.status)),
+                          value: L10n.instance.tr(
+                            presenceLabelKey(peer.status),
+                          ),
                         ),
                         InfoRow(
                           label: L10n.instance.tr('device.address'),
-                          value: peer.addr.isEmpty ? L10n.instance.tr('ui.unknown') : peer.addr,
+                          value: peer.addr.isEmpty
+                              ? L10n.instance.tr('ui.unknown')
+                              : peer.addr,
                         ),
                         if (peer.platform.isNotEmpty)
-                          InfoRow(label: L10n.instance.tr('ui.platform'), value: peer.platform),
+                          InfoRow(
+                            label: L10n.instance.tr('ui.platform'),
+                            value: peer.platform,
+                          ),
                         if (peer.version.isNotEmpty)
-                          InfoRow(label: L10n.instance.tr('ui.version'), value: peer.version),
+                          InfoRow(
+                            label: L10n.instance.tr('ui.version'),
+                            value: peer.version,
+                          ),
                         InfoRow(
                           label: L10n.instance.tr('device.connect'),
-                          value: peer.connected ? L10n.instance.tr('device.connected') : L10n.instance.tr('device.not_connected'),
+                          value: peer.connected
+                              ? L10n.instance.tr('device.connected')
+                              : L10n.instance.tr('device.not_connected'),
                         ),
                       ],
                     ),
@@ -857,7 +953,10 @@ class _ChatScreenState extends State<ChatScreen> {
                             try {
                               await c.connectPeer(peer.id);
                               if (context.mounted) {
-                                showAppSnack(context, L10n.instance.tr('device.connecting'));
+                                showAppSnack(
+                                  context,
+                                  L10n.instance.tr('device.connecting'),
+                                );
                               }
                             } catch (e) {
                               if (context.mounted) {
@@ -866,21 +965,25 @@ class _ChatScreenState extends State<ChatScreen> {
                             }
                           },
                           icon: const Icon(Icons.wifi_tethering, size: 18),
-                          label: Text(peer.connected ? L10n.instance.tr('device.refresh_connection') : L10n.instance.tr('device.connect')),
+                          label: Text(
+                            peer.connected
+                                ? L10n.instance.tr('device.refresh_connection')
+                                : L10n.instance.tr('device.connect'),
+                          ),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
                   TextButton.icon(
-                    style: TextButton.styleFrom(
-                      foregroundColor: colors.danger,
-                    ),
+                    style: TextButton.styleFrom(foregroundColor: colors.danger),
                     onPressed: () async {
                       if (await confirmAction(
                         context,
                         title: L10n.instance.tr('chat.delete_chat_2'),
-                        message: L10n.instance.tr('chat.messages_on_this_device_will_be_deleted_the_device_will_remain_in_discover'),
+                        message: L10n.instance.tr(
+                          'chat.messages_on_this_device_will_be_deleted_the_device_will_remain_in_discover',
+                        ),
                         confirm: L10n.instance.tr('ui.delete'),
                         destructive: true,
                       )) {
@@ -975,9 +1078,11 @@ class _ChatScreenState extends State<ChatScreen> {
                               onPressed: () async {
                                 final candidates = c
                                     .sortedPeers()
-                                    .where((p) =>
-                                        p.id != c.profile.id &&
-                                        !current.members.contains(p.id))
+                                    .where(
+                                      (p) =>
+                                          p.id != c.profile.id &&
+                                          !current.members.contains(p.id),
+                                    )
                                     .toList();
                                 final draft = await showGroupDraftDialog(
                                   context,
@@ -986,12 +1091,12 @@ class _ChatScreenState extends State<ChatScreen> {
                                   confirm: L10n.instance.tr('ui.add'),
                                 );
                                 if (draft == null) return;
-                                c.addGroupMembers(
-                                  current.id,
-                                  draft.members,
-                                );
+                                c.addGroupMembers(current.id, draft.members);
                               },
-                              icon: const Icon(Icons.person_add_alt_1, size: 18),
+                              icon: const Icon(
+                                Icons.person_add_alt_1,
+                                size: 18,
+                              ),
                               label: Text(L10n.instance.tr('chat.add_members')),
                             ),
                           ),
@@ -1013,7 +1118,9 @@ class _ChatScreenState extends State<ChatScreen> {
                                 ),
                                 title: Text(
                                   member.id == c.profile.id
-                                      ? trf('ui.arg_0__me', [member.displayName])
+                                      ? trf('ui.arg_0__me', [
+                                          member.displayName,
+                                        ])
                                       : member.displayName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -1030,7 +1137,9 @@ class _ChatScreenState extends State<ChatScreen> {
                                 trailing: member.id == c.profile.id
                                     ? null
                                     : IconButton(
-                                        tooltip: L10n.instance.tr('chat.remove_from_group'),
+                                        tooltip: L10n.instance.tr(
+                                          'chat.remove_from_group',
+                                        ),
                                         icon: const Icon(
                                           Icons.person_remove_outlined,
                                           size: 20,
@@ -1038,16 +1147,20 @@ class _ChatScreenState extends State<ChatScreen> {
                                         onPressed: () async {
                                           if (await confirmAction(
                                             context,
-                                            title:
-                                                trf('chat.remove__arg_0__from_the_group', [member.displayName]),
-                                            confirm: L10n.instance.tr('ui.remove_4'),
+                                            title: trf(
+                                              'chat.remove__arg_0__from_the_group',
+                                              [member.displayName],
+                                            ),
+                                            confirm: L10n.instance.tr(
+                                              'ui.remove_4',
+                                            ),
                                             destructive: true,
                                           )) {
                                             c.removeGroupMember(
                                               current.id,
                                               member.id,
                                             );
-                                                      }
+                                          }
                                         },
                                       ),
                               ),
@@ -1064,7 +1177,9 @@ class _ChatScreenState extends State<ChatScreen> {
                             if (await confirmAction(
                               context,
                               title: L10n.instance.tr('chat.disband_group'),
-                              message: L10n.instance.tr('chat.all_members_will_be_notified_that_the_group_was_disbanded'),
+                              message: L10n.instance.tr(
+                                'chat.all_members_will_be_notified_that_the_group_was_disbanded',
+                              ),
                               confirm: L10n.instance.tr('ui.dissolve'),
                               destructive: true,
                             )) {
@@ -1184,26 +1299,42 @@ class _MoreMenu extends StatelessWidget {
       itemBuilder: (context) => [
         PopupMenuItem(
           value: 'pin',
-          child: Text(conversation.pinned ? L10n.instance.tr('chat.unpin') : L10n.instance.tr('chat.pin_chat')),
+          child: Text(
+            conversation.pinned
+                ? L10n.instance.tr('chat.unpin')
+                : L10n.instance.tr('chat.pin_chat'),
+          ),
         ),
         PopupMenuItem(
           value: 'mute',
-          child: Text(conversation.muted ? L10n.instance.tr('chat.unmute') : L10n.instance.tr('chat.mute_chat')),
+          child: Text(
+            conversation.muted
+                ? L10n.instance.tr('chat.unmute')
+                : L10n.instance.tr('chat.mute_chat'),
+          ),
         ),
         const PopupMenuDivider(),
-        PopupMenuItem(value: 'clear', child: Text(L10n.instance.tr('chat.clear_chat_history'))),
+        PopupMenuItem(
+          value: 'clear',
+          child: Text(L10n.instance.tr('chat.clear_chat_history')),
+        ),
         if (conversation.kind == ConvKind.group)
           PopupMenuItem(
             value: isOwner ? 'disband' : 'leave',
             child: Text(
-              isOwner ? L10n.instance.tr('chat.dissolve_group') : L10n.instance.tr('chat.leave_group'),
+              isOwner
+                  ? L10n.instance.tr('chat.dissolve_group')
+                  : L10n.instance.tr('chat.leave_group'),
               style: TextStyle(color: c.danger),
             ),
           )
         else
           PopupMenuItem(
             value: 'delete',
-            child: Text(L10n.instance.tr('chat.delete_chat'), style: TextStyle(color: c.danger)),
+            child: Text(
+              L10n.instance.tr('chat.delete_chat'),
+              style: TextStyle(color: c.danger),
+            ),
           ),
       ],
       icon: const Icon(Icons.more_horiz),
@@ -1248,8 +1379,10 @@ class _MessageRow extends StatelessWidget {
             Center(
               child: Container(
                 constraints: const BoxConstraints(maxWidth: 420),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: c.panel,
                   borderRadius: BorderRadius.circular(10),
@@ -1258,7 +1391,11 @@ class _MessageRow extends StatelessWidget {
                 child: Text(
                   message.text,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11.5, color: c.muted, height: 1.35),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: c.muted,
+                    height: 1.35,
+                  ),
                 ),
               ),
             ),
@@ -1317,9 +1454,8 @@ class _MessageRow extends StatelessWidget {
                       bottomLeft: Radius.circular(mine ? 16 : 5),
                       bottomRight: Radius.circular(mine ? 5 : 16),
                     ),
-                    border: message.recalled
-                        ? Border.all(color: c.border)
-                        : null,
+                    border:
+                        message.recalled ? Border.all(color: c.border) : null,
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: _body(context, c, textColor),
@@ -1395,7 +1531,11 @@ class _MessageRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Text(
           L10n.instance.tr('chat.message_unsent'),
-          style: TextStyle(fontSize: 12, color: c.faint, fontStyle: FontStyle.italic),
+          style: TextStyle(
+            fontSize: 12,
+            color: c.faint,
+            fontStyle: FontStyle.italic,
+          ),
         ),
       );
     }
@@ -1413,7 +1553,6 @@ class _MessageRow extends StatelessWidget {
         controller: controller,
         message: message,
         onOpen: onOpenFile,
-        onDownload: onDownload,
         textColor: textColor,
       );
     }
@@ -1445,7 +1584,11 @@ class _DateChip extends StatelessWidget {
     } else if (time.year == now.year) {
       label = trf('ui.arg_0___arg_1_2', [time.month, time.day]);
     } else {
-      label = trf('ui.arg_0___arg_1___arg_2_2', [time.year, time.month, time.day]);
+      label = trf('ui.arg_0___arg_1___arg_2_2', [
+        time.year,
+        time.month,
+        time.day,
+      ]);
     }
     return Padding(
       padding: EdgeInsets.only(bottom: bottom),
@@ -1456,10 +1599,7 @@ class _DateChip extends StatelessWidget {
             color: c.panel,
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Text(
-            label,
-            style: TextStyle(fontSize: 10, color: c.faint),
-          ),
+          child: Text(label, style: TextStyle(fontSize: 10, color: c.faint)),
         ),
       ),
     );
@@ -1507,9 +1647,7 @@ class _ImageBody extends StatelessWidget {
       child: SizedBox(
         width: size.width,
         height: size.height.clamp(120, 240),
-        child: Center(
-          child: _placeholder(c, file, download: download),
-        ),
+        child: Center(child: _placeholder(c, file, download: download)),
       ),
     );
   }
@@ -1555,14 +1693,12 @@ class _FileBody extends StatelessWidget {
   final ChatController controller;
   final Message message;
   final VoidCallback onOpen;
-  final VoidCallback onDownload;
   final Color textColor;
 
   const _FileBody({
     required this.controller,
     required this.message,
     required this.onOpen,
-    required this.onDownload,
     required this.textColor,
   });
 
@@ -1584,9 +1720,7 @@ class _FileBody extends StatelessWidget {
             : '';
 
     return InkWell(
-      onTap: ready
-          ? onOpen
-          : (message.mine ? null : onDownload),
+      onTap: message.mine && !ready ? null : onOpen,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
         child: Column(
@@ -1602,11 +1736,7 @@ class _FileBody extends StatelessWidget {
                     color: textColor.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Icon(
-                    _iconFor(file),
-                    size: 21,
-                    color: textColor,
-                  ),
+                  child: Icon(_iconFor(file), size: 21, color: textColor),
                 ),
                 const SizedBox(width: 10),
                 ConstrainedBox(
@@ -1629,14 +1759,24 @@ class _FileBody extends StatelessWidget {
                       const SizedBox(height: 3),
                       Text(
                         ready
-                            ? trf('ui.tap_to_open__arg_0', [humanSize(file.size)])
+                            ? (message.mine
+                                ? trf('ui.tap_to_open__arg_0', [
+                                    humanSize(file.size),
+                                  ])
+                                : trf('ui.tap_to_open_folder__arg_0', [
+                                    humanSize(file.size),
+                                  ]))
                             : busy
                                 ? '${(progress * 100).round()}% · ${humanSize(file.size)}'
                                 : error.isNotEmpty
                                     ? error
                                     : message.mine
-                                        ? L10n.instance.tr('ui.waiting_for_the_other_side_to_download')
-                                        : trf('ui.tap_to_download__arg_0', [humanSize(file.size)]),
+                                        ? L10n.instance.tr(
+                                            'ui.waiting_for_the_other_side_to_download',
+                                          )
+                                        : trf('ui.tap_to_download__arg_0', [
+                                            humanSize(file.size),
+                                          ]),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1650,7 +1790,7 @@ class _FileBody extends StatelessWidget {
                 const SizedBox(width: 8),
                 Icon(
                   ready
-                      ? Icons.open_in_new
+                      ? (message.mine ? Icons.open_in_new : Icons.folder_open)
                       : message.mine
                           ? Icons.upload_outlined
                           : Icons.download_outlined,
@@ -1746,8 +1886,10 @@ class _Composer extends StatelessWidget {
       decoration: InputDecoration(
         hintText: L10n.instance.tr('chat.send_message'),
         isDense: true,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 10,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(20),
           borderSide: BorderSide(color: c.border),

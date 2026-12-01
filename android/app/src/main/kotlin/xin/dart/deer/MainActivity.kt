@@ -1,10 +1,16 @@
 package xin.dart.deer
 
+import android.app.DownloadManager
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -49,6 +55,49 @@ class MainActivity : FlutterActivity() {
 
                 "getClipboardImage" -> result.success(readClipboardImage())
 
+                "saveToPublicDownloads" -> {
+                    val path = call.argument<String>("path").orEmpty()
+                    val name = call.argument<String>("name").orEmpty()
+                    val mime = call.argument<String>("mime").orEmpty()
+                    Thread {
+                        try {
+                            val saved = saveToPublicDownloads(path, name, mime)
+                            runOnUiThread { result.success(saved) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("save", e.message, null) }
+                        }
+                    }.start()
+                }
+
+                "openFolder" -> {
+                    try {
+                        val uri = DocumentsContract.buildDocumentUri(
+                            "com.android.externalstorage.documents",
+                            "primary:Download/deer",
+                        )
+                        startActivity(
+                            Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
+                                addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                                )
+                            },
+                        )
+                        result.success(true)
+                    } catch (_: Exception) {
+                        try {
+                            startActivity(
+                                Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+                }
+
                 "deviceLabel" -> {
                     val manufacturer = Build.MANUFACTURER.orEmpty().trim()
                     val model = Build.MODEL.orEmpty().trim()
@@ -62,6 +111,75 @@ class MainActivity : FlutterActivity() {
 
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun saveToPublicDownloads(path: String, name: String, mime: String): String? {
+        val source = File(path)
+        if (!source.exists()) return null
+        val displayName = name.ifBlank { source.name }
+        val type = mime.ifBlank { "application/octet-stream" }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, type)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/deer")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return null
+            try {
+                val out = resolver.openOutputStream(uri) ?: run {
+                    resolver.delete(uri, null, null)
+                    return null
+                }
+                out.use { target ->
+                    source.inputStream().use { it.copyTo(target) }
+                }
+                resolver.update(
+                    uri,
+                    ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
+                    null,
+                    null,
+                )
+                var savedName = displayName
+                resolver.query(
+                    uri,
+                    arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null,
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        savedName = cursor.getString(0) ?: displayName
+                    }
+                }
+                "Download/deer/$savedName"
+            } catch (e: Exception) {
+                resolver.delete(uri, null, null)
+                throw e
+            }
+        } else {
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                "deer",
+            )
+            if (!dir.exists() && !dir.mkdirs()) return null
+            var target = File(dir, displayName)
+            if (target.exists()) {
+                val base = displayName.substringBeforeLast('.', displayName)
+                val ext = displayName.substringAfterLast('.', "")
+                var index = 1
+                while (target.exists()) {
+                    val candidate =
+                        if (ext.isEmpty()) "$base ($index)" else "$base ($index).$ext"
+                    target = File(dir, candidate)
+                    index++
+                }
+            }
+            source.copyTo(target)
+            target.absolutePath
         }
     }
 

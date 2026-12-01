@@ -1670,16 +1670,17 @@ class ChatController extends ChangeNotifier {
     }
   }
 
-  Future<void> downloadMessage(String convId, String msgId) async {
+  Future<String?> downloadMessage(String convId, String msgId) async {
     final m = message(convId, msgId);
-    if (m == null || m.file == null) return;
+    if (m == null || m.file == null) return null;
     if (m.file!.path.isNotEmpty && await File(m.file!.path).exists()) {
       _setToast(L10n.instance.tr('ui.downloaded_2'));
-      return;
+      return m.file!.path;
     }
     final name = sanitizeFileName(m.file!.name);
     final dest = await uniquePath(paths.downloadDir, name);
     await downloadTo(convId, msgId, dest, false);
+    return message(convId, msgId)?.file?.path;
   }
 
   Future<void> downloadMessageTo(
@@ -1933,7 +1934,18 @@ class ChatController extends ChangeNotifier {
       downloads.remove(msgId);
       _scheduleMessageSave(convId);
       if (!imageOnly) {
-        _setToast(L10n.instance.tr('image.saved_to') + finalPath);
+        var savedTo = finalPath;
+        if (Platform.isAndroid) {
+          final publicPath = await MobileBridge.saveToPublicDownloads(
+            finalPath,
+            p.basename(finalPath),
+            m?.file?.mime ?? '',
+          );
+          if (publicPath != null && publicPath.isNotEmpty) {
+            savedTo = publicPath;
+          }
+        }
+        _setToast(L10n.instance.tr('image.saved_to') + savedTo);
       }
       _bump();
     } catch (e) {

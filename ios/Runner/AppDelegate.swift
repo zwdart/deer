@@ -34,6 +34,22 @@ import UIKit
       case "deviceLabel":
         let name = UIDevice.current.name.trimmingCharacters(in: .whitespacesAndNewlines)
         result(name.isEmpty ? "iPhone" : name)
+      case "openFolder":
+        let args = call.arguments as? [String: Any]
+        let path = (args?["path"] as? String) ?? ""
+        // Files 未公开 URL scheme，shareddocuments:// 是打开“文件”App 指定目录的通用做法。
+        var target = URL(string: "shareddocuments://")
+        if !path.isEmpty {
+          let encoded = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path
+          target = URL(string: "shareddocuments://" + encoded)
+        }
+        guard let url = target else {
+          result(false)
+          return
+        }
+        UIApplication.shared.open(url, options: [:]) { opened in
+          result(opened)
+        }
       default:
         result(FlutterMethodNotImplemented)
       }
