@@ -74,8 +74,15 @@ jobs:
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      MAVEN_CENTRAL_MIRROR: "https://maven-central.storage-download.googleapis.com/maven2/"
     steps:
       - uses: actions/checkout@v4
+
+      - name: Configure Gradle mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/gradle-mirror.init.gradle ~/.gradle/init.d/
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

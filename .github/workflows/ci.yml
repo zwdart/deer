@@ -43,15 +43,33 @@ jobs:
         run: flutter analyze
 
       - name: Test
-        run: flutter test
+        run: |
+          set -e
+          # sqlite3 的 native assets 预编译包从 GitHub Releases 下载，
+          # 偶发返回 618 jwt:expired，属于临时故障，失败后重试。
+          for attempt in 1 2 3; do
+            if flutter test; then
+              exit 0
+            fi
+            echo "==> test attempt ${attempt} failed, retrying in 20s..."
+            sleep 20
+          done
+          exit 1
 
   android:
     name: Android APK
     needs: analyze
     runs-on: ubuntu-24.04
+    env:
+      MAVEN_CENTRAL_MIRROR: "https://maven-central.storage-download.googleapis.com/maven2/"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Configure Gradle mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/gradle-mirror.init.gradle ~/.gradle/init.d/
 
       - name: Set up Java
         uses: actions/setup-java@v4

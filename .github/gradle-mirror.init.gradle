@@ -1,0 +1,14 @@
+// GitHub Actions 的共享出口 IP 会被 Maven Central 限流（HTTP 429），
+// 且 plugins.gradle.org 的构件也会重定向到 Maven Central。
+// init 脚本对根工程和 Flutter 工具链 included build（:gradle）都生效：
+// 在插件解析和依赖解析的仓库列表最前面插入 Google 的 Maven Central 镜像。
+def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+beforeSettings { settings ->
+    settings.pluginManagement.repositories {
+        maven { url = centralMirror }
+    }
+    settings.dependencyResolutionManagement.repositories {
+        maven { url = centralMirror }
+    }
+}

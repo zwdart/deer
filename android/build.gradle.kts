@@ -1,5 +1,9 @@
 allprojects {
     repositories {
+        // CI 注入 Maven Central 镜像，规避 GitHub Actions 共享出口 IP 的 429 限流
+        System.getenv("MAVEN_CENTRAL_MIRROR")?.takeIf { it.isNotBlank() }?.let {
+            maven { url = uri(it) }
+        }
         google()
         mavenCentral()
     }
