@@ -7,6 +7,9 @@ def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven
 beforeSettings { settings ->
     settings.pluginManagement.repositories {
         maven { url = centralMirror }
+        // 显式声明 Gradle 默认插件仓库：一旦上面加了自定义仓库，
+        // Gradle 不会再补充默认的 Plugin Portal，而 kotlin-dsl 等插件只在这里发布。
+        gradlePluginPortal()
     }
     settings.dependencyResolutionManagement.repositories {
         maven { url = centralMirror }
