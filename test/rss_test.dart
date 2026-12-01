@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:deer/core/rss_models.dart';
+import 'package:deer/core/rss_settings.dart';
 import 'package:deer/rss/rss_fetcher.dart';
 import 'package:deer/rss/rss_importer.dart';
+import 'package:deer/rss/rss_offline.dart';
 import 'package:deer/rss/rss_parser.dart';
 import 'package:deer/ui/widgets/rss_html_body.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -218,6 +221,14 @@ void main() {
       );
       expect((blocks.single as RssImageBlock).url, 'https://cdn.e.com/lazy.jpg');
     });
+
+    test('prefers the real image over a data: placeholder src', () {
+      final blocks = splitRssHtml(
+        '<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" '
+        'data-src="https://cdn.e.com/real.jpg">',
+      );
+      expect((blocks.single as RssImageBlock).url, 'https://cdn.e.com/real.jpg');
+    });
   });
 
   group('RssArticle', () {
@@ -244,6 +255,71 @@ void main() {
       final feed = FeedSource(id: 1, title: '  阮一峰', url: 'https://e.com');
       expect(feed.avatarText, '阮');
       expect(feed.hostName, 'e.com');
+    });
+  });
+
+  group('rssImageUrls', () {
+    test('collects lazy attributes, resolves relative urls and skips junk', () {
+      const html = '<p>'
+          '<img src="a.png">'
+          '<img data-src="/b.jpg">'
+          '<img data-original="https://cdn.example.com/c.webp">'
+          '<img src="data:image/png;base64,xx">'
+          '<img src="javascript:alert(1)">'
+          '</p>';
+      final urls = rssImageUrls(html, baseUrl: 'https://example.com/feed/post.html');
+      expect(urls, [
+        'https://example.com/feed/a.png',
+        'https://example.com/b.jpg',
+        'https://cdn.example.com/c.webp',
+      ]);
+    });
+
+    test('dedupes urls and tolerates empty input', () {
+      expect(rssImageUrls('   '), isEmpty);
+      expect(
+        rssImageUrls('<img src="https://a.com/x.png">'
+            '<img src="https://a.com/x.png">'),
+        ['https://a.com/x.png'],
+      );
+    });
+
+    test('resolveRssImageUrl only accepts absolute http(s)', () {
+      expect(resolveRssImageUrl('relative.png', null), isNull);
+      expect(
+          resolveRssImageUrl('data:image/png;base64,x', 'https://e.com/'),
+          isNull);
+      expect(
+        resolveRssImageUrl('//cdn.e.com/a.jpg', 'https://e.com'),
+        'https://cdn.e.com/a.jpg',
+      );
+    });
+  });
+
+  group('RssOfflineImages', () {
+    test('stores by sha256 name and reconcile prunes stale files', () async {
+      final dir = await Directory.systemTemp.createTemp('deer_offline_');
+      final store = RssOfflineImages.instance;
+      await store.init(dir.path);
+      const url = 'https://e.com/a.png';
+      await store.save(url, [1, 2, 3]);
+      expect(store.contains(url), isTrue);
+      expect(await store.fileFor(url)!.readAsBytes(), [1, 2, 3]);
+
+      await store.reconcile({'https://e.com/other.png'});
+      expect(store.contains(url), isFalse);
+      expect(store.fileFor(url), isNull);
+      await dir.delete(recursive: true);
+    });
+  });
+
+  group('RssSettings', () {
+    test('round trips offline prefetch preferences', () {
+      final settings = RssSettings()..wifiOnlyPrefetch = false;
+      final restored =
+          RssSettings.fromJson(settings.toJson(), RssSettings());
+      expect(restored.wifiOnlyPrefetch, isFalse);
+      expect(RssSettings.fromJson({}, RssSettings()).wifiOnlyPrefetch, isTrue);
     });
   });
 }

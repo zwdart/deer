@@ -37,13 +37,28 @@ List<RssBlock> splitRssHtml(String input, {String? baseUrl}) {
   }
 
   for (final img in fragment.querySelectorAll('img').toList()) {
-    final raw = img.attributes['src'] ??
-        img.attributes['data-src'] ??
-        img.attributes['data-original'] ??
-        '';
+    // 懒加载站点的 src 常是 data: 占位图，真图在 data-src / data-original。
+    // 优先选能解析成 http(s) 的地址，离线仓库存的也是同一地址。
+    final candidates = [
+      img.attributes['src'],
+      img.attributes['data-src'],
+      img.attributes['data-original'],
+    ];
+    var raw = '';
+    for (final candidate in candidates) {
+      final value = (candidate ?? '').trim();
+      if (value.isEmpty) continue;
+      final resolved = _absolute(value, baseUrl);
+      final uri = Uri.tryParse(resolved);
+      if (uri != null && (uri.isScheme('http') || uri.isScheme('https'))) {
+        raw = value;
+        break;
+      }
+      if (raw.isEmpty) raw = value;
+    }
     // 顶层节点的 parent 是 DocumentFragment，`parent` 只返回 Element，
     // 这里必须用 parentNode，否则正文开头的图片会被当成无父节点删掉。
-    if (raw.trim().isEmpty || img.parentNode == null) {
+    if (raw.isEmpty || img.parentNode == null) {
       img.remove();
       continue;
     }
@@ -103,27 +118,31 @@ String _absolute(String src, String? baseUrl) {
   }
 }
 
-class RssHtmlBody extends StatefulWidget {
+/// 正文 Sliver：每段文本/图片是独立列表项，滑到视口附近才构建并发起下载。
+/// 详情页之前用 Column 一次性挂载所有图片，长文会瞬间发起几十个请求。
+class RssHtmlSliver extends StatefulWidget {
   final String html;
   final String? baseUrl;
   final double fontSize;
   final double lineHeight;
   final bool showImages;
+  final EdgeInsetsGeometry padding;
 
-  const RssHtmlBody({
+  const RssHtmlSliver({
     super.key,
     required this.html,
     required this.fontSize,
     required this.lineHeight,
     this.baseUrl,
     this.showImages = true,
+    this.padding = EdgeInsets.zero,
   });
 
   @override
-  State<RssHtmlBody> createState() => _RssHtmlBodyState();
+  State<RssHtmlSliver> createState() => _RssHtmlSliverState();
 }
 
-class _RssHtmlBodyState extends State<RssHtmlBody> {
+class _RssHtmlSliverState extends State<RssHtmlSliver> {
   /// HTML 解析（含图片拆分）是长文详情页里最贵的一步，
   /// 缓存下来，只有正文真的变了才重新解析，避免重建时反复 parse。
   late List<RssBlock> _blocks;
@@ -135,7 +154,7 @@ class _RssHtmlBodyState extends State<RssHtmlBody> {
   }
 
   @override
-  void didUpdateWidget(covariant RssHtmlBody oldWidget) {
+  void didUpdateWidget(covariant RssHtmlSliver oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.html != widget.html || oldWidget.baseUrl != widget.baseUrl) {
       _blocks = splitRssHtml(widget.html, baseUrl: widget.baseUrl);
@@ -146,82 +165,46 @@ class _RssHtmlBodyState extends State<RssHtmlBody> {
   Widget build(BuildContext context) {
     final c = appColors(context);
     final fontSize = widget.fontSize;
-    final lineHeight = widget.lineHeight;
     final blocks = _blocks;
     if (blocks.isEmpty) {
-      return Text(
-        ' ',
-        style: TextStyle(fontSize: fontSize, height: lineHeight, color: c.muted),
+      return SliverPadding(
+        padding: widget.padding,
+        sliver: SliverToBoxAdapter(
+          child: Text(
+            ' ',
+            style: TextStyle(
+                fontSize: fontSize, height: widget.lineHeight, color: c.muted),
+          ),
+        ),
       );
     }
-    final base = Style(
-      fontSize: FontSize(fontSize),
-      lineHeight: LineHeight(lineHeight),
-      color: c.text,
-      margin: Margins.zero,
-      padding: HtmlPaddings.zero,
-    );
-    final styles = <String, Style>{
-      'body': base,
-      'p': base.copyWith(margin: Margins.symmetric(vertical: fontSize * 0.55)),
-      'h1': base.copyWith(
-        fontSize: FontSize(fontSize * 1.3),
-        fontWeight: FontWeight.w700,
-        margin: Margins.symmetric(vertical: fontSize * 0.6),
-      ),
-      'h2': base.copyWith(
-        fontSize: FontSize(fontSize * 1.18),
-        fontWeight: FontWeight.w700,
-        margin: Margins.symmetric(vertical: fontSize * 0.55),
-      ),
-      'h3': base.copyWith(
-        fontSize: FontSize(fontSize * 1.08),
-        fontWeight: FontWeight.w600,
-        margin: Margins.symmetric(vertical: fontSize * 0.5),
-      ),
-      'a': base.copyWith(color: c.accent),
-      'li': base.copyWith(margin: Margins.symmetric(vertical: fontSize * 0.2)),
-      'blockquote': base.copyWith(
-        color: c.muted,
-        border: Border(left: BorderSide(color: c.accent, width: 3)),
-        margin: Margins.symmetric(vertical: fontSize * 0.55),
-        padding: HtmlPaddings.only(left: 12),
-      ),
-      'pre': base.copyWith(
-        fontSize: FontSize(fontSize * 0.86),
-        backgroundColor: c.panel,
-        padding: HtmlPaddings.all(10),
-      ),
-      'code': base.copyWith(fontSize: FontSize(fontSize * 0.86)),
-      'img': base.copyWith(display: Display.none),
-    };
-
-    final children = <Widget>[];
-    for (final block in blocks) {
-      if (block is RssImageBlock) {
-        if (!widget.showImages) continue;
-        children.add(Padding(
-          padding: EdgeInsets.symmetric(vertical: fontSize * 0.6),
-          child: DetailImage(url: block.url, radius: 12),
-        ));
-      } else if (block is RssTextBlock) {
-        // 每个文本块单独隔离重绘，滚动时不会整篇一起重绘。
-        children.add(
-          RepaintBoundary(
+    final styles = _styles(c, fontSize, widget.lineHeight);
+    return SliverPadding(
+      padding: widget.padding,
+      sliver: SliverList.builder(
+        itemCount: blocks.length,
+        itemBuilder: (context, index) {
+          final block = blocks[index];
+          if (block is RssImageBlock) {
+            if (!widget.showImages) return const SizedBox.shrink();
+            return Padding(
+              padding: EdgeInsets.symmetric(vertical: fontSize * 0.6),
+              child: DetailImage(url: block.url, radius: 12),
+            );
+          }
+          final text = block as RssTextBlock;
+          // 每个文本块单独隔离重绘，滚动时不会整篇一起重绘。
+          return RepaintBoundary(
             child: Html(
-              data: block.html,
+              data: text.html,
               style: styles,
               onLinkTap: (url, attributes, element) {
                 _openLink(url ?? attributes['href']);
               },
             ),
-          ),
-        );
-      }
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: children,
+          );
+        },
+      ),
     );
   }
 
@@ -232,4 +215,48 @@ class _RssHtmlBodyState extends State<RssHtmlBody> {
     if (uri == null || !uri.hasScheme) return;
     launchUrl(uri, mode: LaunchMode.externalApplication);
   }
+}
+
+Map<String, Style> _styles(AppColors c, double fontSize, double lineHeight) {
+  final base = Style(
+    fontSize: FontSize(fontSize),
+    lineHeight: LineHeight(lineHeight),
+    color: c.text,
+    margin: Margins.zero,
+    padding: HtmlPaddings.zero,
+  );
+  return {
+    'body': base,
+    'p': base.copyWith(margin: Margins.symmetric(vertical: fontSize * 0.55)),
+    'h1': base.copyWith(
+      fontSize: FontSize(fontSize * 1.3),
+      fontWeight: FontWeight.w700,
+      margin: Margins.symmetric(vertical: fontSize * 0.6),
+    ),
+    'h2': base.copyWith(
+      fontSize: FontSize(fontSize * 1.18),
+      fontWeight: FontWeight.w700,
+      margin: Margins.symmetric(vertical: fontSize * 0.55),
+    ),
+    'h3': base.copyWith(
+      fontSize: FontSize(fontSize * 1.08),
+      fontWeight: FontWeight.w600,
+      margin: Margins.symmetric(vertical: fontSize * 0.5),
+    ),
+    'a': base.copyWith(color: c.accent),
+    'li': base.copyWith(margin: Margins.symmetric(vertical: fontSize * 0.2)),
+    'blockquote': base.copyWith(
+      color: c.muted,
+      border: Border(left: BorderSide(color: c.accent, width: 3)),
+      margin: Margins.symmetric(vertical: fontSize * 0.55),
+      padding: HtmlPaddings.only(left: 12),
+    ),
+    'pre': base.copyWith(
+      fontSize: FontSize(fontSize * 0.86),
+      backgroundColor: c.panel,
+      padding: HtmlPaddings.all(10),
+    ),
+    'code': base.copyWith(fontSize: FontSize(fontSize * 0.86)),
+    'img': base.copyWith(display: Display.none),
+  };
 }

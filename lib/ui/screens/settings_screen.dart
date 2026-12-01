@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/helpers.dart';
 import '../../core/i18n.dart';
+import '../../core/image_cache.dart';
 import '../../core/models.dart';
 import '../../state/chat_controller.dart';
 import '../../state/rss_controller.dart';
@@ -758,6 +759,13 @@ class _NewsSection extends StatelessWidget {
             onChanged: (value) => rss.update((s) => s.showImages = value),
           ),
           _SwitchRow(
+            label: L10n.instance.tr('rss.wifi_only_prefetch'),
+            subtitle: L10n.instance.tr('rss.wifi_only_prefetch_desc'),
+            value: settings.wifiOnlyPrefetch,
+            onChanged: (value) =>
+                rss.update((s) => s.wifiOnlyPrefetch = value),
+          ),
+          _SwitchRow(
             label: L10n.instance.tr('rss.newest_first'),
             subtitle: L10n.instance.tr('system.when_off_older_articles_come_first'),
             value: settings.newestFirst,
@@ -828,6 +836,8 @@ class _NewsSection extends StatelessWidget {
               showAppSnack(context, L10n.instance.tr('ui.backup_written_to_your_device'));
             },
           ),
+          const Divider(height: 24),
+          const _ImageCacheRow(),
         ],
       ),
     );
@@ -901,6 +911,76 @@ class _SwitchRow extends StatelessWidget {
           ),
           AdaptiveSwitch(value: value, onChanged: onChanged),
         ],
+      ),
+    );
+  }
+}
+
+/// 常规图片缓存占用 + 一键清理。离线收藏图片是固定副本，不在这里删。
+class _ImageCacheRow extends StatefulWidget {
+  const _ImageCacheRow();
+
+  @override
+  State<_ImageCacheRow> createState() => _ImageCacheRowState();
+}
+
+class _ImageCacheRowState extends State<_ImageCacheRow> {
+  int? _regular;
+  int? _offline;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final rss = context.read<RssController>();
+    final regular = await ImageCacheService.instance.diskSize();
+    final offline = await rss.offlineImageSize();
+    if (!mounted) return;
+    setState(() {
+      _regular = regular;
+      _offline = offline;
+    });
+  }
+
+  Future<void> _clear() async {
+    final ok = await confirmAction(
+      context,
+      title: L10n.instance.tr('image.clear_cache'),
+      message: L10n.instance.tr('image.clear_cache_confirm'),
+      destructive: true,
+    );
+    if (!ok) return;
+    await ImageCacheService.instance.clear();
+    if (!mounted) return;
+    showAppSnack(context, L10n.instance.tr('image.cache_cleared'));
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = appColors(context);
+    final regular = _regular;
+    final offline = _offline;
+    var subtitle = '…';
+    if (regular != null) {
+      subtitle =
+          '${L10n.instance.tr('image.cache_usage')} ${humanSize(regular)}';
+      if (offline != null) {
+        subtitle +=
+            ' · ${L10n.instance.tr('rss.offline_images_usage')} ${humanSize(offline)}';
+      }
+    }
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(Icons.image_outlined, color: colors.muted),
+      title: Text(L10n.instance.tr('image.image_cache')),
+      subtitle: Text(subtitle),
+      trailing: TextButton(
+        onPressed: _clear,
+        child: Text(L10n.instance.tr('image.clear_cache')),
       ),
     );
   }

@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS feed_sources (
   icon_url        TEXT    NOT NULL DEFAULT '',
   category        TEXT    NOT NULL DEFAULT '',
   sync_enabled    INTEGER NOT NULL DEFAULT 1,
+  offline_enabled INTEGER NOT NULL DEFAULT 0,
   sort_order      INTEGER NOT NULL DEFAULT 0,
   unread_count    INTEGER NOT NULL DEFAULT 0,
   last_synced_at  INTEGER,
@@ -99,6 +100,9 @@ CREATE TABLE IF NOT EXISTS feed_sources (
         'CREATE UNIQUE INDEX IF NOT EXISTS feed_sources_url ON feed_sources(url)');
     await db.execute(
         'CREATE INDEX IF NOT EXISTS feed_sources_order ON feed_sources(sort_order, created_at)');
+    // v1 库是「永远执行建表」不是 onUpgrade，旧库要靠列探测补新列。
+    await _ensureColumn(
+        db, 'feed_sources', 'offline_enabled', 'INTEGER NOT NULL DEFAULT 0');
 
     await db.execute('''
 CREATE TABLE IF NOT EXISTS articles (
@@ -148,6 +152,13 @@ CREATE TABLE IF NOT EXISTS rss_folder_items (
   }
 
   // ==================== 订阅源 ====================
+
+  Future<void> _ensureColumn(
+      Database db, String table, String column, String ddl) async {
+    final rows = await db.rawQuery('PRAGMA table_info($table)');
+    final exists = rows.any((row) => row['name'] == column);
+    if (!exists) await db.execute('ALTER TABLE $table ADD COLUMN $column $ddl');
+  }
 
   Future<List<FeedSource>> feedSources() async {
     final db = _db;
@@ -238,6 +249,13 @@ CREATE TABLE IF NOT EXISTS rss_folder_items (
         where: 'id = ?', whereArgs: [id]);
   }
 
+  Future<void> setOfflineEnabled(int id, bool enabled) async {
+    final db = _db;
+    if (db == null) return;
+    await db.update('feed_sources', {'offline_enabled': enabled ? 1 : 0},
+        where: 'id = ?', whereArgs: [id]);
+  }
+
   // ==================== 文章 ====================
 
   /// [full] 为 true 时附带正文，供详情页使用；信息流只取轻量子集。
@@ -299,6 +317,34 @@ CREATE TABLE IF NOT EXISTS rss_folder_items (
     final rows = await db.query('articles', where: 'id = ?', whereArgs: [id], limit: 1);
     if (rows.isEmpty) return null;
     return RssArticle.fromMap(rows.first);
+  }
+
+  /// 离线图片需要覆盖的文章：全部星标 + 每个开启离线的源最近 [perFeedLimit] 篇。
+  /// 返回完整行（含正文），供提取正文图片地址。
+  Future<List<RssArticle>> offlineArticles({int perFeedLimit = 40}) async {
+    final db = _db;
+    if (db == null) return [];
+    final feeds = await db.query('feed_sources',
+        columns: ['id'], where: 'offline_enabled = 1');
+    final rows = <Map<String, Object?>>[];
+    final seen = <int>{};
+    void addRows(List<Map<String, Object?>> part) {
+      for (final row in part) {
+        if (seen.add(asInt(row['id']))) rows.add(row);
+      }
+    }
+
+    addRows(await db.query('articles', where: 'is_starred = 1'));
+    for (final feed in feeds) {
+      addRows(await db.query(
+        'articles',
+        where: 'feed_source_id = ?',
+        whereArgs: [feed['id']],
+        orderBy: 'sort_at DESC, id DESC',
+        limit: perFeedLimit,
+      ));
+    }
+    return rows.map(RssArticle.fromMap).toList();
   }
 
   Future<bool> hasArticle(int feedId, String guid) async {

@@ -6,6 +6,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 import 'core/paths.dart';
+import 'rss/rss_offline.dart';
 import 'services/desktop_service.dart';
 import 'state/chat_controller.dart';
 import 'state/chats_view_model.dart';
@@ -25,6 +26,11 @@ Future<void> main() async {
   await paths.init();
   final controller = ChatController(paths);
   await controller.init();
+  // 解码后的位图内存 LRU：默认 1000 张/100MB，RSS 正文多图会挤掉聊天图片。
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 800
+    ..maximumSizeBytes = 128 << 20;
+  await RssOfflineImages.instance.init(paths.rssOfflineImagesDir);
   final rss = RssController(paths);
   await rss.init();
   final home = HomeViewModel();

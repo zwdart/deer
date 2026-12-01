@@ -15,6 +15,7 @@ class RssSettings {
   double lineHeight;
   int contentWidth;
   bool newestFirst;
+  bool wifiOnlyPrefetch;
 
   RssSettings({
     this.autoSync = false,
@@ -27,6 +28,7 @@ class RssSettings {
     this.lineHeight = 1.75,
     this.contentWidth = 720,
     this.newestFirst = true,
+    this.wifiOnlyPrefetch = true,
   });
 
   Map<String, dynamic> toJson() => {
@@ -40,6 +42,7 @@ class RssSettings {
         'lineHeight': lineHeight,
         'contentWidth': contentWidth,
         'newestFirst': newestFirst,
+        'wifiOnlyPrefetch': wifiOnlyPrefetch,
       };
 
   factory RssSettings.fromJson(Map<String, dynamic> m, RssSettings d) =>
@@ -55,6 +58,8 @@ class RssSettings {
         lineHeight: (m['lineHeight'] as num?)?.toDouble() ?? d.lineHeight,
         contentWidth: asInt(m['contentWidth'], d.contentWidth).clamp(480, 1000),
         newestFirst: asBool(m['newestFirst'], d.newestFirst),
+        wifiOnlyPrefetch:
+            asBool(m['wifiOnlyPrefetch'], d.wifiOnlyPrefetch),
       );
 }
 

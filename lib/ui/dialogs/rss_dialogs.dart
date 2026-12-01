@@ -14,7 +14,7 @@ import '../adaptive.dart';
 import '../theme.dart';
 import 'dialogs.dart';
 
-enum RssFeedAction { sync, readAll, edit, organize, pause, clear, delete }
+enum RssFeedAction { sync, readAll, edit, organize, pause, offline, clear, delete }
 
 enum RssFolderAction { rename, members, delete }
 
@@ -272,6 +272,15 @@ Future<void> showFeedMenu(
         icon: feed.syncEnabled ? Icons.pause_circle_outline : Icons.play_circle_outline,
       ),
       AdaptiveSheetAction(
+        value: RssFeedAction.offline,
+        label: feed.offlineEnabled
+            ? tr('rss.disable_offline_prefetch')
+            : tr('rss.enable_offline_prefetch'),
+        icon: feed.offlineEnabled
+            ? Icons.cloud_off_outlined
+            : Icons.download_for_offline_outlined,
+      ),
+      AdaptiveSheetAction(
         value: RssFeedAction.clear,
         label: tr('rss.clear_articles'),
         icon: Icons.cleaning_services_outlined,
@@ -304,6 +313,8 @@ Future<void> showFeedMenu(
       );
     case RssFeedAction.pause:
       await rss.setFeedSyncEnabled(feed, !feed.syncEnabled);
+    case RssFeedAction.offline:
+      await rss.setFeedOfflineEnabled(feed, !feed.offlineEnabled);
     case RssFeedAction.clear:
       final ok = await confirmAction(
         context,

@@ -10,6 +10,7 @@ class FeedSource {
   String iconUrl;
   String category;
   bool syncEnabled;
+  bool offlineEnabled;
   int sortOrder;
   int unreadCount;
   DateTime? lastSyncedAt;
@@ -25,6 +26,7 @@ class FeedSource {
     this.iconUrl = '',
     this.category = '',
     this.syncEnabled = true,
+    this.offlineEnabled = false,
     this.sortOrder = 0,
     this.unreadCount = 0,
     this.lastSyncedAt,
@@ -65,6 +67,7 @@ class FeedSource {
         'icon_url': iconUrl,
         'category': category,
         'sync_enabled': syncEnabled ? 1 : 0,
+        'offline_enabled': offlineEnabled ? 1 : 0,
         'sort_order': sortOrder,
         'unread_count': unreadCount,
         'last_synced_at': lastSyncedAt?.millisecondsSinceEpoch,
@@ -81,6 +84,7 @@ class FeedSource {
         iconUrl: asString(m['icon_url']),
         category: asString(m['category']),
         syncEnabled: asBool(m['sync_enabled'], true),
+        offlineEnabled: asBool(m['offline_enabled']),
         sortOrder: asInt(m['sort_order']),
         unreadCount: asInt(m['unread_count']),
         lastSyncedAt: storedTime(m['last_synced_at']),

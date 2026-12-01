@@ -168,72 +168,78 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
           ),
           Expanded(
             child: SelectionArea(
-              child: SingleChildScrollView(
-                controller: _scroller,
-                padding: EdgeInsets.zero,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: contentWidth.toDouble()),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (showImages && imageUrl.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          DetailImage(
-                            url: imageUrl,
-                            radius: 0,
-                          ),
-                        ],
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                article.title.isEmpty ? tr('ui.untitled') : article.title,
-                                style: TextStyle(
-                                  fontSize: 23,
-                                  height: 1.32,
-                                  fontWeight: FontWeight.w700,
-                                  color: c.text,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              _MetaLine(article: article, feed: feed),
-                              const SizedBox(height: 16),
-                              if (body.trim().isEmpty)
-                                Text(
-                                  tr('ui.this_item_only_has_a_summary'),
-                                  style: TextStyle(
-                                    fontSize: fontSize - 1.0,
-                                    color: c.muted,
-                                    height: 1.6,
-                                  ),
-                                )
-                              else
-                                RssHtmlBody(
-                                  html: body,
-                                  baseUrl: article.link.isNotEmpty
-                                      ? article.link
-                                      : (feedSiteUrl.isEmpty ? null : feedSiteUrl),
-                                  fontSize: fontSize.toDouble(),
-                                  lineHeight: lineHeight,
-                                  showImages: showImages,
-                                ),
-                            ],
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: contentWidth.toDouble()),
+                  // 用 Sliver 列表让正文图片随视口懒加载，长文不再一次性
+                  // 挂载所有图片（那会瞬间发起几十个下载请求）。
+                  child: CustomScrollView(
+                    controller: _scroller,
+                    slivers: [
+                      if (showImages && imageUrl.isNotEmpty)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: DetailImage(url: imageUrl, radius: 0),
                           ),
                         ),
-                        if (article.link.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 6, 20, 28),
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                        sliver: SliverList.list(
+                          children: [
+                            Text(
+                              article.title.isEmpty ? tr('ui.untitled') : article.title,
+                              style: TextStyle(
+                                fontSize: 23,
+                                height: 1.32,
+                                fontWeight: FontWeight.w700,
+                                color: c.text,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            _MetaLine(article: article, feed: feed),
+                            const SizedBox(height: 16),
+                          ],
+                        ),
+                      ),
+                      if (body.trim().isEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          sliver: SliverToBoxAdapter(
+                            child: Text(
+                              tr('ui.this_item_only_has_a_summary'),
+                              style: TextStyle(
+                                fontSize: fontSize - 1.0,
+                                color: c.muted,
+                                height: 1.6,
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        RssHtmlSliver(
+                          html: body,
+                          baseUrl: article.link.isNotEmpty
+                              ? article.link
+                              : (feedSiteUrl.isEmpty ? null : feedSiteUrl),
+                          fontSize: fontSize.toDouble(),
+                          lineHeight: lineHeight,
+                          showImages: showImages,
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                        ),
+                      if (article.link.isNotEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(20, 6, 20, 28),
+                          sliver: SliverToBoxAdapter(
                             child: OutlinedButton.icon(
                               onPressed: () => openInBrowser(context, article.link),
                               icon: const Icon(Icons.open_in_new, size: 17),
                               label: Text(tr('ui.read_original')),
                             ),
                           ),
-                      ],
-                    ),
+                        ),
+                      const SliverPadding(padding: EdgeInsets.only(bottom: 28)),
+                    ],
                   ),
                 ),
               ),

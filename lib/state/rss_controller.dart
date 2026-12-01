@@ -12,6 +12,7 @@ import '../core/rss_models.dart';
 import '../core/rss_settings.dart';
 import '../rss/rss_fetcher.dart';
 import '../rss/rss_importer.dart';
+import '../rss/rss_offline.dart';
 import '../rss/rss_parser.dart';
 
 enum RssScope { all, unread, starred, feed, folder, search }
@@ -52,12 +53,20 @@ class RssController extends ChangeNotifier {
   String? syncTarget;
   String? error;
 
+  /// 星标/离线源图片的后台预取进度，SyncBanner 复用同一条横幅展示。
+  bool offlinePrefetching = false;
+  int offlineImageDone = 0;
+  int offlineImageTotal = 0;
+
+  static const int offlinePerFeedLimit = 40;
+
   int? _cursorSortAt;
   int? _cursorId;
   final Map<int, int> _failures = {};
   final Map<int, List<FeedSource>> _folderMembers = {};
   int _cycle = 0;
   Timer? _timer;
+  Timer? _offlineTimer;
   bool _disposed = false;
 
   /// 内置精选，仅在「推荐」页和「添加订阅」里作为候选，不会自动写入数据库或联网。
@@ -170,12 +179,14 @@ class RssController extends ChangeNotifier {
     await openScope(RssScope.all);
     _applyTimer();
     unawaited(_maybeAutoBackup());
+    _scheduleOfflinePrefetch(delay: const Duration(seconds: 3));
   }
 
   @override
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    _offlineTimer?.cancel();
     unawaited(db.close());
     super.dispose();
   }
@@ -387,6 +398,7 @@ class RssController extends ChangeNotifier {
     await refreshCounters();
     await reload();
     notifyListeners();
+    _scheduleOfflinePrefetch(delay: const Duration(seconds: 1));
   }
 
   /// 同步所有启用的源。连续失败达到阈值的源降频到每三轮一次。
@@ -432,6 +444,7 @@ class RssController extends ChangeNotifier {
       _folderMembers[scopeFolderId!] = await db.folderSources(scopeFolderId!);
     }
     notifyListeners();
+    _scheduleOfflinePrefetch(delay: const Duration(seconds: 1));
   }
 
   // ==================== 订阅源 ====================
@@ -486,6 +499,16 @@ class RssController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setFeedOfflineEnabled(FeedSource source, bool enabled) async {
+    final id = source.id;
+    if (id == null) return;
+    await db.setOfflineEnabled(id, enabled);
+    source.offlineEnabled = enabled;
+    await loadFeeds();
+    notifyListeners();
+    _scheduleOfflinePrefetch(delay: const Duration(seconds: 1));
+  }
+
   Future<void> deleteFeed(int id) async {
     await db.deleteFeedSource(id);
     if (scopeFeedId == id) {
@@ -495,6 +518,7 @@ class RssController extends ChangeNotifier {
     await loadFolders();
     await refreshCounters();
     notifyListeners();
+    _scheduleOfflinePrefetch();
   }
 
   Future<void> reorderFeeds(List<int> ids) async {
@@ -596,6 +620,7 @@ class RssController extends ChangeNotifier {
     }
     starredTotal = await db.starredCount();
     notifyListeners();
+    _scheduleOfflinePrefetch();
   }
 
   Future<void> toggleStar(RssArticle article) =>
@@ -610,6 +635,7 @@ class RssController extends ChangeNotifier {
     totalUnread = await db.totalUnread();
     starredTotal = await db.starredCount();
     notifyListeners();
+    _scheduleOfflinePrefetch();
   }
 
   Future<void> markFeedRead(int feedId) async {
@@ -651,6 +677,7 @@ class RssController extends ChangeNotifier {
     }
     totalUnread = await db.totalUnread();
     notifyListeners();
+    _scheduleOfflinePrefetch();
   }
 
   Future<int> clearHistory({DateTime? before}) async {
@@ -659,7 +686,92 @@ class RssController extends ChangeNotifier {
     await loadFeeds();
     await reload();
     notifyListeners();
+    _scheduleOfflinePrefetch();
     return removed;
+  }
+
+  // ==================== 离线图片 ====================
+
+  Future<int> offlineImageSize() => RssOfflineImages.instance.diskSize();
+
+  void _scheduleOfflinePrefetch(
+      {Duration delay = const Duration(seconds: 2)}) {
+    if (_disposed || !RssOfflineImages.instance.ready) return;
+    _offlineTimer?.cancel();
+    _offlineTimer = Timer(delay, () => unawaited(_runOfflinePrefetch()));
+  }
+
+  /// 离线图片的覆盖范围：全部星标 + 每个离线源最近 [offlinePerFeedLimit] 篇。
+  Future<List<OfflineImageTask>> _offlineTargets() async {
+    final rows = await db.offlineArticles(perFeedLimit: offlinePerFeedLimit);
+    final tasks = <OfflineImageTask>[];
+    final seen = <String>{};
+    void add(String? url, String referer) {
+      if (url == null || !seen.add(url)) return;
+      tasks.add(OfflineImageTask(url, referer: referer));
+    }
+
+    for (final article in rows) {
+      final base = article.link.isEmpty ? null : article.link;
+      final referer = article.link;
+      add(resolveRssImageUrl(article.imageUrl, base), referer);
+      for (final url in rssImageUrls(article.content, baseUrl: base)) {
+        add(url, referer);
+      }
+    }
+    return tasks;
+  }
+
+  /// 先按数据库当前需要的 URL 对账删旧图，再补齐缺的。
+  /// 同一时间只跑一轮；失败静默，阅读时仍会走常规缓存懒加载兜底。
+  Future<void> _runOfflinePrefetch() async {
+    if (_disposed || !RssOfflineImages.instance.ready) return;
+    if (offlinePrefetching || syncing) return;
+    if (RssOfflinePrefetcher.instance.running) return;
+    try {
+      final tasks = await _offlineTargets();
+      await RssOfflineImages.instance
+          .reconcile(tasks.map((t) => t.url).toSet());
+      final missing = [
+        for (final task in tasks)
+          if (!RssOfflineImages.instance.contains(task.url)) task,
+      ];
+      if (missing.isEmpty || _disposed) return;
+      if (!await prefetchNetworkAllowed(wifiOnly: settings.wifiOnlyPrefetch)) {
+        return;
+      }
+      if (_disposed) return;
+
+      offlinePrefetching = true;
+      offlineImageDone = 0;
+      offlineImageTotal = missing.length;
+      notifyListeners();
+
+      var lastNotify = DateTime.now();
+      await RssOfflinePrefetcher.instance.prefetch(
+        missing,
+        networkAllowed: () =>
+            prefetchNetworkAllowed(wifiOnly: settings.wifiOnlyPrefetch),
+        onProgress: (done, total) {
+          if (_disposed) return;
+          offlineImageDone = done;
+          offlineImageTotal = total;
+          final now = DateTime.now();
+          if (done >= total ||
+              now.difference(lastNotify) >= const Duration(milliseconds: 400)) {
+            lastNotify = now;
+            notifyListeners();
+          }
+        },
+      );
+    } catch (e) {
+      debugPrint('rss offline prefetch failed: $e');
+    } finally {
+      if (offlinePrefetching) {
+        offlinePrefetching = false;
+        if (!_disposed) notifyListeners();
+      }
+    }
   }
 
   // ==================== 导入导出 ====================

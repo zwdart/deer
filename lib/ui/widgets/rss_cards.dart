@@ -8,7 +8,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
+import '../../core/image_cache.dart';
 import '../../core/rss_models.dart';
+import '../../rss/rss_offline.dart';
 import '../../state/rss_controller.dart';
 import '../theme.dart';
 
@@ -31,6 +33,9 @@ class FeedAvatar extends StatelessWidget {
             ? null
             : CachedNetworkImage(
                 imageUrl: feed.iconUrl,
+                cacheManager: ImageCacheService.instance.manager,
+                memCacheWidth:
+                    (size * MediaQuery.devicePixelRatioOf(context)).round(),
                 fit: BoxFit.cover,
                 placeholder: (_, _) => Container(color: c.panel),
                 errorWidget: (_, _, _) => const SizedBox.shrink(),
@@ -79,6 +84,8 @@ class RemoteImage extends StatelessWidget {
       borderRadius: BorderRadius.circular(radius),
       child: CachedNetworkImage(
         imageUrl: url,
+        cacheManager: ImageCacheService.instance.manager,
+        memCacheWidth: 480,
         height: height,
         width: double.infinity,
         fit: BoxFit.cover,
@@ -111,13 +118,22 @@ class _DetailImageState extends State<DetailImage> {
     if (_saving) return;
     setState(() => _saving = true);
     try {
-      final response = await http.get(Uri.parse(widget.url));
-      if (response.statusCode != 200 || !mounted) {
-        _showSnack(tr('image.download_failed'));
-        return;
+      // 离线仓库里已有原图时直接复制，不再走一次网络。
+      final offline = RssOfflineImages.instance.fileFor(widget.url);
+      late List<int> bytes;
+      String? contentType;
+      if (offline != null) {
+        bytes = await offline.readAsBytes();
+      } else {
+        final response = await http.get(Uri.parse(widget.url));
+        if (response.statusCode != 200 || !mounted) {
+          _showSnack(tr('image.download_failed'));
+          return;
+        }
+        bytes = response.bodyBytes;
+        contentType = response.headers['content-type'];
       }
-      final bytes = response.bodyBytes;
-      final ext = _guessExt(response.headers['content-type'], widget.url);
+      final ext = _guessExt(contentType, widget.url);
       final dir = await _targetDir();
       if (dir == null || !mounted) {
         _showSnack(tr('image.cannot_locate_dir'));
@@ -142,29 +158,47 @@ class _DetailImageState extends State<DetailImage> {
   @override
   Widget build(BuildContext context) {
     final c = appColors(context);
+    final offline = RssOfflineImages.instance.fileFor(widget.url);
     final image = ClipRRect(
       borderRadius: BorderRadius.circular(widget.radius),
-      child: CachedNetworkImage(
-        imageUrl: widget.url,
-        width: double.infinity,
-        fit: BoxFit.fitWidth,
-        placeholder: (_, _) => Container(
-          height: 160,
-          color: c.panel,
-          alignment: Alignment.center,
-          child: SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2, color: c.accent),
-          ),
-        ),
-        errorWidget: (_, _, _) => Container(
-          height: 160,
-          color: c.panel,
-          alignment: Alignment.center,
-          child: Icon(Icons.broken_image_outlined, color: c.muted, size: 32),
-        ),
-      ),
+      child: offline != null
+          ? Image.file(
+              offline,
+              width: double.infinity,
+              fit: BoxFit.fitWidth,
+              errorBuilder: (_, _, _) => Container(
+                height: 160,
+                color: c.panel,
+                alignment: Alignment.center,
+                child:
+                    Icon(Icons.broken_image_outlined, color: c.muted, size: 32),
+              ),
+            )
+          : CachedNetworkImage(
+              imageUrl: widget.url,
+              cacheManager: ImageCacheService.instance.manager,
+              memCacheWidth: 1080,
+              width: double.infinity,
+              fit: BoxFit.fitWidth,
+              placeholder: (_, _) => Container(
+                height: 160,
+                color: c.panel,
+                alignment: Alignment.center,
+                child: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child:
+                      CircularProgressIndicator(strokeWidth: 2, color: c.accent),
+                ),
+              ),
+              errorWidget: (_, _, _) => Container(
+                height: 160,
+                color: c.panel,
+                alignment: Alignment.center,
+                child:
+                    Icon(Icons.broken_image_outlined, color: c.muted, size: 32),
+              ),
+            ),
     );
 
     return GestureDetector(
@@ -451,6 +485,18 @@ class SubscriptionCard extends StatelessWidget {
                     const SyncPausedPill(),
                   ],
                   const Spacer(),
+                  if (feed.offlineEnabled)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 5),
+                      child: Tooltip(
+                        message: tr('rss.offline_available'),
+                        child: Icon(
+                          Icons.download_for_offline_outlined,
+                          size: 14,
+                          color: c.faint,
+                        ),
+                      ),
+                    ),
                   if (failed)
                     Icon(Icons.error_outline, size: 14, color: c.danger),
                 ],
@@ -709,7 +755,7 @@ class FeedLine extends StatelessWidget {
   }
 }
 
-/// 同步进行中时在列表顶部显示的细进度条。
+/// 同步或离线图片预取进行中时在列表顶部显示的细进度条。
 class SyncBanner extends StatelessWidget {
   const SyncBanner({super.key});
 
@@ -717,8 +763,23 @@ class SyncBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = appColors(context);
     final rss = context.watch<RssController>();
-    if (!rss.syncing) return const SizedBox.shrink();
-    final progress = rss.syncTotal == 0 ? null : rss.syncDone / rss.syncTotal;
+    final prefetching = !rss.syncing && rss.offlinePrefetching;
+    if (!rss.syncing && !prefetching) return const SizedBox.shrink();
+    final done = rss.syncing ? rss.syncDone : rss.offlineImageDone;
+    final total = rss.syncing ? rss.syncTotal : rss.offlineImageTotal;
+    final progress = total == 0 ? null : done / total;
+    final String label;
+    if (rss.syncing) {
+      label = rss.syncTarget == null
+          ? tr('rss.syncing')
+          : trf('ui.arg_0___arg_1___arg_2_3',
+              [rss.syncTarget!, rss.syncDone, rss.syncTotal]);
+    } else if (total > 0) {
+      label = trf('ui.arg_0___arg_1___arg_2_3',
+          [tr('rss.prefetching_images'), done, total]);
+    } else {
+      label = tr('rss.prefetching_images');
+    }
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
@@ -737,9 +798,7 @@ class SyncBanner extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              rss.syncTarget == null
-                  ? tr('rss.syncing')
-                  : trf('ui.arg_0___arg_1___arg_2_3', [rss.syncTarget!, rss.syncDone, rss.syncTotal]),
+              label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 12, color: c.muted),

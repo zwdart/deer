@@ -111,6 +111,15 @@ class RssFetcher {
     }
   }
 
+  /// 图片预取等场景复用抓源时的证书信任策略（Windows 系统 CA 缺根证书）。
+  static Future<HttpClient> newHttpClient() async {
+    final context = await _loadTrust();
+    return HttpClient(context: context)
+      ..userAgent = userAgent
+      ..connectionTimeout = const Duration(seconds: 20)
+      ..idleTimeout = const Duration(seconds: 5);
+  }
+
   /// 依次尝试 Content-Type 声明、XML 声明中的 encoding，最后退回 UTF-8。
   /// gb2312/gbk 等 Dart 内置不支持的标签由 charset 包补齐。
   static String decodeBody(Uint8List bytes, String? contentType) {
