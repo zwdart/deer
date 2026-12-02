@@ -405,7 +405,7 @@ class RssParser {
 
     final clean = value.replaceFirst(RegExp(r'^\s*\w+\s*,\s*'), '');
     final match = RegExp(
-      r'(\d{1,2})\s+([A-Za-z]{3})\w*\s+(\d{2,4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([A-Za-z]{2,4}|[+-]\d{4})?',
+      r'(\d{1,2})\s+([A-Za-z]{3})\w*\s+(\d{2,4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([A-Za-z]{2,4}|[+-]\d{2}:?\d{2})?',
     ).firstMatch(clean);
     if (match == null) return null;
 
@@ -424,17 +424,7 @@ class RssParser {
     );
     final zone = match.group(7);
     if (zone == null) return date;
-    if (zone.length == 4) {
-      final sign = zone.startsWith('-') ? -1 : 1;
-      final digits = zone.substring(1);
-      final offset = Duration(
-        hours: int.parse(digits.substring(0, 2)),
-        minutes: int.parse(digits.substring(2)),
-      );
-      return date
-          .subtract(Duration(milliseconds: sign * offset.inMilliseconds))
-          .toLocal();
-    }
+    final offset = _zoneOffset(zone);
     return DateTime.utc(
       date.year,
       date.month,
@@ -442,6 +432,40 @@ class RssParser {
       date.hour,
       date.minute,
       date.second,
-    ).toLocal();
+    ).subtract(offset ?? Duration.zero).toLocal();
+  }
+
+  /// RFC 822 的时区：`+0800` / `-05:00` 这类数字偏移，以及常见缩写。
+  /// 未知缩写沿用旧行为按 UTC 处理。
+  static Duration? _zoneOffset(String zone) {
+    switch (zone.toUpperCase()) {
+      case 'Z':
+      case 'UT':
+      case 'UTC':
+      case 'GMT':
+        return Duration.zero;
+      case 'EST':
+        return const Duration(hours: -5);
+      case 'EDT':
+        return const Duration(hours: -4);
+      case 'CST':
+        return const Duration(hours: -6);
+      case 'CDT':
+        return const Duration(hours: -5);
+      case 'MST':
+        return const Duration(hours: -7);
+      case 'MDT':
+        return const Duration(hours: -6);
+      case 'PST':
+        return const Duration(hours: -8);
+      case 'PDT':
+        return const Duration(hours: -7);
+    }
+    final match = RegExp(r'^([+-])(\d{2}):?(\d{2})$').firstMatch(zone);
+    if (match == null) return null;
+    final sign = match.group(1) == '-' ? -1 : 1;
+    final minutes =
+        int.parse(match.group(2)!) * 60 + int.parse(match.group(3)!);
+    return Duration(minutes: sign * minutes);
   }
 }

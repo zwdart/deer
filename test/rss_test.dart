@@ -126,6 +126,23 @@ void main() {
       expect(feed.articles.last.guid, '2');
     });
 
+    test('keeps RFC 822 numeric timezone offsets', () {
+      final feed = RssParser.parse(
+        '''
+<rss><channel><title>t</title>
+<item><title>a</title><link>https://e.com/a</link>
+<pubDate>Wed, 02 Dec 2026 10:34:23 +0800</pubDate></item>
+<item><title>b</title><link>https://e.com/b</link>
+<pubDate>Wed, 02 Dec 2026 10:34:23 -0500</pubDate></item>
+</channel></rss>
+''',
+      );
+      expect(feed!.articles.first.publishedAt!.toUtc(),
+          DateTime.utc(2026, 12, 2, 2, 34, 23));
+      expect(feed.articles.last.publishedAt!.toUtc(),
+          DateTime.utc(2026, 12, 2, 15, 34, 23));
+    });
+
     test('rejects bodies that are not feeds', () {
       expect(RssParser.parse('   '), isNull);
       expect(RssParser.parse('<html><body>nope</body></html>'), isNull);
