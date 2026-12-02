@@ -1,6 +1,7 @@
 # =============================================================================
 # deer / deer 全平台生产发布工作流
-# 触发：推送 v* 格式的 Git Tag 时自动构建并发布；也可在 Actions 面板手动触发。
+# 触发：推送 v* 格式的 Git Tag 时自动构建并创建 draft Release（草稿），
+#       在 GitHub 上编辑发布说明并确认后才会对公众可见；也可在 Actions 面板手动触发。
 #       git tag v1.2.3 && git push origin v1.2.3
 #
 # 产物一览（每个架构独立构建，绝不混包）：
@@ -604,6 +605,6 @@ jobs:
         with:
           files: packages/*
           generate_release_notes: true
-          draft: false
+          draft: true
           prerelease: false
           fail_on_unmatched_files: true
