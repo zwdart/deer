@@ -12,8 +12,32 @@ concurrency:
 
 env:
   FLUTTER_VERSION: "3.47.5"
+  # 产物文件名统一 deer-<version>-...；BIN_NAME 是 Flutter 真实可执行名
+  APP_NAME: "deer"
 
 jobs:
+  # tag 构建取 tag（v1.1.2 → 1.1.2），分支/PR 构建回退到 pubspec.yaml
+  version:
+    name: Resolve version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$(sed -nE 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/p' pubspec.yaml | head -n1)"
+          fi
+          if [ -z "$VERSION" ]; then
+            echo "::error::无法确定版本号（tag 和 pubspec.yaml 都没有解析到）"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "==> Version: $VERSION"
+
   analyze:
     name: Analyze and test
     runs-on: ubuntu-24.04
@@ -58,9 +82,10 @@ jobs:
 
   android:
     name: Android APK
-    needs: analyze
+    needs: [analyze, version]
     runs-on: ubuntu-24.04
     env:
+      VERSION: ${{ needs.version.outputs.version }}
       MAVEN_CENTRAL_MIRROR: "https://maven-central.storage-download.googleapis.com/maven2/"
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -102,17 +127,24 @@ jobs:
       - name: Build APK
         run: flutter build apk --release
 
+      - name: Rename APK with version
+        run: |
+          cd build/app/outputs/flutter-apk
+          cp app-release.apk "${APP_NAME}-${VERSION}-android-universal.apk"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: deer-android
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/${{ env.APP_NAME }}-${{ env.VERSION }}-android-universal.apk
           if-no-files-found: error
 
   ios:
     name: iOS app (unsigned)
-    needs: analyze
+    needs: [analyze, version]
     runs-on: macos-15
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -130,19 +162,22 @@ jobs:
       - name: Package app
         run: |
           cd build/ios/iphoneos
-          /usr/bin/ditto -c -k --keepParent Runner.app deer-ios-unsigned.zip
+          /usr/bin/ditto -c -k --keepParent Runner.app \
+            "${APP_NAME}-${VERSION}-ios-unsigned.zip"
 
       - name: Upload iOS app
         uses: actions/upload-artifact@v4
         with:
           name: deer-ios
-          path: build/ios/iphoneos/deer-ios-unsigned.zip
+          path: build/ios/iphoneos/${{ env.APP_NAME }}-${{ env.VERSION }}-ios-unsigned.zip
           if-no-files-found: error
 
   macos:
     name: macOS app
-    needs: analyze
+    needs: [analyze, version]
     runs-on: macos-15
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -160,19 +195,22 @@ jobs:
       - name: Package app
         run: |
           cd build/macos/Build/Products/Release
-          /usr/bin/ditto -c -k --keepParent deer.app deer-macos.zip
+          /usr/bin/ditto -c -k --keepParent deer.app \
+            "${APP_NAME}-${VERSION}-macos.zip"
 
       - name: Upload macOS app
         uses: actions/upload-artifact@v4
         with:
           name: deer-macos
-          path: build/macos/Build/Products/Release/deer-macos.zip
+          path: build/macos/Build/Products/Release/${{ env.APP_NAME }}-${{ env.VERSION }}-macos.zip
           if-no-files-found: error
 
   linux:
     name: Linux bundle
-    needs: analyze
+    needs: [analyze, version]
     runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -197,19 +235,21 @@ jobs:
       - name: Package bundle
         run: |
           cd build/linux/x64/release
-          tar -czf deer-linux-x64.tar.gz bundle
+          tar -czf "${APP_NAME}-${VERSION}-linux-x64.tar.gz" bundle
 
       - name: Upload Linux bundle
         uses: actions/upload-artifact@v4
         with:
           name: deer-linux
-          path: build/linux/x64/release/deer-linux-x64.tar.gz
+          path: build/linux/x64/release/${{ env.APP_NAME }}-${{ env.VERSION }}-linux-x64.tar.gz
           if-no-files-found: error
 
   windows:
     name: Windows bundle
-    needs: analyze
+    needs: [analyze, version]
     runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -228,11 +268,11 @@ jobs:
         shell: pwsh
         run: |
           Compress-Archive -Path build/windows/x64/runner/Release/* `
-            -DestinationPath build/windows/x64/runner/deer-windows-x64.zip
+            -DestinationPath "build/windows/x64/runner/$env:APP_NAME-$env:VERSION-windows-x64.zip"
 
       - name: Upload Windows bundle
         uses: actions/upload-artifact@v4
         with:
           name: deer-windows
-          path: build/windows/x64/runner/deer-windows-x64.zip
+          path: build/windows/x64/runner/${{ env.APP_NAME }}-${{ env.VERSION }}-windows-x64.zip
           if-no-files-found: error

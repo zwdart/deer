@@ -262,7 +262,8 @@ class _DragToMoveAreaState extends State<_DragToMoveArea> {
   }
 }
 
-/// 无边框窗口的边沿拖拽缩放热区，最大化时禁用。
+/// 无边框窗口的边沿拖拽缩放热区，最大化时禁用；
+/// 同时在窗口最外圈画 1px 描边，避免窗口和桌面/其它应用糊在一起。
 class _ResizeFrame extends StatefulWidget {
   final Widget child;
 
@@ -300,14 +301,68 @@ class _ResizeFrameState extends State<_ResizeFrame> with WindowListener {
     if (mounted) setState(() => _maximized = false);
   }
 
+  /// 与 Windows 11 DWM 的窗口圆角保持一致（8 逻辑像素）。
+  static const double _cornerRadius = 8;
+
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final content = CustomPaint(
+      // 最大化后窗口已经贴满屏幕，再画圆角和边线会像屏幕边缘的瑕疵，直接关掉。
+      foregroundPainter: _maximized
+          ? null
+          : _WindowBorderPainter(
+              line: dark
+                  ? Colors.white.withValues(alpha: 0.14)
+                  : Colors.black.withValues(alpha: 0.14),
+              radius: _cornerRadius,
+            ),
+      child: widget.child,
+    );
+    // Windows 11 由 DWM 直接按系统圆角裁剪整个窗口（含 Flutter 层）；
+    // Linux 没有系统级圆角，只能在 Flutter 里裁剪，圆角外的像素靠
+    // runner 里设置透明窗口背景透出桌面。
+    final clipCorners = !_maximized && !AppPlatform.isWindows;
     return DragToResizeArea(
       resizeEdgeSize: 6,
       enableResizeEdges: _maximized ? const [] : null,
-      child: widget.child,
+      child: clipCorners
+          ? ClipRRect(
+              borderRadius:
+                  const BorderRadius.all(Radius.circular(_cornerRadius)),
+              child: content,
+            )
+          : content,
     );
   }
+}
+
+/// 整窗外框：与圆角裁剪同曲率的 1px 描边。
+class _WindowBorderPainter extends CustomPainter {
+  final Color line;
+  final double radius;
+
+  const _WindowBorderPainter({required this.line, required this.radius});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final rrect = RRect.fromRectAndRadius(
+      (Offset.zero & size).deflate(0.5),
+      Radius.circular(radius),
+    );
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = line,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_WindowBorderPainter old) =>
+      old.line != line || old.radius != radius;
 }
 
 class _WindowControls extends StatefulWidget {

@@ -25,34 +25,30 @@ static void my_application_activate(GApplication* application) {
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
 
-  // Use a header bar when running in GNOME as this is the common style used
-  // by applications and is the setup most users will be using (e.g. Ubuntu
-  // desktop).
-  // If running on X and not using GNOME then just use a traditional title bar
-  // in case the window manager does more exotic layout, e.g. tiling.
-  // If running on Wayland assume the header bar will work (may need changing
-  // if future cases occur).
-  gboolean use_header_bar = TRUE;
+  // deer 的标题栏完全由 Flutter 绘制（window_manager 隐藏系统装饰）。
+  // 不要设置 GtkHeaderBar：头部栏会让 GTK 在窗口内保留 CSD 阴影边距，
+  // Flutter 视图会比 X 窗口小一圈，圆角透明后表现为内容外的一圈空隙。
+  gtk_window_set_title(window, "deer");
+
+  gtk_window_set_default_size(window, 1280, 720);
+
+  // 让窗口圆角之外的像素透出桌面：X11 需要合成器 + RGBA visual，
+  // Wayland 的合成器天然支持 alpha。无合成器时退回不透明背景。
+  gboolean transparent_window = TRUE;
+  gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
 #ifdef GDK_WINDOWING_X11
-  GdkScreen* screen = gtk_window_get_screen(window);
-  if (GDK_IS_X11_SCREEN(screen)) {
-    const gchar* wm_name = gdk_x11_screen_get_window_manager_name(screen);
-    if (g_strcmp0(wm_name, "GNOME Shell") != 0) {
-      use_header_bar = FALSE;
+  GdkScreen* rgba_screen = gtk_window_get_screen(window);
+  if (GDK_IS_X11_SCREEN(rgba_screen)) {
+    GdkVisual* visual = gdk_screen_is_composited(rgba_screen)
+                            ? gdk_screen_get_rgba_visual(rgba_screen)
+                            : nullptr;
+    if (visual != nullptr) {
+      gtk_widget_set_visual(GTK_WIDGET(window), visual);
+    } else {
+      transparent_window = FALSE;
     }
   }
 #endif
-  if (use_header_bar) {
-    GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
-    gtk_widget_show(GTK_WIDGET(header_bar));
-    gtk_header_bar_set_title(header_bar, "deer");
-    gtk_header_bar_set_show_close_button(header_bar, TRUE);
-    gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
-  } else {
-    gtk_window_set_title(window, "deer");
-  }
-
-  gtk_window_set_default_size(window, 1280, 720);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
@@ -60,9 +56,9 @@ static void my_application_activate(GApplication* application) {
 
   FlView* view = fl_view_new(project);
   GdkRGBA background_color;
-  // Background defaults to black, override it here if necessary, e.g. #00000000
-  // for transparent.
-  gdk_rgba_parse(&background_color, "#000000");
+  // 透明背景让 Dart 侧 ClipRRect 的圆角外区域显示桌面。
+  gdk_rgba_parse(&background_color,
+                 transparent_window ? "#00000000" : "#000000");
   fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));

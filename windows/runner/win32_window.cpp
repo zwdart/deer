@@ -22,7 +22,14 @@ namespace {
 #define DWMWA_BORDER_COLOR 34
 #endif
 
+/// Windows 11 的窗口圆角偏好，与 Flutter 侧 8px 圆角保持一致。
+/// Windows 10 会忽略该属性。
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+
 constexpr COLORREF kNoBorderColor = 0xFFFFFFFE;  // DWMWA_COLOR_NONE
+constexpr int kRoundCorners = 2;                 // DWMWCP_ROUND
 
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 
@@ -297,4 +304,9 @@ void Win32Window::UpdateTheme(HWND const window) {
   COLORREF border_color = kNoBorderColor;
   DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &border_color,
                         sizeof(border_color));
+
+  // Windows 11 原生圆角（最大化时 DWM 自动不裁圆）。
+  int corner_preference = kRoundCorners;
+  DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE,
+                        &corner_preference, sizeof(corner_preference));
 }
