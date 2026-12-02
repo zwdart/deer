@@ -13,6 +13,7 @@ import 'ui/adaptive.dart';
 import 'ui/navigation.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/theme.dart';
+import 'ui/widgets/desktop_chrome.dart';
 
 class DeerApp extends StatefulWidget {
   final ChatController controller;
@@ -51,6 +52,10 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
     final context = _navigatorKey.currentContext;
     if (context == null) return;
     openChatScreen(context, convId);
+  }
+
+  void _popToHome() {
+    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
   }
 
   void _syncKeepAwake() {
@@ -115,9 +120,15 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
               _ => ThemeMode.system,
             },
             builder: (context, child) {
-              return RepaintBoundary(
+              final content = RepaintBoundary(
                 key: ScreenshotService.instance.boundaryKey,
                 child: child ?? const SizedBox.shrink(),
+              );
+              if (!AppPlatform.isDesktop) return content;
+              // 菜单栏放在 Navigator 之外，聊天、设置等路由入栈后窗口按钮仍然可用。
+              return DesktopChrome(
+                onHome: _popToHome,
+                child: content,
               );
             },
             home: const HomeScreen(),

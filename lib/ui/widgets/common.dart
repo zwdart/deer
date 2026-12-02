@@ -81,36 +81,41 @@ class SectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = appColors(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: c.panel,
+    // 卡片本身用 Material 当底面：ListTile 的水波纹画在最近的 Material 上，
+    // 如果只套带背景色的 DecoratedBox，Flutter 会断言水波纹不可见。
+    return Material(
+      color: c.panel,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border),
+        side: BorderSide(color: c.border),
       ),
-      padding: padding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (title != null) ...[
-            Text(
-              title!,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: c.text,
-              ),
-            ),
-            if (subtitle != null) ...[
-              const SizedBox(height: 3),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: padding,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (title != null) ...[
               Text(
-                subtitle!,
-                style: TextStyle(fontSize: 12, color: c.muted, height: 1.35),
+                title!,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: c.text,
+                ),
               ),
+              if (subtitle != null) ...[
+                const SizedBox(height: 3),
+                Text(
+                  subtitle!,
+                  style: TextStyle(fontSize: 12, color: c.muted, height: 1.35),
+                ),
+              ],
+              const SizedBox(height: 12),
             ],
-            const SizedBox(height: 12),
+            child,
           ],
-          child,
-        ],
+        ),
       ),
     );
   }

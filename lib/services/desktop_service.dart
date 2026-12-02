@@ -30,15 +30,17 @@ class DesktopService with WindowListener, tray.TrayListener {
     if (!supported || _started) return;
     _started = true;
     await windowManager.ensureInitialized();
-    const options = WindowOptions(
+    final options = WindowOptions(
       // 侧栏 210 + 分隔线 1 + 信息流最大宽度 780 ≈ 991，取 1010 留一点余量，
       // 保证窗口打开时信息流刚好铺满内容区，两侧不会空出大片背景。
-      size: Size(1010, 780),
-      minimumSize: Size(900, 620),
+      size: const Size(1010, 780),
+      minimumSize: const Size(900, 620),
       center: true,
       title: 'deer',
-      titleBarStyle: TitleBarStyle.normal,
-      backgroundColor: Color(0xFF141416),
+      // macOS 保留原生标题栏和红绿灯；Windows/Linux 用 Flutter 自绘菜单栏，
+      // 最小化/最大化/关闭按钮在菜单栏右侧。
+      titleBarStyle:
+          AppPlatform.isMacOS ? TitleBarStyle.normal : TitleBarStyle.hidden,
     );
     windowManager.waitUntilReadyToShow(options, () async {
       await windowManager.show();

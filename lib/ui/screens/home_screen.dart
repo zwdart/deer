@@ -125,24 +125,17 @@ class _DesktopShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Column(
+      body: Row(
         children: [
-          _DesktopMenuBar(),
+          _SideRail(home: home, items: items),
+          Container(
+            width: 1,
+            color: appColors(context).border,
+          ),
           Expanded(
-            child: Row(
-              children: [
-                _SideRail(home: home, items: items),
-                Container(
-                  width: 1,
-                  color: appColors(context).border,
-                ),
-                Expanded(
-                  child: IndexedStack(
-                    index: home.index,
-                    children: HomeScreen._pages,
-                  ),
-                ),
-              ],
+            child: IndexedStack(
+              index: home.index,
+              children: HomeScreen._pages,
             ),
           ),
         ],
@@ -289,109 +282,6 @@ class _RailButton extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _DesktopMenuBar extends StatelessWidget {
-  const _DesktopMenuBar();
-
-  @override
-  Widget build(BuildContext context) {
-    final c = appColors(context);
-    final chat = context.watch<ChatController>();
-    final home = context.read<HomeViewModel>();
-    final chats = context.read<ChatsViewModel>();
-    return Container(
-      height: 34,
-      color: c.sidebar,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Row(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Text(
-              'deer',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: c.accent,
-              ),
-            ),
-          ),
-          MenuBar(
-            style: MenuStyle(
-              backgroundColor: WidgetStatePropertyAll(c.sidebar),
-              elevation: const WidgetStatePropertyAll(0),
-              padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-            ),
-            children: [
-              SubmenuButton(
-                menuChildren: [
-                  MenuItemButton(
-                    onPressed: () {
-                      home.openChats();
-                      chats.toggleSearch();
-                    },
-                    child: Text(L10n.instance.tr('chat.search_chats_ctrl_f')),
-                  ),
-                  MenuItemButton(
-                    onPressed: home.openSettings,
-                    child: Text(L10n.instance.tr('settings.settings_ctrl')),
-                  ),
-                ],
-                child: Text(L10n.instance.tr('ui.files')),
-              ),
-              SubmenuButton(
-                menuChildren: [
-                  MenuItemButton(
-                    onPressed: home.openDevices,
-                    child: Text(L10n.instance.tr('device.discover')),
-                  ),
-                  MenuItemButton(
-                    onPressed: home.openShare,
-                    child: Text(L10n.instance.tr('share.file_sharing')),
-                  ),
-                ],
-                child: Text(L10n.instance.tr('chat.chats')),
-              ),
-              SubmenuButton(
-                menuChildren: [
-                  for (final presence in presenceOptions)
-                    MenuItemButton(
-                      onPressed: () => chat.setStatus(presence),
-                      child: Row(
-                        children: [
-                          StatusDot(status: presence, size: 8),
-                          const SizedBox(width: 8),
-                          Text(L10n.instance.tr(presenceLabelKey(presence))),
-                        ],
-                      ),
-                    ),
-                ],
-                child: Text(L10n.instance.tr('ui.status')),
-              ),
-              SubmenuButton(
-                menuChildren: [
-                  MenuItemButton(
-                    onPressed: home.openSettings,
-                    child: Text(L10n.instance.tr('system.about_deer')),
-                  ),
-                ],
-                child: Text(L10n.instance.tr('system.help')),
-              ),
-            ],
-          ),
-          const Spacer(),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Text(
-              chat.ready ? L10n.instance.tr('device.lan_direct') : L10n.instance.tr('ui.starting'),
-              style: TextStyle(fontSize: 11, color: c.faint),
-            ),
-          ),
-        ],
       ),
     );
   }
