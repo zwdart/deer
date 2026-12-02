@@ -7,6 +7,7 @@ import '../../rss/pubrss_client.dart';
 import '../../state/rss_controller.dart';
 import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
+import '../dialogs/rss_dialogs.dart' show showFeedDetailsDialog;
 import '../theme.dart';
 
 /// 「推荐」菜单：优先从服务端公共池随机拉一批 RSS/Atom 订阅源，离线时用本地精选兜底。
@@ -31,25 +32,8 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
   String? _introTitle;
   String? _introBody;
 
-  static String _normalize(String url) {
-    var s = url.trim().toLowerCase();
-    if (s.startsWith('https://')) s = s.substring(8);
-    if (s.startsWith('http://')) s = s.substring(7);
-    if (s.endsWith('/')) s = s.substring(0, s.length - 1);
-    return s;
-  }
-
   bool _subscribed(RssController rss, RecommendedFeed feed) =>
-      _existing(rss, feed) != null;
-
-  /// 找到本地已订阅的同一个源（按 URL 归一化比较），用于取消订阅。
-  FeedSource? _existing(RssController rss, RecommendedFeed feed) {
-    final target = _normalize(feed.url);
-    for (final f in rss.feeds) {
-      if (_normalize(f.url) == target) return f;
-    }
-    return null;
-  }
+      _existingFeed(rss, feed) != null;
 
   Future<void> _subscribe(RssController rss, RecommendedFeed feed) async {
     if (_busy.contains(feed.url) || _subscribed(rss, feed)) return;
@@ -66,34 +50,9 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
     }
   }
 
-  Future<void> _unsubscribe(RssController rss, RecommendedFeed feed) async {
-    if (_busy.contains(feed.url)) return;
-    final existing = _existing(rss, feed);
-    final id = existing?.id;
-    if (id == null) return;
-    // 取消订阅会连同本地已抓取的文章一起删除，先确认一次。
-    final ok = await confirmAction(
-      context,
-      title: tr('rss.unsubscribe'),
-      message: trf('rss.remove__arg_0__and_its_saved_articles', [feed.name]),
-      destructive: true,
-    );
-    if (!ok || !mounted) return;
-    setState(() => _busy.add(feed.url));
-    await rss.deleteFeed(id);
-    if (!mounted) return;
-    setState(() => _busy.remove(feed.url));
-    showAppSnack(context, tr('rss.unsubscribed'));
-  }
-
-  /// 点击卡片 / 按钮：未订阅则订阅，已订阅则取消。
-  void _toggle(RssController rss, RecommendedFeed feed) {
-    if (_busy.contains(feed.url)) return;
-    if (_subscribed(rss, feed)) {
-      _unsubscribe(rss, feed);
-    } else {
-      _subscribe(rss, feed);
-    }
+  /// 点击卡片（订阅按钮以外的区域）：打开详情弹框，订阅/退订都在弹框里操作。
+  Future<void> _openDetails(RecommendedFeed feed) {
+    return showRecommendedFeedDialog(context, feed);
   }
 
   @override
@@ -290,7 +249,8 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                           feed: feed,
                           subscribed: _subscribed(rss, feed),
                           busy: _busy.contains(feed.url),
-                          onToggle: () => _toggle(rss, feed),
+                          onSubscribe: () => _subscribe(rss, feed),
+                          onOpen: () => _openDetails(feed),
                         );
                       },
                       childCount: _visible.length,
@@ -364,14 +324,18 @@ class _RecommendCard extends StatelessWidget {
   final bool subscribed;
   final bool busy;
 
-  /// 未订阅时订阅，已订阅时取消订阅。
-  final VoidCallback onToggle;
+  /// 卡片本体点击：打开详情弹框。
+  final VoidCallback onOpen;
+
+  /// 订阅按钮：只负责订阅，退订在详情弹框里。
+  final VoidCallback onSubscribe;
 
   const _RecommendCard({
     required this.feed,
     required this.subscribed,
     required this.busy,
-    required this.onToggle,
+    required this.onOpen,
+    required this.onSubscribe,
   });
 
   @override
@@ -383,7 +347,7 @@ class _RecommendCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(18),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: busy ? null : onToggle,
+        onTap: busy ? null : onOpen,
         child: Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -405,7 +369,7 @@ class _RecommendCard extends StatelessWidget {
                     ),
                     alignment: Alignment.center,
                     child: Text(
-                      _initial(feed.name),
+                      _initialOf(feed.name),
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w700,
@@ -466,11 +430,8 @@ class _RecommendCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  _SubscribeButton(
-                    subscribed: subscribed,
-                    busy: busy,
-                    onPressed: onToggle,
-                  ),
+                  if (!subscribed)
+                    _SubscribeButton(busy: busy, onPressed: onSubscribe),
                 ],
               ),
             ],
@@ -479,66 +440,82 @@ class _RecommendCard extends StatelessWidget {
       ),
     );
   }
-
-  static String _initial(String name) {
-    for (final r in name.trim().runes) {
-      final ch = String.fromCharCode(r);
-      if (ch.trim().isNotEmpty) return ch.toUpperCase();
-    }
-    return '?';
-  }
 }
 
+/// 卡片右下角的订阅按钮：紧凑胶囊形，尺寸与普通状态标签接近。
 class _SubscribeButton extends StatelessWidget {
-  final bool subscribed;
   final bool busy;
   final VoidCallback onPressed;
 
-  const _SubscribeButton({
-    required this.subscribed,
-    required this.busy,
-    required this.onPressed,
-  });
+  const _SubscribeButton({required this.busy, required this.onPressed});
 
   @override
   Widget build(BuildContext context) {
-    if (subscribed) {
-      // 已订阅：按钮变成可点击的「取消订阅」，点卡片同一位置也是这个动作。
-      return OutlinedButton.icon(
-        onPressed: busy ? null : onPressed,
-        style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          minimumSize: Size.zero,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        icon: busy
-            ? const SizedBox(
-                width: 13,
-                height: 13,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.check, size: 15),
-        label: Text(tr('rss.unsubscribe'), style: const TextStyle(fontSize: 12)),
-      );
-    }
-    return FilledButton.icon(
+    return FilledButton(
       onPressed: busy ? null : onPressed,
       style: FilledButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
         minimumSize: Size.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
       ),
-      icon: busy
-          ? const SizedBox(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (busy)
+            const SizedBox(
               width: 13,
               height: 13,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          : const Icon(Icons.add, size: 15),
-      label: Text(
-        busy ? tr('rss.subscribing') : tr('rss.subscribe'),
-        style: const TextStyle(fontSize: 12),
+          else
+            const Icon(Icons.add, size: 14),
+          const SizedBox(width: 4),
+          Text(busy ? tr('rss.subscribing') : tr('rss.subscribe')),
+        ],
       ),
     );
   }
+}
+
+/// 打开推荐源详情弹框（与资讯页订阅源共用同一详情弹框）。
+Future<void> showRecommendedFeedDialog(
+  BuildContext context,
+  RecommendedFeed feed,
+) {
+  return showFeedDetailsDialog(
+    context,
+    name: feed.name,
+    url: feed.url,
+    siteUrl: feed.siteUrl,
+    category: feed.category,
+    description: feed.description,
+    tags: feed.tags,
+  );
+}
+
+/// 归一化 URL 后比较本地订阅，忽略协议、大小写与末尾斜杠差异。
+String _normalizeFeedUrl(String url) {
+  var s = url.trim().toLowerCase();
+  if (s.startsWith('https://')) s = s.substring(8);
+  if (s.startsWith('http://')) s = s.substring(7);
+  if (s.endsWith('/')) s = s.substring(0, s.length - 1);
+  return s;
+}
+
+FeedSource? _existingFeed(RssController rss, RecommendedFeed feed) {
+  final target = _normalizeFeedUrl(feed.url);
+  for (final f in rss.feeds) {
+    if (_normalizeFeedUrl(f.url) == target) return f;
+  }
+  return null;
+}
+
+String _initialOf(String name) {
+  for (final r in name.trim().runes) {
+    final ch = String.fromCharCode(r);
+    if (ch.trim().isNotEmpty) return ch.toUpperCase();
+  }
+  return '?';
 }

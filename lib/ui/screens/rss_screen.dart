@@ -343,7 +343,13 @@ class _RssScreenState extends State<RssScreen> {
                 final feed = feeds[index];
                 return SubscriptionCard(
                   feed: feed,
-                  onTap: () => rss.openScope(RssScope.feed, feedId: feed.id),
+                  onTap: () => showFeedDetailsDialog(
+                    context,
+                    name: feed.title,
+                    url: feed.url,
+                    siteUrl: feed.siteUrl,
+                    category: feed.category,
+                  ),
                   onMenu: () => showFeedMenu(context, rss, feed),
                 );
               },

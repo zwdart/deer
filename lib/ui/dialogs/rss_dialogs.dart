@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -785,6 +786,394 @@ Future<void> openInBrowser(BuildContext context, String url) async {
     return;
   }
   await launchUrl(uri, mode: LaunchMode.externalApplication);
+}
+
+// ==================== 订阅源详情 ====================
+
+/// 打开订阅源详情弹框（推荐源、已订阅源共用）：
+/// 完整信息展示，URL 等文本可选中复制，底部提供订阅/退订切换；
+/// 已订阅时额外提供「查看」，跳转到只看该源的信息流。
+Future<void> showFeedDetailsDialog(
+  BuildContext context, {
+  required String name,
+  required String url,
+  String siteUrl = '',
+  String category = '',
+  String description = '',
+  String tags = '',
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (_) => _FeedDetailsDialog(
+      name: name,
+      url: url,
+      siteUrl: siteUrl,
+      category: category,
+      description: description,
+      tags: tags,
+    ),
+  );
+}
+
+class _FeedDetailsDialog extends StatefulWidget {
+  final String name;
+  final String url;
+  final String siteUrl;
+  final String category;
+  final String description;
+  final String tags;
+
+  const _FeedDetailsDialog({
+    required this.name,
+    required this.url,
+    this.siteUrl = '',
+    this.category = '',
+    this.description = '',
+    this.tags = '',
+  });
+
+  @override
+  State<_FeedDetailsDialog> createState() => _FeedDetailsDialogState();
+}
+
+class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
+  bool _busy = false;
+
+  Future<void> _copy(String text) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    showAppSnack(context, tr('ui.copied'));
+  }
+
+  Future<void> _subscribe(RssController rss) async {
+    if (_busy || _existingFeedByUrl(rss, widget.url) != null) return;
+    setState(() => _busy = true);
+    final result = await rss.addFeed(widget.url, title: widget.name);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (result == null) {
+      final message = rss.error ?? tr('device.could_not_add_it_check_the_url');
+      rss.clearError();
+      showAppSnack(context, message);
+    } else {
+      showAppSnack(context, trf('rss.subscribed_to__arg_0', [widget.name]));
+    }
+  }
+
+  Future<void> _unsubscribe(RssController rss, FeedSource feed) async {
+    if (_busy || feed.id == null) return;
+    // 取消订阅会连同本地已抓取的文章一起删除，先确认一次。
+    final ok = await confirmAction(
+      context,
+      title: tr('rss.unsubscribe'),
+      message: trf('rss.remove__arg_0__and_its_saved_articles', [widget.name]),
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    await rss.deleteFeed(feed.id!);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    showAppSnack(context, tr('rss.unsubscribed'));
+  }
+
+  void _view(RssController rss, FeedSource feed) {
+    Navigator.pop(context);
+    rss.openScope(RssScope.feed, feedId: feed.id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rss = context.watch<RssController>();
+    final c = appColors(context);
+    final existing = _existingFeedByUrl(rss, widget.url);
+    final tint = avatarColor(widget.name, c);
+    final description = tr(widget.description);
+    final category = tr(widget.category);
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Material(
+          color: c.panel,
+          elevation: 8,
+          shadowColor: Colors.black.withValues(alpha: 0.35),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: c.border),
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(22, 18, 22, 14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: tint.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: tint.withValues(alpha: 0.28)),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        _initialOf(widget.name),
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: tint,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 13),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.name,
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: c.text,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          if (widget.category.isNotEmpty)
+                            Text(
+                              category,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: c.faint),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: tr('system.close'),
+                      onPressed: () => Navigator.pop(context),
+                      icon: Icon(Icons.close, size: 18, color: c.muted),
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(32, 32),
+                        padding: EdgeInsets.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ],
+                ),
+                if (description.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  SelectableText(
+                    description,
+                    style: TextStyle(fontSize: 13, height: 1.55, color: c.muted),
+                  ),
+                ],
+                Divider(color: c.border, height: 30),
+                _FeedInfoRow(
+                  label: tr('rss.feed_url'),
+                  value: widget.url,
+                  onCopy: () => _copy(widget.url),
+                ),
+                if (widget.siteUrl.isNotEmpty)
+                  _FeedInfoRow(
+                    label: tr('rss.website'),
+                    value: widget.siteUrl,
+                    onCopy: () => _copy(widget.siteUrl),
+                    onOpen: () => openInBrowser(context, widget.siteUrl),
+                  ),
+                if (widget.category.isNotEmpty)
+                  _FeedInfoRow(
+                    label: tr('rss.category'),
+                    value: category,
+                    onCopy: () => _copy(category),
+                  ),
+                if (widget.tags.isNotEmpty)
+                  _FeedInfoRow(
+                    label: tr('rss.tags'),
+                    value: widget.tags,
+                    onCopy: () => _copy(widget.tags),
+                  ),
+                const SizedBox(height: 16),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: Text(tr('system.close')),
+                      ),
+                      if (existing != null) ...[
+                        FilledButton.tonalIcon(
+                          onPressed: () => _view(rss, existing),
+                          icon: const Icon(Icons.dynamic_feed, size: 16),
+                          label: Text(tr('ui.view')),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed:
+                              _busy ? null : () => _unsubscribe(rss, existing),
+                          icon: _busy
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.check, size: 16),
+                          label: Text(tr('rss.unsubscribe')),
+                        ),
+                      ] else
+                        FilledButton.icon(
+                          onPressed: _busy ? null : () => _subscribe(rss),
+                          icon: _busy
+                              ? SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: c.onAccent,
+                                  ),
+                                )
+                              : const Icon(Icons.add, size: 16),
+                          label: Text(
+                            _busy ? tr('rss.subscribing') : tr('rss.subscribe'),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 详情弹框里的信息行：标签 + 可选中复制的文本 + 复制/打开操作。
+class _FeedInfoRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final VoidCallback? onCopy;
+  final VoidCallback? onOpen;
+
+  const _FeedInfoRow({
+    required this.label,
+    required this.value,
+    this.onCopy,
+    this.onOpen,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: c.faint,
+                  ),
+                ),
+              ),
+              if (onOpen != null)
+                _MiniIconButton(
+                  tooltip: tr('ui.open_in_browser_2'),
+                  icon: Icons.open_in_new,
+                  onPressed: onOpen!,
+                ),
+              if (onCopy != null)
+                _MiniIconButton(
+                  tooltip: tr('ui.copy'),
+                  icon: Icons.content_copy,
+                  onPressed: onCopy!,
+                ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          SelectableText(
+            value,
+            style: TextStyle(fontSize: 12.5, height: 1.45, color: c.muted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniIconButton extends StatelessWidget {
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  const _MiniIconButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      icon: Icon(icon, size: 15),
+      color: c.faint,
+      visualDensity: VisualDensity.compact,
+      style: IconButton.styleFrom(
+        minimumSize: const Size(28, 28),
+        padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+    );
+  }
+}
+
+/// 归一化 URL 后比较本地订阅，忽略协议、大小写与末尾斜杠差异。
+String _normalizeFeedUrl(String url) {
+  var s = url.trim().toLowerCase();
+  if (s.startsWith('https://')) s = s.substring(8);
+  if (s.startsWith('http://')) s = s.substring(7);
+  if (s.endsWith('/')) s = s.substring(0, s.length - 1);
+  return s;
+}
+
+FeedSource? _existingFeedByUrl(RssController rss, String url) {
+  final target = _normalizeFeedUrl(url);
+  for (final f in rss.feeds) {
+    if (_normalizeFeedUrl(f.url) == target) return f;
+  }
+  return null;
+}
+
+String _initialOf(String name) {
+  for (final r in name.trim().runes) {
+    final ch = String.fromCharCode(r);
+    if (ch.trim().isNotEmpty) return ch.toUpperCase();
+  }
+  return '?';
 }
 
 // ==================== 更多菜单 ====================

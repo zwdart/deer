@@ -88,6 +88,35 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
+  /// 桌面端消息文本支持拖选、右键菜单与 Ctrl+C 复制；移动端保持长按操作菜单。
+  Widget _selectableMessages(Widget list) {
+    if (!AppPlatform.isDesktop) return list;
+    return SelectionArea(
+      contextMenuBuilder: (context, state) =>
+          AdaptiveTextSelectionToolbar.buttonItems(
+        anchors: state.contextMenuAnchors,
+        buttonItems: [
+          ContextMenuButtonItem(
+            label: L10n.instance.tr('ui.copy'),
+            onPressed: () {
+              // ignore: deprecated_member_use
+              state.copySelection(SelectionChangedCause.toolbar);
+              ContextMenuController.removeAny();
+            },
+          ),
+          ContextMenuButtonItem(
+            label: L10n.instance.tr('ui.select_all'),
+            onPressed: () {
+              state.selectAll(SelectionChangedCause.toolbar);
+              ContextMenuController.removeAny();
+            },
+          ),
+        ],
+      ),
+      child: list,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.watch<ChatController>();
@@ -197,35 +226,37 @@ class _ChatScreenState extends State<ChatScreen> {
                                   'chat.messages_are_sent_directly_over_the_lan_without_a_server',
                                 ),
                         )
-                      : ListView.builder(
-                          controller: _scroll,
-                          reverse: true,
-                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-                          itemCount: messages.length,
-                          itemBuilder: (context, index) {
-                            final i = messages.length - 1 - index;
-                            final m = messages[i];
-                            final previous = i > 0 ? messages[i - 1] : null;
-                            final showDate = previous == null ||
-                                !sameDay(previous.sentAt, m.sentAt);
-                            return _MessageRow(
-                              controller: c,
-                              conversation: conv,
-                              message: m,
-                              showDate: showDate,
-                              showSender: conv.kind == ConvKind.group &&
-                                  !m.mine &&
-                                  (previous == null ||
-                                      previous.senderId != m.senderId ||
-                                      showDate),
-                              onLongPress: () =>
-                                  _showMessageActions(context, c, conv, m),
-                              onOpenImage: () => _openImage(context, c, m),
-                              onOpenFile: () => _openFile(context, c, m),
-                              onDownload: () => _download(context, c, m),
-                              onRetryDownload: () => _download(context, c, m),
-                            );
-                          },
+                      : _selectableMessages(
+                          ListView.builder(
+                            controller: _scroll,
+                            reverse: true,
+                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                            itemCount: messages.length,
+                            itemBuilder: (context, index) {
+                              final i = messages.length - 1 - index;
+                              final m = messages[i];
+                              final previous = i > 0 ? messages[i - 1] : null;
+                              final showDate = previous == null ||
+                                  !sameDay(previous.sentAt, m.sentAt);
+                              return _MessageRow(
+                                controller: c,
+                                conversation: conv,
+                                message: m,
+                                showDate: showDate,
+                                showSender: conv.kind == ConvKind.group &&
+                                    !m.mine &&
+                                    (previous == null ||
+                                        previous.senderId != m.senderId ||
+                                        showDate),
+                                onLongPress: () =>
+                                    _showMessageActions(context, c, conv, m),
+                                onOpenImage: () => _openImage(context, c, m),
+                                onOpenFile: () => _openFile(context, c, m),
+                                onDownload: () => _download(context, c, m),
+                                onRetryDownload: () => _download(context, c, m),
+                              );
+                            },
+                          ),
                         ),
                 ),
                 if (typing.isNotEmpty)

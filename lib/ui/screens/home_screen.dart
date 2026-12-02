@@ -205,25 +205,33 @@ class _SideRail extends StatelessWidget {
             ),
           const Spacer(),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: _RailButton(
-              item: _NavItem(
-                Icons.settings_outlined,
-                Icons.settings,
-                L10n.instance.tr('settings.settings'),
-              ),
-              selected: false,
-              badge: 0,
-              onTap: home.openSettings,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Text(
-              'deer · ${chat.localIps.isEmpty ? '' : chat.localIps.first}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 10.5, color: c.faint),
+            padding: const EdgeInsets.fromLTRB(18, 6, 8, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    chat.localIps.isEmpty
+                        ? 'deer'
+                        : 'deer · ${chat.localIps.first}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10.5, color: c.faint),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: L10n.instance.tr('settings.settings'),
+                  onPressed: home.openSettings,
+                  icon: const Icon(Icons.settings_outlined, size: 18),
+                  color: c.muted,
+                  visualDensity: VisualDensity.compact,
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(30, 30),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+              ],
             ),
           ),
         ],

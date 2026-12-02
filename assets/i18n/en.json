@@ -358,6 +358,7 @@
   "ui.platform": "Platform",
   "ui.last_seen_2": "Last seen",
   "ui.edit_profile": "Edit profile",
+  "ui.view": "View",
   "ui.view_profile": "View profile",
   "ui.item_3": ":",
   "ui.bad_request": "Bad request",
@@ -725,6 +726,10 @@
   "ui.6_hours": "6 hours",
   "ui.90_days": "90 days",
   "rss.feed_url": "Feed URL",
+  "rss.feed_details": "Feed details",
+  "rss.website": "Website",
+  "rss.category": "Category",
+  "rss.tags": "Tags",
   "rss.folders_with__arg_0": "Folders with “%s”",
   "rss.last_sync_failed": "Last sync failed",
   "ui.last_backup": "Last backup",
@@ -910,6 +915,6 @@
   "rss.retry": "Retry",
   "rss.offline_fallback": "Offline picks",
   "rss.intro_title": "Curated RSS sources",
-  "rss.intro_body": "These public RSS sources are curated by the admin and returned as a random batch. Tap a card to subscribe — everything stays on this device, nothing is uploaded.",
+  "rss.intro_body": "These public RSS sources are curated by the admin and returned as a random batch. Tap a card to view details and subscribe there — everything stays on this device, nothing is uploaded.",
   "ui.info": "About"
 }
