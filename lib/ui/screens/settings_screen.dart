@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -28,6 +29,33 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  final ScrollController _scroll = ScrollController();
+  final List<_SettingsTab> _tabs = const [
+    _SettingsTab('ui.profile', Icons.person_outline, Icons.person),
+    _SettingsTab('ui.appearance', Icons.palette_outlined, Icons.palette),
+    _SettingsTab(
+      'chat.messages_2',
+      Icons.chat_bubble_outline,
+      Icons.chat_bubble,
+    ),
+    _SettingsTab(
+      'ui.desktop',
+      Icons.desktop_windows_outlined,
+      Icons.desktop_windows,
+    ),
+    _SettingsTab('network.network', Icons.lan_outlined, Icons.lan),
+    _SettingsTab('ui.data', Icons.storage_outlined, Icons.storage),
+    _SettingsTab('rss.news', Icons.newspaper_outlined, Icons.newspaper),
+    _SettingsTab('system.about', Icons.info_outline, Icons.info),
+  ];
+  late final List<GlobalKey> _sectionKeys = List.generate(
+    _tabs.length,
+    (_) => GlobalKey(),
+  );
+  int _active = 0;
+  bool _jumping = false;
+  int _jumpSeq = 0;
+
   @override
   void initState() {
     super.initState();
@@ -38,19 +66,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final colors = appColors(context);
+    final view = _buildScrollView(context);
+    return Scaffold(
+      appBar: DeerAppBar(title: Text(L10n.instance.tr('settings.settings'))),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final showSidebar =
+              AppPlatform.isDesktop && constraints.maxWidth >= 720;
+          if (!showSidebar) return view;
+          return Row(
+            children: [
+              _buildSidebar(colors),
+              Container(width: 1, color: colors.border),
+              Expanded(child: view),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildScrollView(BuildContext context) {
     final c = context.watch<ChatController>();
     final colors = appColors(context);
     final stats = c.dbStats;
 
-    return Scaffold(
-      appBar: DeerAppBar(title: Text(L10n.instance.tr('settings.settings'))),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+    final view = SingleChildScrollView(
+      controller: _scroll,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _ProfileCard(controller: c),
+          _ProfileCard(key: _sectionKeys[0], controller: c),
           const SizedBox(height: 14),
           SectionCard(
+            key: _sectionKeys[1],
             title: L10n.instance.tr('ui.appearance'),
             child: Column(
               children: [
@@ -58,7 +116,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   label: L10n.instance.tr('settings.theme'),
                   child: AdaptiveSegmentedControl(
                     segments: [
-                      AdaptiveSegment('system', L10n.instance.tr('settings.use_system_setting')),
+                      AdaptiveSegment(
+                        'system',
+                        L10n.instance.tr('settings.use_system_setting'),
+                      ),
                       AdaptiveSegment('light', L10n.instance.tr('ui.light')),
                       AdaptiveSegment('dark', L10n.instance.tr('ui.dark')),
                     ],
@@ -82,19 +143,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const Divider(height: 24),
                 _SwitchRow(
                   label: L10n.instance.tr('ui.haptic_feedback'),
-                  subtitle: L10n.instance.tr('ui.use_light_vibration_for_actions'),
+                  subtitle: L10n.instance.tr(
+                    'ui.use_light_vibration_for_actions',
+                  ),
                   value: c.settings.haptics,
                   onChanged: c.setHaptics,
                 ),
                 _SwitchRow(
                   label: L10n.instance.tr('ui.keep_the_screen_awake'),
-                  subtitle: L10n.instance.tr('settings.prevent_the_screen_from_sleeping_while_the_app_is_in_use'),
+                  subtitle: L10n.instance.tr(
+                    'settings.prevent_the_screen_from_sleeping_while_the_app_is_in_use',
+                  ),
                   value: c.settings.keepAwake,
                   onChanged: c.setKeepAwake,
                 ),
                 _SwitchRow(
                   label: L10n.instance.tr('image.enable_screenshots'),
-                  subtitle: L10n.instance.tr('image.use_the_screenshot_button_in_the_chat_toolbar'),
+                  subtitle: L10n.instance.tr(
+                    'image.use_the_screenshot_button_in_the_chat_toolbar',
+                  ),
                   value: c.settings.screenshotEnabled,
                   onChanged: c.setScreenshotEnabled,
                 ),
@@ -113,24 +180,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 14),
           SectionCard(
+            key: _sectionKeys[2],
             title: L10n.instance.tr('chat.messages_2'),
             child: Column(
               children: [
                 _SwitchRow(
                   label: L10n.instance.tr('settings.notifications'),
-                  subtitle: L10n.instance.tr('chat.show_system_notifications_for_new_messages'),
+                  subtitle: L10n.instance.tr(
+                    'chat.show_system_notifications_for_new_messages',
+                  ),
                   value: c.settings.notifications,
                   onChanged: c.setNotifications,
                 ),
                 _SwitchRow(
                   label: L10n.instance.tr('settings.notification_preview'),
-                  subtitle: L10n.instance.tr('chat.show_message_content_in_notifications'),
+                  subtitle: L10n.instance.tr(
+                    'chat.show_message_content_in_notifications',
+                  ),
                   value: c.settings.notifyPreview,
                   onChanged: c.setNotifyPreview,
                 ),
                 _SwitchRow(
                   label: L10n.instance.tr('image.auto_download_images'),
-                  subtitle: L10n.instance.tr('image.automatically_fetch_images_when_opening_a_chat'),
+                  subtitle: L10n.instance.tr(
+                    'image.automatically_fetch_images_when_opening_a_chat',
+                  ),
                   value: c.settings.autoDownloadImages,
                   onChanged: c.setAutoDownloadImages,
                 ),
@@ -149,18 +223,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
           if (AppPlatform.isDesktop) ...[
             const SizedBox(height: 14),
             SectionCard(
+              key: _sectionKeys[3],
               title: L10n.instance.tr('ui.desktop'),
               child: Column(
                 children: [
                   _SwitchRow(
-                    label: L10n.instance.tr('settings.keep_running_in_the_tray_when_the_window_closes'),
-                    subtitle: L10n.instance.tr('chat.keep_receiving_messages_in_the_background_after_closing'),
+                    label: L10n.instance.tr(
+                      'settings.keep_running_in_the_tray_when_the_window_closes',
+                    ),
+                    subtitle: L10n.instance.tr(
+                      'chat.keep_receiving_messages_in_the_background_after_closing',
+                    ),
                     value: c.settings.closeToTray,
                     onChanged: c.setCloseToTray,
                   ),
                   _SwitchRow(
-                    label: L10n.instance.tr('share.share_automatically_on_startup'),
-                    subtitle: L10n.instance.tr('share.automatically_start_file_sharing_when_the_app_opens'),
+                    label: L10n.instance.tr(
+                      'share.share_automatically_on_startup',
+                    ),
+                    subtitle: L10n.instance.tr(
+                      'share.automatically_start_file_sharing_when_the_app_opens',
+                    ),
                     value: c.settings.shareOnStart,
                     onChanged: c.setShareOnStart,
                   ),
@@ -198,18 +281,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
           const SizedBox(height: 14),
           SectionCard(
+            key: _sectionKeys[4],
             title: L10n.instance.tr('network.network'),
             child: Column(
               children: [
                 _SwitchRow(
                   label: L10n.instance.tr('device.auto_discovery'),
-                  subtitle: L10n.instance.tr('device.find_lan_devices_via_udp_broadcast'),
+                  subtitle: L10n.instance.tr(
+                    'device.find_lan_devices_via_udp_broadcast',
+                  ),
                   value: c.settings.discovery,
                   onChanged: c.setDiscovery,
                 ),
                 InfoRow(
                   label: L10n.instance.tr('device.local_address'),
-                  value: c.localIps.isEmpty ? L10n.instance.tr('ui.unknown') : c.localIps.join(', '),
+                  value: c.localIps.isEmpty
+                      ? L10n.instance.tr('ui.unknown')
+                      : c.localIps.join(', '),
                 ),
                 InfoRow(
                   label: L10n.instance.tr('chat.chat_port'),
@@ -261,17 +349,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 InfoRow(
                   label: L10n.instance.tr('ui.file_transfer_service'),
-                  value: (c.transfer?.running ?? false) ? L10n.instance.tr('ui.running') : L10n.instance.tr('ui.not_running'),
+                  value: (c.transfer?.running ?? false)
+                      ? L10n.instance.tr('ui.running')
+                      : L10n.instance.tr('ui.not_running'),
                 ),
                 InfoRow(
                   label: L10n.instance.tr('share.file_sharing_service'),
-                  value: c.shareRunning ? L10n.instance.tr('ui.running') : L10n.instance.tr('ui.stopped'),
+                  value: c.shareRunning
+                      ? L10n.instance.tr('ui.running')
+                      : L10n.instance.tr('ui.stopped'),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 14),
           SectionCard(
+            key: _sectionKeys[5],
             title: L10n.instance.tr('ui.data'),
             child: Column(
               children: [
@@ -288,30 +381,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   value: humanSize(stats?.bytes ?? 0),
                 ),
                 if (stats != null)
-                  InfoRow(label: L10n.instance.tr('ui.database_location'), value: stats.path),
+                  InfoRow(
+                    label: L10n.instance.tr('ui.database_location'),
+                    value: stats.path,
+                  ),
                 const Divider(height: 20),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.auto_fix_high_outlined,
-                      color: colors.muted),
+                  leading: Icon(
+                    Icons.auto_fix_high_outlined,
+                    color: colors.muted,
+                  ),
                   title: Text(L10n.instance.tr('ui.compact_database')),
-                  subtitle: Text(L10n.instance.tr('chat.reclaim_space_and_optimize_chat_history')),
+                  subtitle: Text(
+                    L10n.instance.tr(
+                      'chat.reclaim_space_and_optimize_chat_history',
+                    ),
+                  ),
                   onTap: c.vacuumDatabase,
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.cleaning_services_outlined,
-                      color: colors.danger),
+                  leading: Icon(
+                    Icons.cleaning_services_outlined,
+                    color: colors.danger,
+                  ),
                   title: Text(
                     L10n.instance.tr('chat.clear_all_chat_history_2'),
                     style: TextStyle(color: colors.danger),
                   ),
-                  subtitle: Text(L10n.instance.tr('settings.keep_contacts_and_settings')),
+                  subtitle: Text(
+                    L10n.instance.tr('settings.keep_contacts_and_settings'),
+                  ),
                   onTap: () async {
                     if (await confirmAction(
                       context,
                       title: L10n.instance.tr('chat.clear_all_chat_history_3'),
-                      message: L10n.instance.tr('chat.all_messages_on_this_device_will_be_deleted_and_cannot_be_recovered'),
+                      message: L10n.instance.tr(
+                        'chat.all_messages_on_this_device_will_be_deleted_and_cannot_be_recovered',
+                      ),
                       confirm: L10n.instance.tr('ui.clear_3'),
                       destructive: true,
                     )) {
@@ -323,16 +431,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          _NewsSection(),
+          _NewsSection(key: _sectionKeys[6]),
           const SizedBox(height: 14),
           SectionCard(
+            key: _sectionKeys[7],
             title: L10n.instance.tr('system.about'),
             child: Column(
               children: [
                 InfoRow(label: L10n.instance.tr('ui.apply'), value: 'deer'),
-                InfoRow(label: L10n.instance.tr('ui.version'), value: c.version),
-                InfoRow(label: L10n.instance.tr('ui.identity_id'), value: c.profile.id),
-                InfoRow(label: L10n.instance.tr('ui.protocol_version'), value: 'zchat v1'),
+                InfoRow(
+                  label: L10n.instance.tr('ui.version'),
+                  value: c.version,
+                ),
+                InfoRow(
+                  label: L10n.instance.tr('ui.identity_id'),
+                  value: c.profile.id,
+                ),
+                InfoRow(
+                  label: L10n.instance.tr('ui.protocol_version'),
+                  value: 'zchat v1',
+                ),
                 const SizedBox(height: 6),
                 Row(
                   children: [
@@ -345,7 +463,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           showUpdateDialog(context, update);
                         },
                         icon: const Icon(Icons.system_update_alt, size: 17),
-                        label: Text(L10n.instance.tr('update.check_for_updates')),
+                        label: Text(
+                          L10n.instance.tr('update.check_for_updates'),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -363,7 +483,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  L10n.instance.tr('chat.messages_and_files_travel_only_between_devices_on_your_lan_never_through_a_server'),
+                  L10n.instance.tr(
+                    'chat.messages_and_files_travel_only_between_devices_on_your_lan_never_through_a_server',
+                  ),
                   style: TextStyle(
                     fontSize: 12,
                     color: colors.muted,
@@ -376,6 +498,74 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
+
+    if (!AppPlatform.isDesktop) return view;
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (!_jumping) _syncActive();
+        return false;
+      },
+      child: view,
+    );
+  }
+
+  Widget _buildSidebar(AppColors colors) {
+    return Container(
+      width: 210,
+      color: colors.sidebar,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(10, 16, 10, 16),
+        children: [
+          for (var i = 0; i < _tabs.length; i++)
+            _SettingsTabButton(
+              tab: _tabs[i],
+              selected: i == _active,
+              onTap: () => _jumpTo(i),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _jumpTo(int index) async {
+    final ctx = _sectionKeys[index].currentContext;
+    if (ctx == null) return;
+    setState(() => _active = index);
+    final seq = ++_jumpSeq;
+    _jumping = true;
+    await Scrollable.ensureVisible(
+      ctx,
+      alignment: 0,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+    if (!mounted || seq != _jumpSeq) return;
+    _jumping = false;
+    _syncActive();
+  }
+
+  void _syncActive() {
+    if (!_scroll.hasClients) return;
+    final offset = _scroll.offset;
+    final max = _scroll.position.maxScrollExtent;
+    var active = 0;
+    if (max > 0 && offset >= max - 2) {
+      active = _sectionKeys.length - 1;
+    } else {
+      for (var i = 0; i < _sectionKeys.length; i++) {
+        final target = _sectionOffset(i);
+        if (target != null && offset + 12 >= target) active = i;
+      }
+    }
+    if (active != _active && mounted) setState(() => _active = active);
+  }
+
+  double? _sectionOffset(int index) {
+    final ctx = _sectionKeys[index].currentContext;
+    final render = ctx?.findRenderObject();
+    if (render == null) return null;
+    final viewport = RenderAbstractViewport.maybeOf(render);
+    return viewport?.getOffsetToReveal(render, 0).offset;
   }
 
   Future<void> _pickShareDir(BuildContext context, ChatController c) async {
@@ -383,13 +573,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
       // ignore: deprecated_member_use
       final dir = await FilePicker.getDirectoryPath(
         dialogTitle: L10n.instance.tr('share.choose_shared_folder'),
-        initialDirectory:
-            c.settings.shareDir.isEmpty ? null : c.settings.shareDir,
+        initialDirectory: c.settings.shareDir.isEmpty
+            ? null
+            : c.settings.shareDir,
       );
       if (dir == null || dir.isEmpty) return;
       await c.setShareDirs(dir, c.settings.uploadDir);
     } catch (e) {
-      if (context.mounted) showAppSnack(context, trf('ui.could_not_choose_directory__arg_0', ['$e']));
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          trf('ui.could_not_choose_directory__arg_0', ['$e']),
+        );
+      }
     }
   }
 
@@ -398,13 +594,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
       // ignore: deprecated_member_use
       final dir = await FilePicker.getDirectoryPath(
         dialogTitle: L10n.instance.tr('share.choose_upload_folder'),
-        initialDirectory:
-            c.settings.uploadDir.isEmpty ? null : c.settings.uploadDir,
+        initialDirectory: c.settings.uploadDir.isEmpty
+            ? null
+            : c.settings.uploadDir,
       );
       if (dir == null || dir.isEmpty) return;
       await c.setShareDirs(c.settings.shareDir, dir);
     } catch (e) {
-      if (context.mounted) showAppSnack(context, trf('ui.could_not_choose_directory__arg_0', ['$e']));
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          trf('ui.could_not_choose_directory__arg_0', ['$e']),
+        );
+      }
     }
   }
 
@@ -418,7 +620,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         showAppSnack(context, c.dataDir);
       }
     } catch (e) {
-      if (context.mounted) showAppSnack(context, trf('ui.could_not_open_directory__arg_0', ['$e']));
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          trf('ui.could_not_open_directory__arg_0', ['$e']),
+        );
+      }
     }
   }
 
@@ -430,34 +637,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
       // ignore: deprecated_member_use
       final dir = await FilePicker.getDirectoryPath(
         dialogTitle: L10n.instance.tr('image.choose_screenshot_folder'),
-        initialDirectory:
-            c.settings.screenshotDir.isEmpty ? null : c.settings.screenshotDir,
+        initialDirectory: c.settings.screenshotDir.isEmpty
+            ? null
+            : c.settings.screenshotDir,
       );
       if (dir == null || dir.isEmpty) return;
       await c.setSettings((s) => s.screenshotDir = dir);
       if (context.mounted) {
-        showAppSnack(context, L10n.instance.tr('image.screenshot_folder_updated'));
+        showAppSnack(
+          context,
+          L10n.instance.tr('image.screenshot_folder_updated'),
+        );
       }
     } catch (e) {
-      if (context.mounted) showAppSnack(context, trf('ui.could_not_choose_directory__arg_0', ['$e']));
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          trf('ui.could_not_choose_directory__arg_0', ['$e']),
+        );
+      }
     }
   }
 
-  Future<void> _pickDownloadDir(
-    BuildContext context,
-    ChatController c,
-  ) async {
+  Future<void> _pickDownloadDir(BuildContext context, ChatController c) async {
     try {
       // ignore: deprecated_member_use
       final dir = await FilePicker.getDirectoryPath(
         dialogTitle: L10n.instance.tr('share.choose_download_folder'),
-        initialDirectory:
-            c.settings.downloadDir.isEmpty ? null : c.settings.downloadDir,
+        initialDirectory: c.settings.downloadDir.isEmpty
+            ? null
+            : c.settings.downloadDir,
       );
       if (dir == null || dir.isEmpty) return;
       await c.setDownloadDir(dir);
     } catch (e) {
-      if (context.mounted) showAppSnack(context, trf('ui.could_not_choose_directory__arg_0', ['$e']));
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          trf('ui.could_not_choose_directory__arg_0', ['$e']),
+        );
+      }
     }
   }
 
@@ -477,17 +696,80 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (value == null) return;
     final port = int.tryParse(value);
     if (port == null || port < 1024 || port > 65535) {
-      if (context.mounted) showAppSnack(context, L10n.instance.tr('device.enter_a_valid_port'));
+      if (context.mounted) {
+        showAppSnack(context, L10n.instance.tr('device.enter_a_valid_port'));
+      }
       return;
     }
     await onSaved(port);
   }
 }
 
+class _SettingsTab {
+  final String labelKey;
+  final IconData icon;
+  final IconData selectedIcon;
+
+  const _SettingsTab(this.labelKey, this.icon, this.selectedIcon);
+}
+
+class _SettingsTabButton extends StatelessWidget {
+  final _SettingsTab tab;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _SettingsTabButton({
+    required this.tab,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? c.accent.withValues(alpha: 0.12) : null,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                selected ? tab.selectedIcon : tab.icon,
+                size: 18,
+                color: selected ? c.accent : c.muted,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  L10n.instance.tr(tab.labelKey),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected ? c.accent : c.text,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ProfileCard extends StatelessWidget {
   final ChatController controller;
 
-  const _ProfileCard({required this.controller});
+  const _ProfileCard({super.key, required this.controller});
 
   @override
   Widget build(BuildContext context) {
@@ -496,10 +778,7 @@ class _ProfileCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [
-            c.accent.withValues(alpha: 0.13),
-            c.panel,
-          ],
+          colors: [c.accent.withValues(alpha: 0.13), c.panel],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -530,10 +809,7 @@ class _ProfileCard extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: c.accent,
                           shape: BoxShape.circle,
-                          border: Border.all(
-                            color: c.background,
-                            width: 2,
-                          ),
+                          border: Border.all(color: c.background, width: 2),
                         ),
                         child: Icon(
                           Icons.photo_camera,
@@ -705,14 +981,19 @@ class _ProfileCard extends StatelessWidget {
       final bytes = await File(image.path).readAsBytes();
       await controller.setAvatarBytes(bytes);
     } catch (e) {
-      if (context.mounted) showAppSnack(context, trf('update.could_not_update_avatar__arg_0', ['$e']));
+      if (context.mounted) {
+        showAppSnack(
+          context,
+          trf('update.could_not_update_avatar__arg_0', ['$e']),
+        );
+      }
     }
   }
 }
 
 /// 资讯（本地订阅）设置：同步节奏、阅读排版与备份。
 class _NewsSection extends StatelessWidget {
-  const _NewsSection();
+  const _NewsSection({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -728,7 +1009,9 @@ class _NewsSection extends StatelessWidget {
         children: [
           _SwitchRow(
             label: L10n.instance.tr('rss.auto_sync'),
-            subtitle: L10n.instance.tr('rss.fetch_every_feed_on_a_fixed_schedule'),
+            subtitle: L10n.instance.tr(
+              'rss.fetch_every_feed_on_a_fixed_schedule',
+            ),
             value: settings.autoSync,
             onChanged: (value) => rss.update((s) => s.autoSync = value),
           ),
@@ -762,12 +1045,13 @@ class _NewsSection extends StatelessWidget {
             label: L10n.instance.tr('rss.wifi_only_prefetch'),
             subtitle: L10n.instance.tr('rss.wifi_only_prefetch_desc'),
             value: settings.wifiOnlyPrefetch,
-            onChanged: (value) =>
-                rss.update((s) => s.wifiOnlyPrefetch = value),
+            onChanged: (value) => rss.update((s) => s.wifiOnlyPrefetch = value),
           ),
           _SwitchRow(
             label: L10n.instance.tr('rss.newest_first'),
-            subtitle: L10n.instance.tr('system.when_off_older_articles_come_first'),
+            subtitle: L10n.instance.tr(
+              'system.when_off_older_articles_come_first',
+            ),
             value: settings.newestFirst,
             onChanged: (value) => rss.update((s) => s.newestFirst = value),
           ),
@@ -794,14 +1078,17 @@ class _NewsSection extends StatelessWidget {
                 AdaptiveSegment('860', L10n.instance.tr('ui.wide')),
               ],
               selected: '${settings.contentWidth}',
-              onChanged: (value) =>
-                  rss.update((s) => s.contentWidth = int.tryParse(value) ?? 720),
+              onChanged: (value) => rss.update(
+                (s) => s.contentWidth = int.tryParse(value) ?? 720,
+              ),
             ),
           ),
           const Divider(height: 24),
           _SwitchRow(
             label: L10n.instance.tr('rss.auto_backup'),
-            subtitle: L10n.instance.tr('rss.write_an_opml_copy_to_the_backup_folder_after_each_sync'),
+            subtitle: L10n.instance.tr(
+              'rss.write_an_opml_copy_to_the_backup_folder_after_each_sync',
+            ),
             value: settings.autoBackup,
             onChanged: (value) => rss.update((s) => s.autoBackup = value),
           ),
@@ -829,11 +1116,16 @@ class _NewsSection extends StatelessWidget {
             contentPadding: EdgeInsets.zero,
             leading: Icon(Icons.backup_outlined, color: colors.muted),
             title: Text(L10n.instance.tr('rss.back_up_now')),
-            subtitle: Text(L10n.instance.tr('rss.save_current_subscriptions_as_opml')),
+            subtitle: Text(
+              L10n.instance.tr('rss.save_current_subscriptions_as_opml'),
+            ),
             onTap: () async {
               await rss.backupNow();
               if (!context.mounted) return;
-              showAppSnack(context, L10n.instance.tr('ui.backup_written_to_your_device'));
+              showAppSnack(
+                context,
+                L10n.instance.tr('ui.backup_written_to_your_device'),
+              );
             },
           ),
           const Divider(height: 24),
@@ -858,10 +1150,7 @@ class _ChoiceRow extends StatelessWidget {
         Text(label, style: TextStyle(fontSize: 13, color: c.muted)),
         const SizedBox(width: 12),
         Expanded(
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: child,
-          ),
+          child: Align(alignment: Alignment.centerRight, child: child),
         ),
       ],
     );
