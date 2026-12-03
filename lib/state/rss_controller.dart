@@ -17,7 +17,7 @@ import '../rss/rss_parser.dart';
 
 enum RssScope { all, unread, starred, feed, folder, search }
 
-/// 本地 RSS 的唯一状态入口：订阅源、收藏夹、信息流、同步。
+/// 本地 RSS 的唯一状态入口：订阅源、文件夹、信息流、同步。
 /// 所有数据都在本机 SQLite，抓取只走用户自己添加的地址。
 class RssController extends ChangeNotifier {
   static const int pageSize = 24;
@@ -242,7 +242,7 @@ class RssController extends ChangeNotifier {
     final ids = <int>{};
     for (final folder in folders) {
       if (folder.id != folderId) continue;
-      // folderSources 只在打开收藏夹时按需查询，这里用缓存的成员列表
+      // folderSources 只在打开文件夹时按需查询，这里用缓存的成员列表
       for (final feed in _folderMembers[folderId] ?? const <FeedSource>[]) {
         ids.add(feed.id!);
       }
@@ -475,6 +475,7 @@ class RssController extends ChangeNotifier {
     if (saved == null) return null;
     feeds = [...feeds, saved];
     notifyListeners();
+    await _assignDefaultFolder(id);
     try {
       await syncFeed(saved);
     } catch (e) {
@@ -527,11 +528,42 @@ class RssController extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ==================== 收藏夹 ====================
+  // ==================== 文件夹 ====================
+
+  /// 添加订阅或导入时未指定文件夹，默认归入「默认」文件夹（不存在则自动创建）。
+  Future<void> _assignDefaultFolder(int feedId) async {
+    try {
+      final folder = await _ensureDefaultFolder();
+      final folderId = folder?.id;
+      if (folderId == null) return;
+      await db.addSourceToFolder(folderId, feedId);
+      await loadFolders();
+      notifyListeners();
+    } catch (e) {
+      debugPrint('rss default folder failed: $e');
+    }
+  }
+
+  Future<RssFolder?> _ensureDefaultFolder() async {
+    final name = tr('rss.default_folder');
+    for (final folder in folders) {
+      if (folder.name == name) return folder;
+    }
+    final created = RssFolder(name: name);
+    final id = await db.insertFolder(created);
+    if (id == 0) return null;
+    created.id = id;
+    return created;
+  }
 
   Future<RssFolder?> createFolder(String name, {String description = ''}) async {
     final title = name.trim();
     if (title.isEmpty) return null;
+    if (_folderNameTaken(title)) {
+      error = tr('rss.folder_name_exists');
+      notifyListeners();
+      return null;
+    }
     final folder = RssFolder(name: title, description: description.trim());
     folder.id = await db.insertFolder(folder);
     await loadFolders();
@@ -539,10 +571,29 @@ class RssController extends ChangeNotifier {
     return folder;
   }
 
-  Future<void> renameFolder(int id, String name, String description) async {
-    await db.updateFolder(RssFolder(id: id, name: name, description: description));
+  /// 返回 false 表示重命名失败（名称为空或与其它文件夹重名）。
+  Future<bool> renameFolder(int id, String name, String description) async {
+    final title = name.trim();
+    if (title.isEmpty) return false;
+    if (_folderNameTaken(title, exceptId: id)) {
+      error = tr('rss.folder_name_exists');
+      notifyListeners();
+      return false;
+    }
+    await db.updateFolder(
+        RssFolder(id: id, name: title, description: description.trim()));
     await loadFolders();
     notifyListeners();
+    return true;
+  }
+
+  /// 文件夹名称唯一（比较前已 trim），重命名时排除自身。
+  bool _folderNameTaken(String name, {int? exceptId}) {
+    for (final folder in folders) {
+      if (folder.id == exceptId) continue;
+      if (folder.name == name) return true;
+    }
+    return false;
   }
 
   Future<void> deleteFolder(int id) async {
@@ -585,6 +636,20 @@ class RssController extends ChangeNotifier {
     await db.removeSourceFromFolder(folderId, feedId);
     _folderMembers.remove(folderId);
     await loadFolders();
+    notifyListeners();
+  }
+
+  /// 批量把订阅源移动到指定文件夹：先从原有文件夹移除，再加入目标文件夹。
+  Future<void> moveFeedsToFolder(Set<int> feedIds, int folderId) async {
+    if (feedIds.isEmpty) return;
+    await db.moveSourcesToFolder(folderId, feedIds.toList());
+    _folderMembers.clear();
+    await loadFolders();
+    final scopeId = scopeFolderId;
+    if (scope == RssScope.folder && scopeId != null) {
+      _folderMembers[scopeId] = await db.folderSources(scopeId);
+      await reload();
+    }
     notifyListeners();
   }
 
@@ -802,7 +867,7 @@ class RssController extends ChangeNotifier {
     return file.path;
   }
 
-  /// 返回 (新增订阅数, 新建收藏夹数)
+  /// 返回 (新增订阅数, 新建文件夹数)
   Future<(int, int)> importOpml(String text) async {
     final parsed = RssExchange.parseOpml(text);
     return _applyImport(parsed.sources, parsed.folders);
@@ -818,6 +883,7 @@ class RssController extends ChangeNotifier {
     List<OpmlFolder> folderDefs,
   ) async {
     final idByUrl = <String, int>{};
+    final addedIds = <int>[];
     var added = 0;
     for (final source in sources) {
       final existing = await db.feedSourceByUrl(source.url);
@@ -828,10 +894,12 @@ class RssController extends ChangeNotifier {
       final id = await db.insertFeedSource(source);
       if (id == null || id == 0) continue;
       idByUrl[source.url] = id;
+      addedIds.add(id);
       added++;
     }
 
     var createdFolders = 0;
+    final groupedIds = <int>{};
     for (final def in folderDefs) {
       final ids = def.urls.map((u) => idByUrl[u]).whereType<int>().toList();
       if (ids.isEmpty) continue;
@@ -851,6 +919,20 @@ class RssController extends ChangeNotifier {
       }
       for (final id in ids) {
         await db.addSourceToFolder(folder.id!, id);
+        groupedIds.add(id);
+      }
+    }
+
+    final ungrouped = addedIds.where((id) => !groupedIds.contains(id)).toList();
+    if (ungrouped.isNotEmpty) {
+      final hadDefault = folders.any((f) => f.name == tr('rss.default_folder'));
+      final folder = await _ensureDefaultFolder();
+      final folderId = folder?.id;
+      if (folderId != null) {
+        if (!hadDefault) createdFolders++;
+        for (final id in ungrouped) {
+          await db.addSourceToFolder(folderId, id);
+        }
       }
     }
 

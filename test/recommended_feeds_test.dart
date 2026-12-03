@@ -15,6 +15,8 @@ class _FakeRssController extends RssController {
   _FakeRssController(super.paths);
 
   int _nextId = 100;
+  int? movedFolderId;
+  Set<int> movedIds = {};
 
   @override
   Future<FeedSource?> addFeed(String url, {String title = ''}) async {
@@ -27,6 +29,13 @@ class _FakeRssController extends RssController {
   @override
   Future<void> deleteFeed(int id) async {
     feeds = feeds.where((f) => f.id != id).toList();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> moveFeedsToFolder(Set<int> feedIds, int folderId) async {
+    movedFolderId = folderId;
+    movedIds = {...feedIds};
     notifyListeners();
   }
 
@@ -226,5 +235,94 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(_dialogText(feed.url), findsOneWidget);
     expect(_dialogText('查看'), findsOneWidget);
+  });
+
+  testWidgets('订阅卡片支持批量选择并移动到文件夹', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    await rss.addFeed('https://a.example/feed', title: '源 A');
+    await rss.addFeed('https://b.example/feed', title: '源 B');
+    rss.folders = [RssFolder(id: 1, name: '科技')];
+
+    tester.view.physicalSize = const Size(1280, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<RssController>.value(
+        value: rss,
+        child: MaterialApp(
+          theme: buildAppTheme(
+            brightness: Brightness.light,
+            platform: TargetPlatform.linux,
+          ),
+          home: const RssScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 添加入口只在列表磁贴里，不再有右下角 FAB。
+    await tester.tap(find.text('订阅'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(find.text('添加订阅源'), findsOneWidget);
+
+    // 进入批量选择，点卡片选中一个订阅源。
+    await tester.tap(find.byTooltip('批量选择'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('源 A'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 1 项'), findsOneWidget);
+
+    // 移动到「科技」文件夹。
+    await tester.tap(find.text('移动到文件夹'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: find.byType(Dialog), matching: find.text('科技')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(rss.movedFolderId, 1);
+    expect(rss.movedIds, {rss.feeds.first.id});
+    expect(find.text('已选 1 项'), findsNothing);
+    expect(find.text('已将 1 个订阅源移动到「科技」'), findsOneWidget);
+
+    // 长按卡片也能进入批量选择，取消后恢复普通浏览。
+    await tester.longPress(find.text('源 B'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 1 项'), findsOneWidget);
+    await tester.tap(find.byTooltip('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 1 项'), findsNothing);
+  });
+
+  testWidgets('订阅列表为空时只保留列表内的添加入口', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+
+    tester.view.physicalSize = const Size(1280, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<RssController>.value(
+        value: rss,
+        child: MaterialApp(
+          theme: buildAppTheme(
+            brightness: Brightness.light,
+            platform: TargetPlatform.linux,
+          ),
+          home: const RssScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FloatingActionButton), findsNothing);
+
+    await tester.tap(find.text('订阅'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(find.text('添加订阅源'), findsOneWidget);
+    expect(find.byTooltip('批量选择'), findsNothing);
   });
 }

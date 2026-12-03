@@ -405,29 +405,46 @@ class SubscriptionCard extends StatelessWidget {
   final FeedSource feed;
   final VoidCallback onTap;
   final VoidCallback onMenu;
+  final VoidCallback? onLongPress;
+
+  /// 多选模式下用勾选图标替代菜单按钮，点击卡片切换选中状态。
+  final bool selecting;
+  final bool selected;
 
   const SubscriptionCard({
     super.key,
     required this.feed,
     required this.onTap,
     required this.onMenu,
+    this.onLongPress,
+    this.selecting = false,
+    this.selected = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final c = appColors(context);
     final failed = feed.lastSyncError != null && feed.lastSyncError!.isNotEmpty;
+    final Color borderColor;
+    if (selecting && selected) {
+      borderColor = c.accent;
+    } else if (!feed.syncEnabled) {
+      borderColor = c.border.withValues(alpha: 0.6);
+    } else {
+      borderColor = c.border;
+    }
     return Material(
       color: c.panel,
       borderRadius: BorderRadius.circular(18),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 14, 8, 12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: feed.syncEnabled ? c.border : c.border.withValues(alpha: 0.6)),
+            border: Border.all(color: borderColor, width: selecting && selected ? 1.4 : 1),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -461,13 +478,23 @@ class SubscriptionCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  IconButton(
-                    tooltip: tr('rss.feed_actions'),
-                    onPressed: onMenu,
-                    icon: const Icon(Icons.more_horiz, size: 19),
-                    visualDensity: VisualDensity.compact,
-                    color: c.muted,
-                  ),
+                  if (selecting)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
+                      child: Icon(
+                        selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                        size: 20,
+                        color: selected ? c.accent : c.faint,
+                      ),
+                    )
+                  else
+                    IconButton(
+                      tooltip: tr('rss.feed_actions'),
+                      onPressed: onMenu,
+                      icon: const Icon(Icons.more_horiz, size: 19),
+                      visualDensity: VisualDensity.compact,
+                      color: c.muted,
+                    ),
                 ],
               ),
               const SizedBox(height: 10),

@@ -32,6 +32,9 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
   String? _introTitle;
   String? _introBody;
 
+  // 接口返回的公共源池总数（data.total），用于介绍弹框展示。
+  int? _poolTotal;
+
   bool _subscribed(RssController rss, RecommendedFeed feed) =>
       _existingFeed(rss, feed) != null;
 
@@ -74,6 +77,7 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
           ..addAll(result.items);
         _introTitle = result.introTitle;
         _introBody = result.introBody;
+        _poolTotal = result.total;
         _offlineFallback = false;
         _loading = false;
       });
@@ -85,6 +89,7 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
           ..addAll(RssController.recommended);
         _introTitle = null;
         _introBody = null;
+        _poolTotal = null;
         _offlineFallback = true;
         _loading = false;
       });
@@ -101,9 +106,14 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
       : _items.where((f) => f.category == _category).toList();
 
   void _showIntro() {
-    // 接口有返回就用接口的；没返回（或离线 fallback 模式）用本地写死的 i18n 文案。
+    // 接口有返回就用接口的；没返回（或离线 fallback 模式）用本地写死的 i18n 文案，
+    // 有源池总数时在末尾补一行。
     final title = _introTitle ?? tr('rss.intro_title');
-    final body = _introBody ?? tr('rss.intro_body');
+    var body = _introBody ?? tr('rss.intro_body');
+    final total = _poolTotal;
+    if (_introBody == null && total != null && total > 0) {
+      body = '$body\n\n${trf('rss.pool_total__arg_0', ['$total'])}';
+    }
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -492,6 +502,8 @@ Future<void> showRecommendedFeedDialog(
     category: feed.category,
     description: feed.description,
     tags: feed.tags,
+    language: feed.language,
+    feedType: feed.feedType,
   );
 }
 

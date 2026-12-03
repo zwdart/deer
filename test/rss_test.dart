@@ -330,6 +330,40 @@ void main() {
     });
   });
 
+  group('RecommendedFeed', () {
+    test('parses latest pubrss item fields', () {
+      final feed = RecommendedFeed.fromJson({
+        'id': 1,
+        'title': '少数派',
+        'url': 'https://sspai.com/feed',
+        'site_url': 'https://sspai.com',
+        'description': '高效工作，品质生活。',
+        'category': '科技',
+        'tags': '效率,数码',
+        'language': 'zh-CN',
+        'icon_url': 'https://sspai.com/favicon.ico',
+        'feed_type': 'auto',
+        'fetch_enabled': true,
+        'last_status': 'ok',
+      });
+      expect(feed.name, '少数派');
+      expect(feed.url, 'https://sspai.com/feed');
+      expect(feed.siteUrl, 'https://sspai.com');
+      expect(feed.tags, '效率,数码');
+      expect(feed.language, 'zh-CN');
+      expect(feed.feedType, 'auto');
+    });
+
+    test('tolerates missing optional fields', () {
+      final feed = RecommendedFeed.fromJson({
+        'title': 'A',
+        'url': 'https://a.com/feed',
+      });
+      expect(feed.language, isEmpty);
+      expect(feed.feedType, isEmpty);
+    });
+  });
+
   group('RssSettings', () {
     test('round trips offline prefetch preferences', () {
       final settings = RssSettings()..wifiOnlyPrefetch = false;

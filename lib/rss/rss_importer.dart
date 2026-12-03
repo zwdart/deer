@@ -18,7 +18,7 @@ class OpmlImport {
 
 /// OPML / CSV 订阅交换。
 ///
-/// zebra 的导出是平铺的，文件夹结构会丢失；这里按 `<outline>` 嵌套还原收藏夹：
+/// zebra 的导出是平铺的，文件夹结构会丢失；这里按 `<outline>` 嵌套还原文件夹：
 /// 带 `xmlUrl` 的是订阅源，不带的分组视为文件夹。
 class RssExchange {
   RssExchange._();

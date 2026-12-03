@@ -445,7 +445,7 @@ class _FeedEditorViewState extends State<_FeedEditorView> {
   }
 }
 
-/// 勾选一个订阅源归属的收藏夹。
+/// 勾选一个订阅源归属的文件夹。
 class _FeedFoldersView extends StatefulWidget {
   final RssController rss;
   final FeedSource feed;
@@ -491,7 +491,13 @@ class _FeedFoldersViewState extends State<_FeedFoldersView> {
     if (name == null || name.isEmpty) return;
     final folder = await widget.rss.createFolder(name);
     final folderId = folder?.id;
-    if (folderId == null || !mounted) return;
+    if (!mounted) return;
+    if (folderId == null) {
+      final message = widget.rss.error ?? tr('rss.folder_name_exists');
+      widget.rss.clearError();
+      showAppSnack(context, message);
+      return;
+    }
     setState(() {
       _folders = widget.rss.folders;
       _selected = {..._selected, folderId};
@@ -566,7 +572,7 @@ class _FeedFoldersViewState extends State<_FeedFoldersView> {
   }
 }
 
-// ==================== 收藏夹 ====================
+// ==================== 文件夹 ====================
 
 Future<void> showFolderMenu(
   BuildContext context,
@@ -613,7 +619,12 @@ Future<void> showFolderMenu(
         initial: folder.name,
       );
       if (name != null && name.isNotEmpty) {
-        await rss.renameFolder(id, name, folder.description);
+        final renamed = await rss.renameFolder(id, name, folder.description);
+        if (!renamed && context.mounted) {
+          final message = rss.error ?? tr('rss.folder_name_exists');
+          rss.clearError();
+          showAppSnack(context, message);
+        }
       }
     case RssFolderAction.delete:
       final ok = await confirmAction(
@@ -696,6 +707,81 @@ class _FolderMembersViewState extends State<_FolderMembersView> {
             ),
         const SizedBox(height: 14),
         FilledButton(onPressed: _save, child: Text(tr('ui.save'))),
+      ],
+    );
+  }
+}
+
+/// 批量移动订阅源：选择一个目标文件夹，也可直接在弹层里新建后立即作为目标。
+Future<RssFolder?> showMoveToFolderSheet(
+  BuildContext context,
+  RssController rss,
+) {
+  return showRssSheet<RssFolder>(
+    context: context,
+    title: tr('rss.move_to_folder'),
+    child: _MoveToFolderView(rss: rss),
+  );
+}
+
+class _MoveToFolderView extends StatelessWidget {
+  final RssController rss;
+
+  const _MoveToFolderView({required this.rss});
+
+  Future<void> _createFolder(BuildContext context) async {
+    final name = await promptText(
+      context,
+      title: tr('rss.new_folder'),
+      label: tr('ui.name'),
+    );
+    if (name == null || name.isEmpty || !context.mounted) return;
+    final folder = await rss.createFolder(name);
+    if (!context.mounted) return;
+    if (folder == null || folder.id == null) {
+      final message = rss.error ?? tr('rss.folder_name_exists');
+      rss.clearError();
+      showAppSnack(context, message);
+      return;
+    }
+    Navigator.pop(context, folder);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    final folders = rss.folders;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (folders.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Text(
+              tr('rss.no_folders_yet_create_one_to_group_your_feeds'),
+              style: TextStyle(fontSize: 13, color: c.muted, height: 1.4),
+            ),
+          )
+        else
+          for (final folder in folders)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              leading: Icon(Icons.folder_outlined, size: 20, color: c.accent),
+              title: Text(folder.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(
+                trf('rss.arg_0__feeds', [folder.sourceCount]),
+                style: TextStyle(fontSize: 11.5, color: c.faint),
+              ),
+              onTap: () => Navigator.pop(context, folder),
+            ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: () => _createFolder(context),
+          icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+          label: Text(tr('rss.new_folder')),
+        ),
       ],
     );
   }
@@ -801,6 +887,8 @@ Future<void> showFeedDetailsDialog(
   String category = '',
   String description = '',
   String tags = '',
+  String language = '',
+  String feedType = '',
 }) {
   return showDialog<void>(
     context: context,
@@ -811,6 +899,8 @@ Future<void> showFeedDetailsDialog(
       category: category,
       description: description,
       tags: tags,
+      language: language,
+      feedType: feedType,
     ),
   );
 }
@@ -822,6 +912,8 @@ class _FeedDetailsDialog extends StatefulWidget {
   final String category;
   final String description;
   final String tags;
+  final String language;
+  final String feedType;
 
   const _FeedDetailsDialog({
     required this.name,
@@ -830,6 +922,8 @@ class _FeedDetailsDialog extends StatefulWidget {
     this.category = '',
     this.description = '',
     this.tags = '',
+    this.language = '',
+    this.feedType = '',
   });
 
   @override
@@ -995,6 +1089,18 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
                     value: category,
                     onCopy: () => _copy(category),
                   ),
+                if (widget.feedType.isNotEmpty)
+                  _FeedInfoRow(
+                    label: tr('rss.feed_type'),
+                    value: _feedTypeLabel(widget.feedType),
+                    onCopy: () => _copy(_feedTypeLabel(widget.feedType)),
+                  ),
+                if (widget.language.isNotEmpty)
+                  _FeedInfoRow(
+                    label: tr('rss.language'),
+                    value: widget.language,
+                    onCopy: () => _copy(widget.language),
+                  ),
                 if (widget.tags.isNotEmpty)
                   _FeedInfoRow(
                     label: tr('rss.tags'),
@@ -1149,6 +1255,21 @@ class _MiniIconButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Feed 类型展示文案：auto 走本地化，其余用协议标准名。
+String _feedTypeLabel(String type) {
+  switch (type.toLowerCase()) {
+    case 'rss2':
+      return 'RSS 2.0';
+    case 'rss1':
+      return 'RSS 1.0';
+    case 'atom':
+      return 'Atom';
+    case 'auto':
+      return tr('rss.auto_detect');
+  }
+  return type;
 }
 
 /// 归一化 URL 后比较本地订阅，忽略协议、大小写与末尾斜杠差异。

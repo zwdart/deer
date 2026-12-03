@@ -106,6 +106,10 @@ class RecommendedFeed {
   final String iconUrl;
   final String tags;
 
+  /// 可选：语言（如 zh-CN）与 Feed 类型（auto / rss2 / rss1 / atom）。
+  final String language;
+  final String feedType;
+
   const RecommendedFeed(
     this.name,
     this.url, {
@@ -114,6 +118,8 @@ class RecommendedFeed {
     this.siteUrl = '',
     this.iconUrl = '',
     this.tags = '',
+    this.language = '',
+    this.feedType = '',
   });
 
   String get host => urlHost(url).isEmpty ? url : urlHost(url);
@@ -128,6 +134,8 @@ class RecommendedFeed {
       siteUrl: (json['site_url'] as String? ?? '').trim(),
       iconUrl: (json['icon_url'] as String? ?? '').trim(),
       tags: (json['tags'] as String? ?? '').trim(),
+      language: (json['language'] as String? ?? '').trim(),
+      feedType: (json['feed_type'] as String? ?? '').trim(),
     );
   }
 }

@@ -26,6 +26,8 @@ class _RssScreenState extends State<RssScreen> {
   final TextEditingController _search = TextEditingController();
   bool _showFeeds = false;
   bool _searching = false;
+  bool _selecting = false;
+  final Set<int> _selectedFeedIds = {};
 
   @override
   void initState() {
@@ -156,8 +158,13 @@ class _RssScreenState extends State<RssScreen> {
                         AdaptiveSegment('feeds', tr('rss.feeds')),
                       ],
                       selected: _showFeeds ? 'feeds' : 'stream',
-                      onChanged: (value) =>
-                          setState(() => _showFeeds = value == 'feeds'),
+                      onChanged: (value) => setState(() {
+                        _showFeeds = value == 'feeds';
+                        if (!_showFeeds) {
+                          _selecting = false;
+                          _selectedFeedIds.clear();
+                        }
+                      }),
                     ),
                     const Spacer(),
                     Text(
@@ -183,14 +190,6 @@ class _RssScreenState extends State<RssScreen> {
         ),
       ),
       body: _ConstrainedColumn(child: _showFeeds ? _buildFeeds(rss) : _buildStream(rss)),
-      floatingActionButton: _showFeeds || rss.feeds.isEmpty
-          ? FloatingActionButton.extended(
-              heroTag: 'rss-add-feed',
-              onPressed: () => showAddFeedSheet(context, rss),
-              icon: const Icon(Icons.add),
-              label: Text(tr('rss.add_feed')),
-            )
-          : null,
     );
   }
 
@@ -314,46 +313,81 @@ class _RssScreenState extends State<RssScreen> {
           ],
           SliverToBoxAdapter(
             child: _SectionHeader(
-              title: tr('rss.feed'),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    trf('ui.arg_0__items', [feeds.length]),
-                    style: TextStyle(fontSize: 11.5, color: c.faint),
-                  ),
-                  const SizedBox(width: 4),
-                  TextButton(
-                    onPressed: () => rss.syncAll(),
-                    child: Text(tr('rss.sync_all')),
-                  ),
-                ],
-              ),
+              title: _selecting
+                  ? trf('rss.arg_0__selected', [_selectedFeedIds.length])
+                  : tr('rss.feed'),
+              trailing: _selecting
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton.icon(
+                          onPressed: _selectedFeedIds.isEmpty
+                              ? null
+                              : () => _moveSelectedFeeds(rss),
+                          icon: const Icon(Icons.drive_file_move_outlined, size: 17),
+                          label: Text(tr('rss.move_to_folder')),
+                        ),
+                        IconButton(
+                          tooltip: tr('ui.cancel'),
+                          onPressed: _exitSelection,
+                          icon: const Icon(Icons.close, size: 19),
+                          visualDensity: VisualDensity.compact,
+                          color: c.muted,
+                        ),
+                      ],
+                    )
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          trf('ui.arg_0__items', [feeds.length]),
+                          style: TextStyle(fontSize: 11.5, color: c.faint),
+                        ),
+                        if (feeds.isNotEmpty)
+                          IconButton(
+                            tooltip: tr('rss.select_feeds'),
+                            onPressed: () => setState(() => _selecting = true),
+                            icon: const Icon(Icons.checklist, size: 18),
+                            visualDensity: VisualDensity.compact,
+                            color: c.muted,
+                          ),
+                        const SizedBox(width: 4),
+                        TextButton(
+                          onPressed: () => rss.syncAll(),
+                          child: Text(tr('rss.sync_all')),
+                        ),
+                      ],
+                    ),
             ),
           ),
-          if (feeds.isEmpty)
-            const SliverToBoxAdapter(
-              child: SizedBox(height: 120),
-            )
-          else
-            _cardsGrid(
-              count: feeds.length + 1,
-              builder: (context, index) {
-                if (index == feeds.length) return const _AddFeedTile();
-                final feed = feeds[index];
-                return SubscriptionCard(
-                  feed: feed,
-                  onTap: () => showFeedDetailsDialog(
-                    context,
-                    name: feed.title,
-                    url: feed.url,
-                    siteUrl: feed.siteUrl,
-                    category: feed.category,
-                  ),
-                  onMenu: () => showFeedMenu(context, rss, feed),
-                );
-              },
-            ),
+          _cardsGrid(
+            count: feeds.length + 1,
+            builder: (context, index) {
+              if (index == feeds.length) return const _AddFeedTile();
+              final feed = feeds[index];
+              return SubscriptionCard(
+                feed: feed,
+                selecting: _selecting,
+                selected: feed.id != null && _selectedFeedIds.contains(feed.id),
+                onLongPress: _selecting ? null : () => _enterSelection(feed),
+                onTap: () {
+                  if (_selecting) {
+                    _toggleSelected(feed);
+                  } else {
+                    showFeedDetailsDialog(
+                      context,
+                      name: feed.title,
+                      url: feed.url,
+                      siteUrl: feed.siteUrl,
+                      category: feed.category,
+                      feedType: feed.feedType,
+                    );
+                  }
+                },
+                onMenu: () => showFeedMenu(context, rss, feed),
+              );
+            },
+          ),
           const SliverToBoxAdapter(child: SizedBox(height: 96)),
         ],
       ),
@@ -362,7 +396,55 @@ class _RssScreenState extends State<RssScreen> {
 
   Future<void> _newFolder(RssController rss) async {
     final name = await promptText(context, title: tr('rss.new_folder'), label: tr('ui.name'));
-    if (name != null && name.isNotEmpty) await rss.createFolder(name);
+    if (name == null || name.isEmpty || !mounted) return;
+    final folder = await rss.createFolder(name);
+    if (folder == null && mounted) {
+      final message = rss.error ?? tr('rss.folder_name_exists');
+      rss.clearError();
+      showAppSnack(context, message);
+    }
+  }
+
+  void _enterSelection(FeedSource feed) {
+    final id = feed.id;
+    if (id == null) return;
+    setState(() {
+      _selecting = true;
+      _selectedFeedIds.add(id);
+    });
+  }
+
+  void _toggleSelected(FeedSource feed) {
+    final id = feed.id;
+    if (id == null) return;
+    setState(() {
+      if (!_selectedFeedIds.remove(id)) _selectedFeedIds.add(id);
+    });
+  }
+
+  void _exitSelection() {
+    setState(() {
+      _selecting = false;
+      _selectedFeedIds.clear();
+    });
+  }
+
+  Future<void> _moveSelectedFeeds(RssController rss) async {
+    final ids = {..._selectedFeedIds};
+    if (ids.isEmpty) return;
+    final folder = await showMoveToFolderSheet(context, rss);
+    final folderId = folder?.id;
+    if (folder == null || folderId == null || !mounted) return;
+    await rss.moveFeedsToFolder(ids, folderId);
+    if (!mounted) return;
+    setState(() {
+      _selecting = false;
+      _selectedFeedIds.clear();
+    });
+    showAppSnack(
+      context,
+      trf('rss.moved__arg_0__feeds_to__arg_1', [ids.length, folder.name]),
+    );
   }
 
   Widget _cardsGrid({

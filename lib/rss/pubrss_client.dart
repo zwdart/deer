@@ -16,16 +16,16 @@ class PubrssClient {
   static const String _path = '/open/v1/pubrss-sources';
 
   // 公开 AppKey / AppSecret（deer 项目专用）。后续如需替换只改此处。
-  static const String _appKey = 'ak-zrss-LDHTWrG9SAzLZPNB8FbqGYCmSvt55gto';
+  static const String _appKey = 'ak-zrss-656KnWBJSf4e8Y433uUNCUzauoxfBK9R';
   static const String _appSecret =
-      'sk-zrss-nwbPt7Z7j7DiWvZsTLMHug4sVBsZWGR3HWN8mJeorcKyTpRv';
+      'sk-zrss-c7Qs77eKYe4UUjMpYAX768u5tXNehsr2ESsciZL57Vg4wrWy';
 
-  /// 拉取一批随机公共 RSS 源；`count` 1–100，默认 12。
+  /// 拉取一批随机公共 RSS 源；返回条数由服务端 `pubrss_count` 配置决定（1–100）。
   ///
   /// 内部自建临时 http.Client，用完即关，无需外部管理生命周期。
   /// 返回 [PubrssResult]：items 一定有（可能为空列表），introTitle / introBody
   /// 只有后端在 `data` 里返回了才会填，否则为 null —— 调用方应 fallback 到本地文案。
-  Future<PubrssResult> fetchSources({int count = 12}) async {
+  Future<PubrssResult> fetchSources() async {
     final client = http.Client();
     try {
       return await _fetchWith(client);
@@ -88,8 +88,10 @@ class PubrssClient {
       return null;
     }
 
+    final total = data['total'];
     return PubrssResult(
       items: feeds,
+      total: total is num ? total.toInt() : null,
       introTitle: pick('intro_title'),
       introBody: pick('intro_body'),
     );
@@ -116,11 +118,15 @@ class PubrssClient {
 /// 接口返回的完整结果：RSS 源列表 + 可选介绍文案（后端未返回时为 null）。
 class PubrssResult {
   final List<RecommendedFeed> items;
+
+  /// 当前启用的公共源总数（`data.total`，后端未返回时为 null）。
+  final int? total;
   final String? introTitle;
   final String? introBody;
 
   const PubrssResult({
     required this.items,
+    this.total,
     this.introTitle,
     this.introBody,
   });

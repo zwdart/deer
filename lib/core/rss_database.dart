@@ -521,7 +521,7 @@ CREATE TABLE IF NOT EXISTS rss_folder_items (
     );
   }
 
-  // ==================== 收藏夹 ====================
+  // ==================== 文件夹 ====================
 
   Future<List<RssFolder>> folders() async {
     final db = _db;
@@ -605,6 +605,24 @@ ORDER BY s.sort_order ASC, s.created_at DESC, s.id DESC''', [folderId]);
     if (db == null) return;
     await db.delete('rss_folder_items',
         where: 'folder_id = ? AND source_id = ?', whereArgs: [folderId, sourceId]);
+  }
+
+  /// 把多个订阅源移动到指定文件夹：先移除它们的全部文件夹归属，再加入目标文件夹。
+  Future<void> moveSourcesToFolder(int folderId, List<int> sourceIds) async {
+    final db = _db;
+    if (db == null || sourceIds.isEmpty) return;
+    final placeholders = List.filled(sourceIds.length, '?').join(',');
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.transaction((txn) async {
+      await txn.delete('rss_folder_items',
+          where: 'source_id IN ($placeholders)', whereArgs: sourceIds);
+      for (final id in sourceIds) {
+        await txn.rawInsert(
+          'INSERT OR IGNORE INTO rss_folder_items (folder_id, source_id, created_at) VALUES (?, ?, ?)',
+          [folderId, id, now],
+        );
+      }
+    });
   }
 
   Future<List<RssFolder>> foldersOfSource(int sourceId) async {
