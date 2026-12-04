@@ -22,8 +22,8 @@ namespace {
 #define DWMWA_BORDER_COLOR 34
 #endif
 
-/// Windows 11 的窗口圆角偏好，与 Flutter 侧 8px 圆角保持一致。
-/// Windows 10 会忽略该属性。
+/// Windows 11 的窗口圆角偏好；Windows 10 会忽略该属性。
+/// 窗口外形只由 DWM 决定，Flutter 侧在 Windows 上只画直角边框，不画弧线。
 #ifndef DWMWA_WINDOW_CORNER_PREFERENCE
 #define DWMWA_WINDOW_CORNER_PREFERENCE 33
 #endif

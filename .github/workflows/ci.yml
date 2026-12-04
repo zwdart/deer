@@ -124,8 +124,24 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Build APK
-        run: flutter build apk --release
+      - name: Build APK (带网络重试)
+        run: |
+          set -e
+          # Google Maven / Maven Central 对 GitHub Actions 的共享出口 IP 偶发限流或
+          # 解析失败（如 AGP 插件 "not found in any of the following sources"），
+          # 同提交的 Release 重试后即可通过；这是网络抖动而非代码问题，失败后重试。
+          build_with_retry() {
+            for attempt in 1 2 3; do
+              if "$@"; then
+                return 0
+              fi
+              echo "==> attempt ${attempt} failed, retrying in 20s..."
+              sleep 20
+            done
+            return 1
+          }
+          flutter pub get
+          build_with_retry flutter build apk --release
 
       - name: Rename APK with version
         run: |

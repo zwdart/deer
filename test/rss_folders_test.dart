@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:deer/core/paths.dart';
+import 'package:deer/core/rss_models.dart';
 import 'package:deer/state/rss_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -63,6 +64,24 @@ void main() {
       (await rss.db.folderSources(fallback.id!)).map((f) => f.url),
       ['https://e.com/b.xml'],
     );
+  });
+
+  test('一个订阅源只能属于一个文件夹', () async {
+    final tech = await rss.createFolder('科技');
+    final reading = await rss.createFolder('阅读');
+    final feed = FeedSource(url: 'https://e.com/c.xml', title: 'C');
+    final feedId = (await rss.db.insertFeedSource(feed))!;
+
+    await rss.db.addSourceToFolder(tech!.id!, feedId);
+    await rss.db.addSourceToFolder(reading!.id!, feedId);
+
+    expect(await rss.db.folderSources(tech.id!), isEmpty);
+    expect(
+      (await rss.db.folderSources(reading.id!)).map((f) => f.id).toList(),
+      [feedId],
+    );
+    await rss.setFolderMembers(tech.id!, {feedId});
+    expect(await rss.db.folderSources(reading.id!), isEmpty);
   });
 
   test('批量移动会清掉订阅原有的文件夹归属', () async {

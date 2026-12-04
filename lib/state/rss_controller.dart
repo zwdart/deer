@@ -610,6 +610,7 @@ class RssController extends ChangeNotifier {
   Future<List<FeedSource>> folderSources(int folderId) =>
       db.folderSources(folderId);
 
+  /// 设置文件夹成员：勾进来的订阅源会从其它文件夹移出，一个源只属于一个文件夹。
   Future<void> setFolderMembers(int folderId, Set<int> sourceIds) async {
     final current = await db.folderSources(folderId);
     final currentIds = current.map((s) => s.id).toSet();
@@ -619,23 +620,12 @@ class RssController extends ChangeNotifier {
     for (final id in sourceIds.where((id) => !currentIds.contains(id))) {
       await db.addSourceToFolder(folderId, id);
     }
-    _folderMembers[folderId] = await db.folderSources(folderId);
+    _folderMembers.clear();
     await loadFolders();
-    if (scope == RssScope.folder && scopeFolderId == folderId) await reload();
-    notifyListeners();
-  }
-
-  Future<void> addFeedToFolder(int feedId, int folderId) async {
-    await db.addSourceToFolder(folderId, feedId);
-    _folderMembers[folderId] = await db.folderSources(folderId);
-    await loadFolders();
-    notifyListeners();
-  }
-
-  Future<void> removeFeedFromFolder(int feedId, int folderId) async {
-    await db.removeSourceFromFolder(folderId, feedId);
-    _folderMembers.remove(folderId);
-    await loadFolders();
+    if (scope == RssScope.folder && scopeFolderId != null) {
+      _folderMembers[scopeFolderId!] = await db.folderSources(scopeFolderId!);
+      await reload();
+    }
     notifyListeners();
   }
 
@@ -652,8 +642,6 @@ class RssController extends ChangeNotifier {
     }
     notifyListeners();
   }
-
-  Future<List<RssFolder>> foldersOfFeed(int feedId) => db.foldersOfSource(feedId);
 
   // ==================== 文章 ====================
 

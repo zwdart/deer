@@ -30,7 +30,16 @@ static void my_application_activate(GApplication* application) {
   // Flutter 视图会比 X 窗口小一圈，圆角透明后表现为内容外的一圈空隙。
   gtk_window_set_title(window, "deer");
 
-  gtk_window_set_default_size(window, 1280, 720);
+  // 默认尺寸必须和 Dart 侧 WindowOptions.size 一致（见
+  // lib/services/desktop_service.dart）：窗口映射时 WM 先按这里的默认尺寸
+  // 发一次 configure，若比最终尺寸大，就会出现「先宽一截、再缩回去」的闪跳。
+  // 标题栏同样：Linux 全由 Flutter 自绘，这里提前去掉系统装饰，
+  // 避免映射后 window_manager 再移除装饰造成的第二次跳变。
+  gtk_window_set_default_size(window, 1010, 780);
+  gtk_window_set_decorated(window, FALSE);
+  // 先按居中提示摆好，映射瞬间就和 window_manager 的 center 落点接近，
+  // 避免窗口先出现在 WM 的默认位置、随后被移到屏幕中央。
+  gtk_window_set_position(window, GTK_WIN_POS_CENTER);
 
   // 让窗口圆角之外的像素透出桌面：X11 需要合成器 + RGBA visual，
   // Wayland 的合成器天然支持 alpha。无合成器时退回不透明背景。

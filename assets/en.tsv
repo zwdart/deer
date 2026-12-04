@@ -1,18 +1,18 @@
 # English translations keyed by the Chinese source string.
 # Use \n for a line break inside a key or value.
  · 已下载	 · Downloaded
- · 最后在线 	 · Last seen 
- · 端口 	 · Port 
+ · 最后在线 	 · Last seen
+ · 端口 	 · Port
  · 自动发现已关闭	 · Auto-discovery off
- 个会话 · 	conversations · 
+ 个会话 · 	conversations ·
  人	 people
  人在线	 online
  位成员	 members
- 位成员 · 	 members · 
- 位成员 · 群主 	 members · Owner 
+ 位成员 · 	 members ·
+ 位成员 · 群主 	 members · Owner
  台设备	 devices
  在线	Online
- 已被占用，改用 	 is busy; using 
+ 已被占用，改用 	 is busy; using
  条未读	 unread
  条消息	 messages
  条结果	 results
@@ -29,9 +29,9 @@ IP 地址	IP address
 SQLite 数据库	SQLite database
 TCP 端口，默认 42224；修改后重启网络生效	TCP port, default 42224; restart the network after changing it
 [图片]	[Image]
-[图片] 	[Image] 
+[图片] 	[Image]
 [文件]	[File]
-[文件] 	[File] 
+[文件] 	[File]
 zchat 设置	zchat Settings
 zchat 项目主页	zchat project page
 」吗？	"?
@@ -40,7 +40,7 @@ zchat 项目主页	zchat project page
 」移出群聊吗？	" from the group?
 一句介绍，显示在设备卡片里	A short bio shown on your device card
 下载	Download
-下载失败：	Download failed: 
+下载失败：	Download failed:
 下载目录	Downloads
 下载目录已更新	Download folder updated
 个人资料	Profile
@@ -74,7 +74,7 @@ zchat 项目主页	zchat project page
 关于	About
 关于 zchat	About zchat
 关闭	Close
-关闭搜索	Close search
+关闭搜索	Close
 关闭窗口后继续接收消息，可从菜单栏或通知区重新打开	Keep receiving messages after closing the window; reopen from the menu bar or notification area
 关闭窗口时留在托盘	Keep running in the tray when the window closes
 其他设备在局域网里看到的名字	The name other devices see on the LAN
@@ -95,7 +95,7 @@ zchat 项目主页	zchat project page
 发送剪贴板图片	Send clipboard image
 发送图片	Send image
 发送失败	Send failed
-发送中断：	Send interrupted: 
+发送中断：	Send interrupted:
 等待对方接收	Waiting for the other side
 发送中	Sending
 发送文件	Send file
@@ -119,7 +119,7 @@ zchat 项目主页	zchat project page
 在手机上打开	Open on phone
 在文件夹中显示	Show in folder
 在线	Online
-在线 	Online 
+在线 	Online
 在线状态会广播给已连接的设备	Your status is broadcast to connected devices
 地址未知	Address unknown
 备注	Alias
@@ -140,30 +140,30 @@ zchat 项目主页	zchat project page
 局域网聊天 · 不经过服务器	LAN chat · No server involved
 局域网聊天使用说明	LAN chat guide
 局域网聊天，不经过服务器	LAN chat without a server
-已保存到 	Saved to 
+已保存到 	Saved to
 已停止	Stopped
 已发送	Sent
 已复制	Copied
-已复制 	Copied 
+已复制 	Copied
 已复制下载链接	Download link copied
 已复制签名	Bio copied
 已复制链接	Link copied
 已清除共享目录	Shared folder cleared
 已读	Read
-已连接 	Connected to 
+已连接 	Connected to
 已退出群聊「	You left group "
 已送达	Delivered
 帮助	Help
 开启	On
 开启共享	Start sharing
 开启后，本机会在局域网提供一个只读的网页，手机和其他电脑都能访问。	When enabled, this device serves a read-only page on the LAN that phones and other computers can open.
-当前版本 	Current version 
+当前版本 	Current version
 忙碌	Busy
 成员	Members
 我	Me
-我在 zchat 共享了一个目录：	I shared a folder with zchat: 
+我在 zchat 共享了一个目录：	I shared a folder with zchat:
 我的 zchat	My zchat
-我：	Me: 
+我：	Me:
 手动	Manual
 打开	Open
 打开 zchat	Open zchat
@@ -183,21 +183,21 @@ zchat 项目主页	zchat project page
 数据库已整理	Database compacted
 数据目录	Data folder
 整理	Compact
-整理失败：	Compaction failed: 
+整理失败：	Compaction failed:
 整理数据库	Compact database
 文件	Files
 文件不存在或已被移动	File is missing or was moved
 文件传输服务未启动，无法发送图片	File transfer service is not running; cannot send image
 文件传输服务未启动，无法发送文件	File transfer service is not running; cannot send file
 文件传输端口	File transfer port
-文件传输端口 	File transfer port 
+文件传输端口 	File transfer port
 文件共享	File sharing
 文件共享…	File sharing…
 文件共享已开启	File sharing is on
 文件共享还没有开启	File sharing is off
 文件大小不一致：收到 %d，预期 %d	Size mismatch: received %d, expected %d
 文件通过本机 HTTP 服务发送，不经过任何服务器。	Files are sent through this device's HTTP service, without any server.
-新增了 	added 
+新增了 	added
 新建群聊	New group
 新建群聊…	New group…
 新消息通知	Message notifications
@@ -205,17 +205,17 @@ zchat 项目主页	zchat project page
 无法保存到 %s：%v	Could not save to %s: %v
 无法保存粘贴的图片	Could not save the pasted image
 无法创建下载目录 %s：%v	Could not create download folder %s: %v
-无法创建下载目录：	Could not create download folder: 
+无法创建下载目录：	Could not create download folder:
 无法创建缓存目录 %s：%v	Could not create cache folder %s: %v
-无法启动文件传输服务：	Could not start file transfer service: 
-无法开启文件共享：	Could not start file sharing: 
-无法打开数据目录：	Could not open data folder: 
-无法打开文件：	Could not open file: 
-无法打开链接：	Could not open link: 
-无法监听端口：	Could not listen on port: 
-无法读取图片：	Could not read image: 
-无法读取数据：	Could not read data: 
-无法连接：	Could not connect: 
+无法启动文件传输服务：	Could not start file transfer service:
+无法开启文件共享：	Could not start file sharing:
+无法打开数据目录：	Could not open data folder:
+无法打开文件：	Could not open file:
+无法打开链接：	Could not open link:
+无法监听端口：	Could not listen on port:
+无法读取图片：	Could not read image:
+无法读取数据：	Could not read data:
+无法连接：	Could not connect:
 昨天	Yesterday
 更多	More
 更新	Update
@@ -230,7 +230,7 @@ zchat 项目主页	zchat project page
 检查更新	Check for Updates
 检查更新…	Check for Updates…
 正在下载…	Downloading…
-正在连接 	Connecting to 
+正在连接 	Connecting to
 正在重新搜索局域网设备	Searching the LAN again
 每天检查一次是否有新版本	Check for updates once a day
 没有发现其他设备，也可以先创建一个只有自己的群聊。	No other devices found. You can create a group with just yourself first.
@@ -266,7 +266,7 @@ zchat 项目主页	zchat project page
 移除设备	Remove device
 窗口	Window
 窗口不在前台时显示系统通知	Show system notifications when the window is in the background
-端口 	Port 
+端口 	Port
 签名	Bio
 粘贴	Paste
 编辑	Edit
@@ -319,7 +319,7 @@ zchat 项目主页	zchat project page
 连接	Connect
 连接已断开	Connection lost
 对方已取消	The other side cancelled
-退出	Quit 
+退出	Quit
 退出 zchat	Quit zchat
 退出群聊	Leave group
 退出群聊…	Leave group…
@@ -340,16 +340,16 @@ zchat 项目主页	zchat project page
 重启网络	Restart network
 重新启动网络	Restart network
 重新搜索	Search again
-隐藏	Hide 
+隐藏	Hide
 隐藏其他	Hide Others
 隐身	Invisible
 项目主页	Project page
-；上次检查：	; last checked: 
+；上次检查：	; last checked:
 语言	Language
 界面语言，切换后立即生效	Interface language; changes apply immediately
 简体中文	Simplified Chinese
 」	"
-、	, 
+、	,
 确定退出群聊「	Leave group "
 确定解散群聊「	Dissolve group "
 用户 ID	User ID
@@ -359,7 +359,7 @@ zchat 项目主页	zchat project page
 最后在线	Last seen
 编辑资料	Edit profile
 查看资料	View profile
-：	: 
+：	:
 请求格式错误	Bad request
 文件不存在或发送方已重启	File is gone or the sender restarted
 文件已被移动或删除	File was moved or deleted
@@ -413,16 +413,16 @@ zchat 文件共享	zchat File Sharing
 截图	Screenshot
 截图失败	Screenshot failed
 截图已复制到剪贴板	Screenshot copied to the clipboard
-截图已保存：	Screenshot saved: 
+截图已保存：	Screenshot saved:
 截图保存目录已更新	Screenshot folder updated
 截图快捷键已更新	Screenshot shortcut updated
-截图快捷键注册失败：	Could not register the screenshot shortcut: 
+截图快捷键注册失败：	Could not register the screenshot shortcut:
 保存截图	Save screenshot
 选择截图保存目录	Choose screenshot folder
 无法生成截图	Could not create the screenshot
-无法复制截图：	Could not copy the screenshot: 
-无法保存截图：	Could not save the screenshot: 
-无法创建保存目录：	Could not create the save folder: 
+无法复制截图：	Could not copy the screenshot:
+无法保存截图：	Could not save the screenshot:
+无法创建保存目录：	Could not create the save folder:
 无法读取显示器信息	Could not read display information
 没有屏幕录制权限。请在系统设置中允许 zchat 录制屏幕后重试。	zchat does not have screen recording permission. Allow it in System Settings and try again.
 已截取屏幕，请拖选区域后编辑	Screen captured. Drag to select an area, then edit it.
@@ -488,12 +488,12 @@ zchat 文件共享	zchat File Sharing
 打开 deer	Open deer
 接收不完整	Incomplete receive
 文件传输服务未启动：	File transfer service is not running:
-文件大小不一致：收到 	File size mismatch: received 
+文件大小不一致：收到 	File size mismatch: received
 文件已改变	File changed
 新消息	New message
 无法整理数据库：	Could not compact database:
 无法读取图片	Could not read image
-，预期 	, expected 
+，预期 	, expected
 IP 或 IP:端口	IP or IP:port
 下载 / 打开	Download / open
 下载失败，点按重试	Download failed, tap to retry

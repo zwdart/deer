@@ -147,8 +147,14 @@ CREATE TABLE IF NOT EXISTS rss_folder_items (
   FOREIGN KEY (folder_id) REFERENCES rss_folders(id) ON DELETE CASCADE,
   FOREIGN KEY (source_id) REFERENCES feed_sources(id) ON DELETE CASCADE
 )''');
+    // 一个订阅源只能属于一个文件夹：先收敛旧库里的多重归属（保留最早那条），
+    // 再用唯一索引兜底。
+    await db.execute('''
+DELETE FROM rss_folder_items
+WHERE rowid NOT IN (SELECT MIN(rowid) FROM rss_folder_items GROUP BY source_id)''');
+    await db.execute('DROP INDEX IF EXISTS folder_items_source');
     await db.execute(
-        'CREATE INDEX IF NOT EXISTS folder_items_source ON rss_folder_items(source_id)');
+        'CREATE UNIQUE INDEX IF NOT EXISTS folder_items_source ON rss_folder_items(source_id)');
   }
 
   // ==================== 订阅源 ====================
@@ -591,14 +597,9 @@ ORDER BY s.sort_order ASC, s.created_at DESC, s.id DESC''', [folderId]);
     return rows.map(FeedSource.fromMap).toList();
   }
 
-  Future<void> addSourceToFolder(int folderId, int sourceId) async {
-    final db = _db;
-    if (db == null) return;
-    await db.rawInsert(
-      'INSERT OR IGNORE INTO rss_folder_items (folder_id, source_id, created_at) VALUES (?, ?, ?)',
-      [folderId, sourceId, DateTime.now().millisecondsSinceEpoch],
-    );
-  }
+  /// 一个订阅源只属于一个文件夹：加入新文件夹会先把它从原文件夹移出。
+  Future<void> addSourceToFolder(int folderId, int sourceId) =>
+      moveSourcesToFolder(folderId, [sourceId]);
 
   Future<void> removeSourceFromFolder(int folderId, int sourceId) async {
     final db = _db;
@@ -623,17 +624,6 @@ ORDER BY s.sort_order ASC, s.created_at DESC, s.id DESC''', [folderId]);
         );
       }
     });
-  }
-
-  Future<List<RssFolder>> foldersOfSource(int sourceId) async {
-    final db = _db;
-    if (db == null) return [];
-    final rows = await db.rawQuery('''
-SELECT f.* FROM rss_folders f
-JOIN rss_folder_items i ON i.folder_id = f.id
-WHERE i.source_id = ?
-ORDER BY f.name COLLATE NOCASE''', [sourceId]);
-    return rows.map(RssFolder.fromMap).toList();
   }
 }
 

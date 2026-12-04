@@ -306,7 +306,11 @@ class _RssScreenState extends State<RssScreen> {
               count: folders.length,
               builder: (context, index) => FolderCard(
                 folder: folders[index],
-                onTap: () => rss.openScope(RssScope.folder, folderId: folders[index].id),
+                onTap: () => _viewScope(
+                  rss,
+                  RssScope.folder,
+                  folderId: folders[index].id,
+                ),
                 onMenu: () => showFolderMenu(context, rss, folders[index]),
               ),
             ),
@@ -374,14 +378,7 @@ class _RssScreenState extends State<RssScreen> {
                   if (_selecting) {
                     _toggleSelected(feed);
                   } else {
-                    showFeedDetailsDialog(
-                      context,
-                      name: feed.title,
-                      url: feed.url,
-                      siteUrl: feed.siteUrl,
-                      category: feed.category,
-                      feedType: feed.feedType,
-                    );
+                    _viewScope(rss, RssScope.feed, feedId: feed.id);
                   }
                 },
                 onMenu: () => showFeedMenu(context, rss, feed),
@@ -392,6 +389,21 @@ class _RssScreenState extends State<RssScreen> {
         ],
       ),
     );
+  }
+
+  /// 点文件夹/订阅源卡片：切到信息流视图并只看该范围。
+  void _viewScope(
+    RssController rss,
+    RssScope next, {
+    int? feedId,
+    int? folderId,
+  }) {
+    setState(() {
+      _showFeeds = false;
+      _selecting = false;
+      _selectedFeedIds.clear();
+    });
+    rss.openScope(next, feedId: feedId, folderId: folderId);
   }
 
   Future<void> _newFolder(RssController rss) async {

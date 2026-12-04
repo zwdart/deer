@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -168,23 +170,25 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
           ),
           Expanded(
             child: SelectionArea(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: contentWidth.toDouble()),
-                  // 用 Sliver 列表让正文图片随视口懒加载，长文不再一次性
-                  // 挂载所有图片（那会瞬间发起几十个下载请求）。
-                  child: CustomScrollView(
+              // 列宽约束放在滚动视图内部：视图本身铺满整个宽度，
+              // 鼠标滚轮落在正文两侧的空白处同样能翻页。
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final gutter =
+                      math.max(0.0, (box.maxWidth - contentWidth) / 2);
+                  return CustomScrollView(
                     controller: _scroller,
                     slivers: [
                       if (showImages && imageUrl.isNotEmpty)
                         SliverToBoxAdapter(
                           child: Padding(
-                            padding: const EdgeInsets.only(top: 4),
+                            padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 0),
                             child: DetailImage(url: imageUrl, radius: 0),
                           ),
                         ),
                       SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                        padding: EdgeInsets.fromLTRB(
+                            gutter + 20, 20, gutter + 20, 8),
                         sliver: SliverList.list(
                           children: [
                             Text(
@@ -204,7 +208,8 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
                       ),
                       if (body.trim().isEmpty)
                         SliverPadding(
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          padding: EdgeInsets.symmetric(
+                              horizontal: gutter + 20),
                           sliver: SliverToBoxAdapter(
                             child: Text(
                               tr('ui.this_item_only_has_a_summary'),
@@ -225,11 +230,13 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
                           fontSize: fontSize.toDouble(),
                           lineHeight: lineHeight,
                           showImages: showImages,
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          padding: EdgeInsets.symmetric(
+                              horizontal: gutter + 20),
                         ),
                       if (article.link.isNotEmpty)
                         SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(20, 6, 20, 28),
+                          padding: EdgeInsets.fromLTRB(
+                              gutter + 20, 6, gutter + 20, 28),
                           sliver: SliverToBoxAdapter(
                             child: OutlinedButton.icon(
                               onPressed: () => openInBrowser(context, article.link),
@@ -240,8 +247,8 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
                         ),
                       const SliverPadding(padding: EdgeInsets.only(bottom: 28)),
                     ],
-                  ),
-                ),
+                  );
+                },
               ),
             ),
           ),

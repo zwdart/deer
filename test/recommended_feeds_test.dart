@@ -78,6 +78,27 @@ Future<void> _pumpScreen(WidgetTester tester, RssController rss) async {
 Finder _dialogText(String text) =>
     find.descendant(of: find.byType(Dialog), matching: find.text(text));
 
+/// 以桌面尺寸挂载资讯页（信息流 + 订阅两套视图）。
+Future<void> _pumpScreenOnRss(WidgetTester tester, RssController rss) async {
+  tester.view.physicalSize = const Size(1280, 2600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+
+  await tester.pumpWidget(
+    ChangeNotifierProvider<RssController>.value(
+      value: rss,
+      child: MaterialApp(
+        theme: buildAppTheme(
+          brightness: Brightness.light,
+          platform: TargetPlatform.linux,
+        ),
+        home: const RssScreen(),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('已订阅卡片只保留右上角图标，不再显示按钮或标签', (tester) async {
     final rss = _FakeRssController(_testPaths());
@@ -161,28 +182,12 @@ void main() {
     expect(_dialogText('订阅'), findsOneWidget);
   });
 
-  testWidgets('资讯页点订阅源弹出详情，点「查看」只看该源信息流', (tester) async {
+  testWidgets('资讯页点订阅源卡片直接只看该源的信息流', (tester) async {
     final rss = _FakeRssController(_testPaths());
     final feed = RssController.recommended[1];
     await rss.addFeed(feed.url, title: feed.name);
 
-    tester.view.physicalSize = const Size(1280, 2600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(
-      ChangeNotifierProvider<RssController>.value(
-        value: rss,
-        child: MaterialApp(
-          theme: buildAppTheme(
-            brightness: Brightness.light,
-            platform: TargetPlatform.linux,
-          ),
-          home: const RssScreen(),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await _pumpScreenOnRss(tester, rss);
 
     // 切到「订阅」卡片视图，点击订阅源卡片。
     await tester.tap(find.text('订阅'));
@@ -190,18 +195,92 @@ void main() {
     await tester.tap(find.text(feed.name));
     await tester.pumpAndSettle();
 
-    // 打开的是详情弹框，且不改变信息流范围。
-    expect(find.byType(Dialog), findsOneWidget);
-    expect(_dialogText('RSS 地址'), findsOneWidget);
-    expect(_dialogText(feed.url), findsOneWidget);
-    expect(rss.scope, RssScope.all);
-
-    // 「查看」关闭弹框并跳转到只看该源的信息流。
-    await tester.tap(_dialogText('查看'));
-    await tester.pumpAndSettle();
+    // 和文件夹卡片一样：不弹详情，直接切到只看该源的信息流。
     expect(find.byType(Dialog), findsNothing);
     expect(rss.scope, RssScope.feed);
     expect(rss.scopeFeedId, rss.feeds.single.id);
+    expect(find.text('添加订阅源'), findsNothing);
+  });
+
+  testWidgets('点文件夹卡片同样切到信息流视图', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    await rss.addFeed('https://a.example/feed', title: '源 A');
+    rss.folders = [RssFolder(id: 1, name: '科技')];
+
+    await _pumpScreenOnRss(tester, rss);
+    await tester.tap(find.text('订阅'));
+    await tester.pumpAndSettle();
+    expect(find.text('添加订阅源'), findsOneWidget);
+
+    await tester.tap(find.text('科技'));
+    await tester.pumpAndSettle();
+
+    expect(rss.scope, RssScope.folder);
+    expect(rss.scopeFolderId, 1);
+    // 已经离开订阅卡片视图，开始看信息流。
+    expect(find.text('添加订阅源'), findsNothing);
+  });
+
+  testWidgets('订阅源信息收进卡片菜单，点「订阅源详情」才弹出', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    final feed = RssController.recommended[1];
+    await rss.addFeed(feed.url, title: feed.name);
+
+    await _pumpScreenOnRss(tester, rss);
+
+    await tester.tap(find.text('订阅'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('订阅源操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('订阅源详情'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(_dialogText(feed.url), findsOneWidget);
+  });
+
+  testWidgets('卡片菜单支持把订阅源移到文件夹', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    final feed = RssController.recommended[1];
+    await rss.addFeed(feed.url, title: feed.name);
+    rss.folders = [RssFolder(id: 7, name: '科技')];
+
+    await _pumpScreenOnRss(tester, rss);
+
+    await tester.tap(find.text('订阅'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('订阅源操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('移到文件夹'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: find.byType(Dialog), matching: find.text('科技')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(rss.movedFolderId, 7);
+    expect(rss.movedIds, {rss.feeds.single.id});
+    expect(find.text('已移到「科技」'), findsOneWidget);
+  });
+
+  testWidgets('详情弹框底部没有多余的关闭、查看按钮', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    final feed = RssController.recommended[1];
+    await rss.addFeed(feed.url, title: feed.name);
+
+    await _pumpScreenOnRss(tester, rss);
+
+    await tester.tap(find.text('订阅'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('订阅源操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('订阅源详情'));
+    await tester.pumpAndSettle();
+
+    expect(_dialogText('关闭'), findsNothing);
+    expect(_dialogText('查看'), findsNothing);
+    // 已订阅的源只保留取消订阅。
+    expect(_dialogText('取消订阅'), findsOneWidget);
   });
 
   testWidgets('窄屏下详情弹框底部按钮不溢出', (tester) async {
@@ -229,15 +308,17 @@ void main() {
 
     await tester.tap(find.text('订阅'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(feed.name));
+    await tester.tap(find.byTooltip('订阅源操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('订阅源详情'));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
     expect(_dialogText(feed.url), findsOneWidget);
-    expect(_dialogText('查看'), findsOneWidget);
+    expect(_dialogText('取消订阅'), findsOneWidget);
   });
 
-  testWidgets('订阅卡片支持批量选择并移动到文件夹', (tester) async {
+  testWidgets('订阅卡片支持批量选择并移到文件夹', (tester) async {
     final rss = _FakeRssController(_testPaths());
     await rss.addFeed('https://a.example/feed', title: '源 A');
     await rss.addFeed('https://b.example/feed', title: '源 B');
@@ -274,8 +355,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('已选 1 项'), findsOneWidget);
 
-    // 移动到「科技」文件夹。
-    await tester.tap(find.text('移动到文件夹'));
+    // 移到「科技」文件夹。
+    await tester.tap(find.text('移到文件夹'));
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(of: find.byType(Dialog), matching: find.text('科技')),
@@ -285,7 +366,7 @@ void main() {
     expect(rss.movedFolderId, 1);
     expect(rss.movedIds, {rss.feeds.first.id});
     expect(find.text('已选 1 项'), findsNothing);
-    expect(find.text('已将 1 个订阅源移动到「科技」'), findsOneWidget);
+    expect(find.text('已将 1 个订阅源移到「科技」'), findsOneWidget);
 
     // 长按卡片也能进入批量选择，取消后恢复普通浏览。
     await tester.longPress(find.text('源 B'));
@@ -324,5 +405,53 @@ void main() {
     expect(find.byType(FloatingActionButton), findsNothing);
     expect(find.text('添加订阅源'), findsOneWidget);
     expect(find.byTooltip('批量选择'), findsNothing);
+  });
+
+  testWidgets('「说明」弹框展示规模数字与要点，底部不放文字按钮', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    await _pumpScreen(tester, rss);
+
+    await tester.tap(find.byTooltip('说明'));
+    await tester.pumpAndSettle();
+
+    expect(_dialogText('精选订阅源'), findsOneWidget);
+    expect(_dialogText('管理员维护的公共 RSS 源池'), findsOneWidget);
+    // 接口不可用时走本地兜底：本批数量 + 数据来源两张数字卡。
+    expect(_dialogText('${RssController.recommended.length}'), findsOneWidget);
+    expect(_dialogText('本批展示'), findsOneWidget);
+    expect(_dialogText('公共源池'), findsOneWidget);
+    expect(_dialogText('本地精选'), findsOneWidget);
+    expect(_dialogText('每次随机返回一批，点右上角「换一批」刷新。'), findsOneWidget);
+    expect(_dialogText('点击卡片查看详情，订阅与退订都在详情里完成。'), findsOneWidget);
+    expect(_dialogText('订阅和内容只保存在这台设备上，不会上传。'), findsOneWidget);
+    expect(_dialogText('关闭'), findsNothing);
+    expect(_dialogText('确定'), findsNothing);
+  });
+
+  testWidgets('窄窗口下说明弹框不溢出', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<RssController>.value(
+        value: rss,
+        child: MaterialApp(
+          theme: buildAppTheme(
+            brightness: Brightness.light,
+            platform: TargetPlatform.linux,
+          ),
+          home: const RecommendedFeedsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('说明'));
+    await tester.pumpAndSettle();
+
+    expect(_dialogText('精选订阅源'), findsOneWidget);
+    expect(tester.getRect(find.byType(Dialog)).width, lessThanOrEqualTo(420));
   });
 }

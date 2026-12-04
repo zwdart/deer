@@ -15,7 +15,7 @@ import '../adaptive.dart';
 import '../theme.dart';
 import 'dialogs.dart';
 
-enum RssFeedAction { sync, readAll, edit, organize, pause, offline, clear, delete }
+enum RssFeedAction { sync, readAll, info, moveToFolder, edit, pause, offline, clear, delete }
 
 enum RssFolderAction { rename, members, delete }
 
@@ -258,9 +258,14 @@ Future<void> showFeedMenu(
         icon: Icons.done_all,
       ),
       AdaptiveSheetAction(
-        value: RssFeedAction.organize,
-        label: tr('rss.add_to_folder'),
-        icon: Icons.folder_outlined,
+        value: RssFeedAction.info,
+        label: tr('rss.feed_details'),
+        icon: Icons.info_outline,
+      ),
+      AdaptiveSheetAction(
+        value: RssFeedAction.moveToFolder,
+        label: tr('rss.move_to_folder'),
+        icon: Icons.drive_file_move_outlined,
       ),
       AdaptiveSheetAction(
         value: RssFeedAction.edit,
@@ -306,12 +311,23 @@ Future<void> showFeedMenu(
         title: tr('rss.edit_feed'),
         child: _FeedEditorView(rss: rss, feed: feed),
       );
-    case RssFeedAction.organize:
-      await showRssSheet<void>(
-        context: context,
-        title: trf('rss.folders_with__arg_0', [feed.title]),
-        child: _FeedFoldersView(rss: rss, feed: feed),
+    case RssFeedAction.info:
+      await showFeedDetailsDialog(
+        context,
+        name: feed.title,
+        url: feed.url,
+        siteUrl: feed.siteUrl,
+        category: feed.category,
+        feedType: feed.feedType,
       );
+    case RssFeedAction.moveToFolder:
+      final target = await showMoveToFolderSheet(context, rss);
+      final folderId = target?.id;
+      if (target == null || folderId == null || !context.mounted) return;
+      await rss.moveFeedsToFolder({id}, folderId);
+      if (context.mounted) {
+        showAppSnack(context, trf('rss.moved_to__arg_0', [target.name]));
+      }
     case RssFeedAction.pause:
       await rss.setFeedSyncEnabled(feed, !feed.syncEnabled);
     case RssFeedAction.offline:
@@ -439,133 +455,6 @@ class _FeedEditorViewState extends State<_FeedEditorView> {
           ),
         ],
         const SizedBox(height: 18),
-        FilledButton(onPressed: _save, child: Text(tr('ui.save'))),
-      ],
-    );
-  }
-}
-
-/// 勾选一个订阅源归属的文件夹。
-class _FeedFoldersView extends StatefulWidget {
-  final RssController rss;
-  final FeedSource feed;
-
-  const _FeedFoldersView({required this.rss, required this.feed});
-
-  @override
-  State<_FeedFoldersView> createState() => _FeedFoldersViewState();
-}
-
-class _FeedFoldersViewState extends State<_FeedFoldersView> {
-  Set<int> _selected = {};
-  Set<int> _initial = {};
-  List<RssFolder> _folders = [];
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final id = widget.feed.id;
-    if (id != null) {
-      final members = await widget.rss.foldersOfFeed(id);
-      _initial = members.map((f) => f.id!).toSet();
-      _selected = {..._initial};
-    }
-    if (!mounted) return;
-    setState(() {
-      _folders = widget.rss.folders;
-      _loading = false;
-    });
-  }
-
-  Future<void> _createFolder() async {
-    final name = await promptText(
-      context,
-      title: tr('rss.new_folder'),
-      label: tr('ui.name'),
-    );
-    if (name == null || name.isEmpty) return;
-    final folder = await widget.rss.createFolder(name);
-    final folderId = folder?.id;
-    if (!mounted) return;
-    if (folderId == null) {
-      final message = widget.rss.error ?? tr('rss.folder_name_exists');
-      widget.rss.clearError();
-      showAppSnack(context, message);
-      return;
-    }
-    setState(() {
-      _folders = widget.rss.folders;
-      _selected = {..._selected, folderId};
-    });
-  }
-
-  Future<void> _save() async {
-    final feedId = widget.feed.id;
-    if (feedId == null) return;
-    for (final folder in _folders) {
-      final folderId = folder.id;
-      if (folderId == null) continue;
-      final want = _selected.contains(folderId);
-      final had = _initial.contains(folderId);
-      if (want && !had) {
-        await widget.rss.addFeedToFolder(feedId, folderId);
-      } else if (!want && had) {
-        await widget.rss.removeFeedFromFolder(feedId, folderId);
-      }
-    }
-    if (!mounted) return;
-    Navigator.pop(context);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = appColors(context);
-    if (_loading) return const SizedBox(height: 60);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (_folders.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            child: Text(
-              tr('rss.no_folders_yet_create_one_to_group_your_feeds'),
-              style: TextStyle(fontSize: 13, color: c.muted, height: 1.4),
-            ),
-          )
-        else
-          for (final folder in _folders)
-            CheckboxListTile(
-              value: _selected.contains(folder.id),
-              onChanged: (value) => setState(() {
-                final id = folder.id;
-                if (id == null) return;
-                if (value ?? false) {
-                  _selected = {..._selected, id};
-                } else {
-                  _selected = {..._selected}..remove(id);
-                }
-              }),
-              title: Text(folder.name),
-              subtitle: Text(
-                trf('rss.arg_0__feeds', [folder.sourceCount]),
-                style: TextStyle(fontSize: 11.5, color: c.faint),
-              ),
-              controlAffinity: ListTileControlAffinity.leading,
-              dense: true,
-            ),
-        const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: _createFolder,
-          icon: const Icon(Icons.create_new_folder_outlined, size: 18),
-          label: Text(tr('rss.new_folder')),
-        ),
-        const SizedBox(height: 14),
         FilledButton(onPressed: _save, child: Text(tr('ui.save'))),
       ],
     );
@@ -877,8 +766,7 @@ Future<void> openInBrowser(BuildContext context, String url) async {
 // ==================== 订阅源详情 ====================
 
 /// 打开订阅源详情弹框（推荐源、已订阅源共用）：
-/// 完整信息展示，URL 等文本可选中复制，底部提供订阅/退订切换；
-/// 已订阅时额外提供「查看」，跳转到只看该源的信息流。
+/// 完整信息展示，URL 等文本可选中复制，底部提供订阅/退订切换。
 Future<void> showFeedDetailsDialog(
   BuildContext context, {
   required String name,
@@ -969,11 +857,6 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
     if (!mounted) return;
     setState(() => _busy = false);
     showAppSnack(context, tr('rss.unsubscribed'));
-  }
-
-  void _view(RssController rss, FeedSource feed) {
-    Navigator.pop(context);
-    rss.openScope(RssScope.feed, feedId: feed.id);
   }
 
   @override
@@ -1116,16 +999,7 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: Text(tr('system.close')),
-                      ),
-                      if (existing != null) ...[
-                        FilledButton.tonalIcon(
-                          onPressed: () => _view(rss, existing),
-                          icon: const Icon(Icons.dynamic_feed, size: 16),
-                          label: Text(tr('ui.view')),
-                        ),
+                      if (existing != null)
                         OutlinedButton.icon(
                           onPressed:
                               _busy ? null : () => _unsubscribe(rss, existing),
@@ -1139,8 +1013,8 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
                                 )
                               : const Icon(Icons.check, size: 16),
                           label: Text(tr('rss.unsubscribe')),
-                        ),
-                      ] else
+                        )
+                      else
                         FilledButton.icon(
                           onPressed: _busy ? null : () => _subscribe(rss),
                           icon: _busy
@@ -1295,6 +1169,248 @@ String _initialOf(String name) {
     if (ch.trim().isNotEmpty) return ch.toUpperCase();
   }
   return '?';
+}
+
+// ==================== 精选订阅源说明 ====================
+
+/// 「精选订阅源」页的说明弹框：规模数字一眼可见，要点替代整段说明文字。
+Future<void> showCuratedIntroDialog(
+  BuildContext context, {
+  required String title,
+  required int batchCount,
+  int? poolTotal,
+  String? body,
+  bool offline = false,
+  bool loading = false,
+}) {
+  return showRssSheet<void>(
+    context: context,
+    child: _CuratedIntroView(
+      title: title,
+      body: body,
+      batchCount: batchCount,
+      poolTotal: poolTotal,
+      offline: offline,
+      loading: loading,
+    ),
+  );
+}
+
+/// 头部 + 规模数字 + 三条要点；服务端若下发自定义正文，用它替换本地要点，
+/// 避免同一段信息说两遍。
+class _CuratedIntroView extends StatelessWidget {
+  final String title;
+
+  /// 服务端文案；为空时用本地要点。
+  final String? body;
+  final int batchCount;
+  final int? poolTotal;
+  final bool offline;
+  final bool loading;
+
+  const _CuratedIntroView({
+    required this.title,
+    required this.batchCount,
+    required this.offline,
+    required this.loading,
+    this.body,
+    this.poolTotal,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    final serverText = (body ?? '').trim();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: c.accent.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(color: c.accent.withValues(alpha: 0.26)),
+              ),
+              alignment: Alignment.center,
+              child: Icon(Icons.rss_feed, size: 20, color: c.accent),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: c.text,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    tr('rss.intro_subtitle'),
+                    style: TextStyle(fontSize: 12, color: c.faint),
+                  ),
+                ],
+              ),
+            ),
+            if (AppPlatform.isDesktop)
+              IconButton(
+                tooltip: tr('system.close'),
+                onPressed: () => Navigator.pop(context),
+                icon: Icon(Icons.close, size: 18, color: c.muted),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(32, 32),
+                  padding: EdgeInsets.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: _IntroStat(
+                value: loading ? '—' : '$batchCount',
+                label: tr('rss.intro_batch'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _IntroStat(
+                value: offline
+                    ? tr('rss.offline_fallback')
+                    : (poolTotal == null ? '—' : '$poolTotal'),
+                label: tr('rss.intro_pool'),
+                color: offline ? c.danger : null,
+                compact: offline,
+              ),
+            ),
+          ],
+        ),
+        if (serverText.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          SelectableText(
+            serverText,
+            style: TextStyle(fontSize: 13, height: 1.6, color: c.muted),
+          ),
+        ] else ...[
+          const SizedBox(height: 12),
+          _IntroPoint(
+            icon: Icons.verified_outlined,
+            text: tr('rss.intro_curated_point'),
+          ),
+          _IntroPoint(
+            icon: Icons.touch_app_outlined,
+            text: tr('rss.intro_tap_point'),
+          ),
+          _IntroPoint(
+            icon: Icons.lock_outline,
+            text: tr('rss.intro_local_point'),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// 规模数字卡：数值在上、标签在下，居中两行。
+class _IntroStat extends StatelessWidget {
+  final String value;
+  final String label;
+  final Color? color;
+
+  /// 文案型数值（如「本地精选」）用更小字号，避免挤成两行。
+  final bool compact;
+
+  const _IntroStat({
+    required this.value,
+    required this.label,
+    this.color,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      decoration: BoxDecoration(
+        color: c.panel,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: c.border),
+      ),
+      child: Column(
+        children: [
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: compact ? 15 : 20,
+              fontWeight: FontWeight.w700,
+              height: 1.15,
+              color: color ?? c.text,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11.5, color: c.faint),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IntroPoint extends StatelessWidget {
+  final IconData icon;
+  final String text;
+
+  const _IntroPoint({required this.icon, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: c.accent.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 14, color: c.accent),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                text,
+                style: TextStyle(fontSize: 12.5, height: 1.5, color: c.muted),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 // ==================== 更多菜单 ====================

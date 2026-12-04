@@ -7,7 +7,7 @@ import '../../rss/pubrss_client.dart';
 import '../../state/rss_controller.dart';
 import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
-import '../dialogs/rss_dialogs.dart' show showFeedDetailsDialog;
+import '../dialogs/rss_dialogs.dart' show showCuratedIntroDialog, showFeedDetailsDialog;
 import '../theme.dart';
 
 /// 「推荐」菜单：优先从服务端公共池随机拉一批 RSS/Atom 订阅源，离线时用本地精选兜底。
@@ -106,26 +106,14 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
       : _items.where((f) => f.category == _category).toList();
 
   void _showIntro() {
-    // 接口有返回就用接口的；没返回（或离线 fallback 模式）用本地写死的 i18n 文案，
-    // 有源池总数时在末尾补一行。
-    final title = _introTitle ?? tr('rss.intro_title');
-    var body = _introBody ?? tr('rss.intro_body');
-    final total = _poolTotal;
-    if (_introBody == null && total != null && total > 0) {
-      body = '$body\n\n${trf('rss.pool_total__arg_0', ['$total'])}';
-    }
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(tr('ui.ok')),
-          ),
-        ],
-      ),
+    showCuratedIntroDialog(
+      context,
+      title: _introTitle ?? tr('rss.intro_title'),
+      body: _introBody,
+      batchCount: _items.length,
+      poolTotal: _poolTotal,
+      offline: _offlineFallback,
+      loading: _loading,
     );
   }
 

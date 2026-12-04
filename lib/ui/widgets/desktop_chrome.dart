@@ -223,10 +223,16 @@ class _DragToMoveArea extends StatefulWidget {
 }
 
 class _DragToMoveAreaState extends State<_DragToMoveArea> {
+  /// 双击半径按系统标题栏的习惯取紧一些；kDoubleTapSlop 是为触摸设计的
+  /// 100px，会把两次相距很远的快速点击也算成双击，误触最大化。
+  static const double _doubleClickSlop = 6;
+
   DateTime? _lastDownAt;
   Offset? _lastDownPosition;
 
   void _handlePointerDown(PointerDownEvent event) {
+    // 只认左键，右键菜单、中键粘贴等操作不应触发最大化。
+    if (event.buttons != kPrimaryButton) return;
     final now = DateTime.now();
     final lastAt = _lastDownAt;
     final lastPosition = _lastDownPosition;
@@ -234,7 +240,7 @@ class _DragToMoveAreaState extends State<_DragToMoveArea> {
     _lastDownPosition = event.position;
     if (lastAt == null || lastPosition == null) return;
     if (now.difference(lastAt) < kDoubleTapTimeout &&
-        (event.position - lastPosition).distance < kDoubleTapSlop) {
+        (event.position - lastPosition).distance < _doubleClickSlop) {
       _lastDownAt = null;
       _lastDownPosition = null;
       _toggleMaximize();
@@ -252,6 +258,9 @@ class _DragToMoveAreaState extends State<_DragToMoveArea> {
   @override
   Widget build(BuildContext context) {
     return Listener(
+      // 空白标题区没有子节点接住指针；不设 translucent 时 Listener 自己就不会
+      // 进入命中路径，双击空白处最大化会失效。
+      behavior: HitTestBehavior.translucent,
       onPointerDown: _handlePointerDown,
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
@@ -301,12 +310,16 @@ class _ResizeFrameState extends State<_ResizeFrame> with WindowListener {
     if (mounted) setState(() => _maximized = false);
   }
 
-  /// 与 Windows 11 DWM 的窗口圆角保持一致（8 逻辑像素）。
+  /// Linux 自绘窗口的圆角半径；Windows 的窗口外形由 DWM 负责（Win11 圆角、Win10 直角）。
   static const double _cornerRadius = 8;
 
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    // 自绘弧线只在能自己裁剪的平台用。Windows 上不裁剪、外形由 DWM 决定，
+    // 此时再画圆角描边，圈内是直角底色、圈上是弧线，就出现「直角和圆角同时可见」。
+    // Linux 没有系统圆角，才在 Flutter 里裁剪（runner 的透明窗口让圈外透出桌面）。
+    final rounded = !_maximized && !AppPlatform.isWindows;
     final content = CustomPaint(
       // 最大化后窗口已经贴满屏幕，再画圆角和边线会像屏幕边缘的瑕疵，直接关掉。
       foregroundPainter: _maximized
@@ -315,24 +328,22 @@ class _ResizeFrameState extends State<_ResizeFrame> with WindowListener {
               line: dark
                   ? Colors.white.withValues(alpha: 0.14)
                   : Colors.black.withValues(alpha: 0.14),
-              radius: _cornerRadius,
+              radius: rounded ? _cornerRadius : 0,
             ),
       child: widget.child,
     );
-    // Windows 11 由 DWM 直接按系统圆角裁剪整个窗口（含 Flutter 层）；
-    // Linux 没有系统级圆角，只能在 Flutter 里裁剪，圆角外的像素靠
-    // runner 里设置透明窗口背景透出桌面。
-    final clipCorners = !_maximized && !AppPlatform.isWindows;
     return DragToResizeArea(
       resizeEdgeSize: 6,
       enableResizeEdges: _maximized ? const [] : null,
-      child: clipCorners
-          ? ClipRRect(
-              borderRadius:
-                  const BorderRadius.all(Radius.circular(_cornerRadius)),
-              child: content,
-            )
-          : content,
+      // 裁剪层常驻、只改半径：这里若按条件插入/移除 ClipRRect，子树结构变化会
+      // 重建菜单栏的 Overlay 元素，常驻的 OverlayEntry 就因「已属于另一个
+      // Overlay」而崩（最大化/还原时必现）。
+      child: ClipRRect(
+        borderRadius: BorderRadius.all(
+          Radius.circular(rounded ? _cornerRadius : 0),
+        ),
+        child: content,
+      ),
     );
   }
 }
