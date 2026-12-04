@@ -99,13 +99,84 @@ class AdaptiveSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (AppPlatform.usesCupertino) {
-      return CupertinoSwitch(
-        value: value,
-        onChanged: onChanged,
-        activeTrackColor: appColors(context).accent,
+      return Transform.scale(
+        scale: 0.86,
+        child: CupertinoSwitch(
+          value: value,
+          onChanged: onChanged,
+          activeTrackColor: appColors(context).accent,
+        ),
       );
     }
-    return Switch(value: value, onChanged: onChanged);
+    return _CompactSwitch(value: value, onChanged: onChanged);
+  }
+}
+
+/// 36×21 轨道 + 16 圆点的紧凑开关；外圈留出 44×30 的点击区域。
+class _CompactSwitch extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  const _CompactSwitch({required this.value, this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    final enabled = onChanged != null;
+    return Semantics(
+      toggled: value,
+      enabled: enabled,
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: enabled ? () => onChanged!(!value) : null,
+          child: SizedBox(
+            width: 44,
+            height: 30,
+            child: Center(
+              child: Opacity(
+                opacity: enabled ? 1 : 0.45,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOutCubic,
+                  width: 36,
+                  height: 21,
+                  padding: const EdgeInsets.all(2.5),
+                  decoration: BoxDecoration(
+                    color: value
+                        ? c.accent
+                        : c.faint.withValues(alpha: 0.32),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: AnimatedAlign(
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOutCubic,
+                    alignment:
+                        value ? Alignment.centerRight : Alignment.centerLeft,
+                    child: Container(
+                      width: 16,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.18),
+                            blurRadius: 3,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -150,14 +221,82 @@ class AdaptiveSegmentedControl extends StatelessWidget {
         },
       );
     }
-    return SegmentedButton<String>(
-      showSelectedIcon: false,
-      segments: [
-        for (final segment in segments)
-          ButtonSegment(value: segment.value, label: Text(segment.label)),
-      ],
-      selected: {selected},
-      onSelectionChanged: (value) => onChanged(value.first),
+    final c = appColors(context);
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: c.background,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: c.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final segment in segments)
+            _SegmentChip(
+              label: segment.label,
+              selected: segment.value == selected,
+              onTap: () => onChanged(segment.value),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 胶囊分段：选中填充强调色，未选中透明，悬停给极淡的强调色底。
+class _SegmentChip extends StatefulWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _SegmentChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  State<_SegmentChip> createState() => _SegmentChipState();
+}
+
+class _SegmentChipState extends State<_SegmentChip> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: widget.selected
+                ? c.accent
+                : _hovered
+                    ? c.accent.withValues(alpha: 0.08)
+                    : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: AnimatedDefaultTextStyle(
+            duration: const Duration(milliseconds: 140),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight:
+                  widget.selected ? FontWeight.w600 : FontWeight.w500,
+              color: widget.selected ? c.onAccent : c.muted,
+            ),
+            child: Text(widget.label, maxLines: 1),
+          ),
+        ),
+      ),
     );
   }
 }

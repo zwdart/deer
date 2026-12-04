@@ -69,7 +69,11 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
       _loading = true;
     });
     try {
-      final result = await PubrssClient().fetchSources();
+      final settings = context.read<RssController>().settings;
+      final result = await PubrssClient(
+        appKey: settings.appKey,
+        appSecret: settings.appSecret,
+      ).fetchSources();
       if (!mounted) return;
       setState(() {
         _items

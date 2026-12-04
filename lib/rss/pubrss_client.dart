@@ -15,10 +15,11 @@ class PubrssClient {
   static const String _base = 'https://www.dart.xin';
   static const String _path = '/open/v1/pubrss-sources';
 
-  // 公开 AppKey / AppSecret（deer 项目专用）。后续如需替换只改此处。
-  static const String _appKey = 'ak-zrss-656KnWBJSf4e8Y433uUNCUzauoxfBK9R';
-  static const String _appSecret =
-      'sk-zrss-c7Qs77eKYe4UUjMpYAX768u5tXNehsr2ESsciZL57Vg4wrWy';
+  /// 接口凭据由用户在设置里填写，代码里不保留默认值；未配置时请求直接报错。
+  final String appKey;
+  final String appSecret;
+
+  const PubrssClient({required this.appKey, required this.appSecret});
 
   /// 拉取一批随机公共 RSS 源；返回条数由服务端 `pubrss_count` 配置决定（1–100）。
   ///
@@ -35,6 +36,11 @@ class PubrssClient {
   }
 
   Future<PubrssResult> _fetchWith(http.Client client) async {
+    final key = appKey.trim();
+    final secret = appSecret.trim();
+    if (key.isEmpty || secret.isEmpty) {
+      throw PubrssException('pubrss AppKey/AppSecret 未配置');
+    }
     final uri = Uri.parse('$_base$_path');
     final timestamp = (DateTime.now().millisecondsSinceEpoch ~/ 1000).toString();
     final nonce = _randomNonce();
@@ -42,11 +48,11 @@ class PubrssClient {
     // payload = HTTP_METHOD + lastPathSegment + APP_KEY + TIMESTAMP + APP_SECRET + NONCE
     const method = 'GET';
     const lastSeg = 'pubrss-sources';
-    final payload = '$method$lastSeg$_appKey$timestamp$_appSecret$nonce';
-    final signature = _hmacSha256Hex(_appSecret, payload);
+    final payload = '$method$lastSeg$key$timestamp$secret$nonce';
+    final signature = _hmacSha256Hex(secret, payload);
 
     final headers = {
-      'X-App-Key': _appKey,
+      'X-App-Key': key,
       'X-Timestamp': timestamp,
       'X-Nonce': nonce,
       'X-Signature': signature,

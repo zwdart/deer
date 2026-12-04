@@ -16,6 +16,9 @@ class RssSettings {
   int contentWidth;
   bool newestFirst;
   bool wifiOnlyPrefetch;
+  /// 公共源池接口凭据：在设置里统一填写，未设置时推荐页直接回退本地精选。
+  String appKey;
+  String appSecret;
 
   RssSettings({
     this.autoSync = false,
@@ -29,6 +32,8 @@ class RssSettings {
     this.contentWidth = 720,
     this.newestFirst = true,
     this.wifiOnlyPrefetch = true,
+    this.appKey = '',
+    this.appSecret = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -43,6 +48,8 @@ class RssSettings {
         'contentWidth': contentWidth,
         'newestFirst': newestFirst,
         'wifiOnlyPrefetch': wifiOnlyPrefetch,
+        if (appKey.isNotEmpty) 'appKey': appKey,
+        if (appSecret.isNotEmpty) 'appSecret': appSecret,
       };
 
   factory RssSettings.fromJson(Map<String, dynamic> m, RssSettings d) =>
@@ -60,6 +67,8 @@ class RssSettings {
         newestFirst: asBool(m['newestFirst'], d.newestFirst),
         wifiOnlyPrefetch:
             asBool(m['wifiOnlyPrefetch'], d.wifiOnlyPrefetch),
+        appKey: asString(m['appKey']),
+        appSecret: asString(m['appSecret']),
       );
 }
 

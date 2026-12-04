@@ -16,6 +16,7 @@ import '../../state/rss_controller.dart';
 import '../../state/update_view_model.dart';
 import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
+import '../dialogs/rss_dialogs.dart' show showPubrssCredentialsDialog;
 import '../dialogs/update_dialog.dart';
 import '../theme.dart';
 import '../widgets/avatar.dart';
@@ -105,7 +106,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _ProfileCard(key: _sectionKeys[0], controller: c),
+          ProfileCard(key: _sectionKeys[0], controller: c),
           const SizedBox(height: 14),
           SectionCard(
             key: _sectionKeys[1],
@@ -766,166 +767,232 @@ class _SettingsTabButton extends StatelessWidget {
   }
 }
 
-class _ProfileCard extends StatelessWidget {
+class ProfileCard extends StatelessWidget {
   final ChatController controller;
 
-  const _ProfileCard({super.key, required this.controller});
+  const ProfileCard({super.key, required this.controller});
 
   @override
   Widget build(BuildContext context) {
     final c = appColors(context);
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [c.accent.withValues(alpha: 0.13), c.panel],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: c.border),
+    final profile = controller.profile;
+    final status = profile.status;
+    return Material(
+      color: c.panel,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: c.border),
       ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              GestureDetector(
-                onTap: () => _editAvatar(context),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    PeerAvatar(
-                      name: controller.profile.name,
-                      avatar: controller.profile.avatar,
-                      status: controller.profile.status,
-                      size: 64,
-                    ),
-                    Positioned(
-                      right: -2,
-                      bottom: -2,
-                      child: Container(
-                        width: 23,
-                        height: 23,
-                        decoration: BoxDecoration(
-                          color: c.accent,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: c.background, width: 2),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 8, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: () => _editAvatar(context),
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        PeerAvatar(
+                          name: profile.name,
+                          avatar: profile.avatar,
+                          // 状态统一由下面的胶囊展示，头像角标只留换头像入口。
+                          showStatus: false,
+                          size: 56,
                         ),
-                        child: Icon(
-                          Icons.photo_camera,
-                          size: 12,
-                          color: c.onAccent,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      controller.profile.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      controller.profile.signature.isEmpty
-                          ? L10n.instance.tr('ui.tap_to_edit_your_profile')
-                          : controller.profile.signature,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: c.muted),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    final name = await promptText(
-                      context,
-                      title: L10n.instance.tr('ui.edit_name'),
-                      label: L10n.instance.tr('ui.name'),
-                      initial: controller.profile.name,
-                    );
-                    if (name == null || name.isEmpty) return;
-                    await controller.updateProfile(name: name);
-                  },
-                  icon: const Icon(Icons.edit_outlined, size: 17),
-                  label: Text(L10n.instance.tr('ui.name')),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    final signature = await promptText(
-                      context,
-                      title: L10n.instance.tr('ui.edit_bio'),
-                      label: L10n.instance.tr('ui.bio_2'),
-                      initial: controller.profile.signature,
-                      multiline: true,
-                      maxLines: 3,
-                    );
-                    if (signature == null) return;
-                    await controller.updateProfile(signature: signature);
-                  },
-                  icon: const Icon(Icons.notes, size: 17),
-                  label: Text(L10n.instance.tr('ui.bio')),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Text(
-                L10n.instance.tr('ui.status'),
-                style: TextStyle(fontSize: 12, color: c.muted),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<Presence>(
-                    isExpanded: true,
-                    value: controller.profile.status,
-                    borderRadius: BorderRadius.circular(12),
-                    items: [
-                      for (final p in presenceOptions)
-                        DropdownMenuItem(
-                          value: p,
-                          child: Row(
-                            children: [
-                              StatusDot(status: p, size: 9),
-                              const SizedBox(width: 8),
-                              Text(L10n.instance.tr(presenceLabelKey(p))),
-                            ],
+                        Positioned(
+                          right: -2,
+                          bottom: -2,
+                          child: Container(
+                            width: 21,
+                            height: 21,
+                            decoration: BoxDecoration(
+                              color: c.accent,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: c.background, width: 2),
+                            ),
+                            child: Icon(
+                              Icons.photo_camera,
+                              size: 11,
+                              color: c.onAccent,
+                            ),
                           ),
                         ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) controller.setStatus(value);
-                    },
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ],
+                const SizedBox(width: 14),
+                Expanded(
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _editProfile(context),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            profile.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: c.text,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            profile.signature.isEmpty
+                                ? L10n.instance.tr('ui.tap_to_edit_your_profile')
+                                : profile.signature,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: c.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: L10n.instance.tr('ui.edit_profile'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _editProfile(context),
+                  icon: Icon(Icons.edit_outlined, size: 18, color: c.muted),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Text(
+                  L10n.instance.tr('ui.status'),
+                  style: TextStyle(fontSize: 12, color: c.muted),
+                ),
+                const SizedBox(width: 8),
+                // 用 MenuAnchor 自绘菜单：PopupMenuButton 自带的内边距和
+                // InkWell 悬停高亮会在胶囊外圈留一圈灰框，很不干净。
+                MenuAnchor(
+                  consumeOutsideTap: true,
+                  alignmentOffset: const Offset(0, 34),
+                  style: MenuStyle(
+                    backgroundColor: WidgetStatePropertyAll(c.background),
+                    surfaceTintColor:
+                        const WidgetStatePropertyAll(Colors.transparent),
+                    elevation: const WidgetStatePropertyAll(0),
+                    side: WidgetStatePropertyAll(BorderSide(color: c.border)),
+                    padding: const WidgetStatePropertyAll(
+                      EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                    ),
+                    shape: WidgetStatePropertyAll(
+                      RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: c.border),
+                      ),
+                    ),
+                  ),
+                  menuChildren: [
+                    for (final p in presenceOptions)
+                      MenuItemButton(
+                        onPressed: () => controller.setStatus(p),
+                        leadingIcon: StatusDot(status: p, size: 8),
+                        trailingIcon: p == status
+                            ? Icon(Icons.check, size: 15, color: c.accent)
+                            : null,
+                        style: ButtonStyle(
+                          minimumSize: const WidgetStatePropertyAll(
+                            Size(132, 34),
+                          ),
+                          padding: const WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(horizontal: 12),
+                          ),
+                          textStyle: const WidgetStatePropertyAll(
+                            TextStyle(fontSize: 13),
+                          ),
+                          // 默认 overlay 是灰色，会盖掉下面的强调色底色。
+                          overlayColor:
+                              const WidgetStatePropertyAll(Colors.transparent),
+                          backgroundColor: WidgetStateProperty.resolveWith(
+                            (states) => states.contains(WidgetState.hovered) ||
+                                    states.contains(WidgetState.focused)
+                                ? c.accent.withValues(alpha: 0.08)
+                                : Colors.transparent,
+                          ),
+                          shape: WidgetStatePropertyAll(
+                            RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                          ),
+                        ),
+                        child: Text(L10n.instance.tr(presenceLabelKey(p))),
+                      ),
+                  ],
+                  builder: (context, menu, _) => MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () =>
+                          menu.isOpen ? menu.close() : menu.open(),
+                      // 胶囊和文字等宽，不再像下拉框那样占满整行。
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(10, 5, 5, 5),
+                        decoration: BoxDecoration(
+                          color: c.background,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: c.border),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            StatusDot(status: status, size: 8),
+                            const SizedBox(width: 7),
+                            Text(
+                              L10n.instance.tr(presenceLabelKey(status)),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: c.text,
+                              ),
+                            ),
+                            Icon(
+                              Icons.arrow_drop_down,
+                              size: 18,
+                              color: c.faint,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
+    );
+  }
+
+  /// 名称和签名合并到一个弹框里编辑，改完一次保存。
+  Future<void> _editProfile(BuildContext context) async {
+    final result = await showDialog<({String name, String signature})>(
+      context: context,
+      builder: (_) => _EditProfileDialog(
+        name: controller.profile.name,
+        signature: controller.profile.signature,
+      ),
+    );
+    if (result == null) return;
+    await controller.updateProfile(
+      name: result.name,
+      signature: result.signature,
     );
   }
 
@@ -988,6 +1055,87 @@ class _ProfileCard extends StatelessWidget {
         );
       }
     }
+  }
+}
+
+/// 名称和签名的合并编辑弹框；控制器随弹框生命周期释放。
+class _EditProfileDialog extends StatefulWidget {
+  final String name;
+  final String signature;
+
+  const _EditProfileDialog({required this.name, required this.signature});
+
+  @override
+  State<_EditProfileDialog> createState() => _EditProfileDialogState();
+}
+
+class _EditProfileDialogState extends State<_EditProfileDialog> {
+  late final TextEditingController _name =
+      TextEditingController(text: widget.name);
+  late final TextEditingController _signature =
+      TextEditingController(text: widget.signature);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _signature.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    Navigator.pop(
+      context,
+      (name: _name.text.trim(), signature: _signature.text.trim()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return AlertDialog(
+      title: Text(L10n.instance.tr('ui.edit_profile')),
+      content: SizedBox(
+        width: 340,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _name,
+              autofocus: true,
+              textInputAction: TextInputAction.next,
+              onSubmitted: (_) => FocusScope.of(context).nextFocus(),
+              decoration: InputDecoration(
+                labelText: L10n.instance.tr('ui.name'),
+                hintStyle: TextStyle(color: c.faint),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _signature,
+              minLines: 2,
+              maxLines: 3,
+              decoration: InputDecoration(
+                labelText: L10n.instance.tr('ui.bio_2'),
+                hintStyle: TextStyle(color: c.faint),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(L10n.instance.tr('ui.cancel')),
+        ),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _name,
+          builder: (context, value, _) => FilledButton(
+            onPressed: value.text.trim().isEmpty ? null : _save,
+            child: Text(L10n.instance.tr('ui.save')),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -1129,6 +1277,19 @@ class _NewsSection extends StatelessWidget {
             },
           ),
           const Divider(height: 24),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.key_outlined, color: colors.muted),
+            title: Text(L10n.instance.tr('rss.pool_api')),
+            subtitle: Text(
+              settings.appKey.trim().isNotEmpty &&
+                      settings.appSecret.trim().isNotEmpty
+                  ? L10n.instance.tr('rss.pool_api_set')
+                  : L10n.instance.tr('rss.pool_api_unset'),
+            ),
+            onTap: () => showPubrssCredentialsDialog(context),
+          ),
+          const Divider(height: 24),
           const _ImageCacheRow(),
         ],
       ),
@@ -1145,14 +1306,36 @@ class _ChoiceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = appColors(context);
-    return Row(
-      children: [
-        Text(label, style: TextStyle(fontSize: 13, color: c.muted)),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Align(alignment: Alignment.centerRight, child: child),
-        ),
-      ],
+    final labelWidget = Text(
+      label,
+      style: TextStyle(fontSize: 13, color: c.muted),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 窄屏时标签和控件放不下一行，控件换到下一行右对齐，避免溢出。
+        if (constraints.maxWidth < 380) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              labelWidget,
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FittedBox(fit: BoxFit.scaleDown, child: child),
+              ),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            labelWidget,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Align(alignment: Alignment.centerRight, child: child),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1173,33 +1356,41 @@ class _SwitchRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = appColors(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 2),
+    return InkWell(
+      // 整行可点，开关本体较小也不影响操作手感。
+      onTap: () => onChanged(!value),
+      borderRadius: BorderRadius.circular(10),
+      hoverColor: c.accent.withValues(alpha: 0.05),
+      splashColor: Colors.transparent,
+      highlightColor: Colors.transparent,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    subtitle!,
-                    style: TextStyle(fontSize: 11.5, color: c.muted),
+                    label,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle!,
+                      style: TextStyle(fontSize: 11.5, color: c.muted),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          AdaptiveSwitch(value: value, onChanged: onChanged),
-        ],
+            AdaptiveSwitch(value: value, onChanged: onChanged),
+          ],
+        ),
       ),
     );
   }

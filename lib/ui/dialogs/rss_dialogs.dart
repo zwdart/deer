@@ -1596,3 +1596,100 @@ Future<void> _clearHistory(BuildContext context, RssController rss) async {
   final removed = await rss.clearHistory();
   if (context.mounted) showAppSnack(context, trf('ui.removed__arg_0__articles', [removed]));
 }
+
+// ==================== 公共源池接口凭据 ====================
+
+/// 设置页的统一入口：填写公共源池接口的 AppKey / AppSecret。
+/// 代码里不再内置凭据，未填写时推荐页请求会直接失败并回退本地精选。
+Future<bool> showPubrssCredentialsDialog(BuildContext context) async {
+  final saved = await showRssSheet<bool>(
+    context: context,
+    title: tr('rss.pool_api'),
+    child: const _PubrssCredentialsView(),
+  );
+  return saved ?? false;
+}
+
+class _PubrssCredentialsView extends StatefulWidget {
+  const _PubrssCredentialsView();
+
+  @override
+  State<_PubrssCredentialsView> createState() => _PubrssCredentialsViewState();
+}
+
+class _PubrssCredentialsViewState extends State<_PubrssCredentialsView> {
+  late final TextEditingController _key;
+  late final TextEditingController _secret;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final settings = context.read<RssController>().settings;
+    _key = TextEditingController(text: settings.appKey);
+    _secret = TextEditingController(text: settings.appSecret);
+  }
+
+  @override
+  void dispose() {
+    _key.dispose();
+    _secret.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final rss = context.read<RssController>();
+    await rss.update((s) {
+      s.appKey = _key.text.trim();
+      s.appSecret = _secret.text.trim();
+    });
+    if (!mounted) return;
+    Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          tr('rss.pool_api_desc'),
+          style: TextStyle(fontSize: 12, height: 1.5, color: c.muted),
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _key,
+          autofocus: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            labelText: tr('rss.app_key'),
+            hintText: 'ak-...',
+            hintStyle: TextStyle(color: c.faint),
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _secret,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            labelText: tr('rss.app_secret'),
+            hintText: 'sk-...',
+            hintStyle: TextStyle(color: c.faint),
+          ),
+          onSubmitted: (_) => _submit(),
+        ),
+        const SizedBox(height: 18),
+        FilledButton(
+          onPressed: _busy ? null : _submit,
+          child: Text(tr('ui.save')),
+        ),
+      ],
+    );
+  }
+}

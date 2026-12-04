@@ -929,5 +929,11 @@
   "rss.intro_curated_point": "每次随机返回一批，点右上角「换一批」刷新。",
   "rss.intro_tap_point": "点击卡片查看详情，订阅与退订都在详情里完成。",
   "rss.intro_local_point": "订阅和内容只保存在这台设备上，不会上传。",
+  "rss.pool_api": "公共源池接口",
+  "rss.pool_api_set": "已设置",
+  "rss.pool_api_unset": "未设置",
+  "rss.pool_api_desc": "用于请求公共源池接口，未填写时推荐页使用本地精选。",
+  "rss.app_key": "AppKey",
+  "rss.app_secret": "AppSecret",
   "ui.info": "说明"
 }

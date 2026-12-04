@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:deer/core/paths.dart';
 import 'package:deer/core/rss_models.dart';
+import 'package:deer/core/rss_settings.dart';
 import 'package:deer/state/rss_controller.dart';
+import 'package:deer/ui/dialogs/rss_dialogs.dart' show showPubrssCredentialsDialog;
 import 'package:deer/ui/screens/recommended_feeds_screen.dart';
 import 'package:deer/ui/screens/rss_screen.dart';
 import 'package:deer/ui/theme.dart';
@@ -44,6 +46,13 @@ class _FakeRssController extends RssController {
     scope = next;
     scopeFeedId = feedId;
     scopeFolderId = folderId;
+    notifyListeners();
+  }
+
+  /// 测试里不落盘、不重排同步定时器，只改内存设置。
+  @override
+  Future<void> update(void Function(RssSettings) edit) async {
+    edit(settings);
     notifyListeners();
   }
 }
@@ -453,5 +462,44 @@ void main() {
 
     expect(_dialogText('精选订阅源'), findsOneWidget);
     expect(tester.getRect(find.byType(Dialog)).width, lessThanOrEqualTo(420));
+  });
+
+  testWidgets('公共源池凭据弹框保存后写入设置并关闭', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    await tester.pumpWidget(
+      ChangeNotifierProvider<RssController>.value(
+        value: rss,
+        child: MaterialApp(
+          theme: buildAppTheme(
+            brightness: Brightness.light,
+            platform: TargetPlatform.linux,
+          ),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: FilledButton(
+                  onPressed: () => showPubrssCredentialsDialog(context),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(_dialogText('公共源池接口'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).at(0), ' ak-123 ');
+    await tester.enterText(find.byType(TextField).at(1), 'sk-456');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    // 前后空白会被去掉，设置里不留脏数据。
+    expect(rss.settings.appKey, 'ak-123');
+    expect(rss.settings.appSecret, 'sk-456');
+    expect(find.byType(Dialog), findsNothing);
   });
 }

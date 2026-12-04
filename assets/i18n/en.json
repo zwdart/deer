@@ -929,5 +929,11 @@
   "rss.intro_curated_point": "A random batch each time — use Refresh in the top bar.",
   "rss.intro_tap_point": "Open a card for details — subscribe or unsubscribe there.",
   "rss.intro_local_point": "Subscriptions and content stay on this device, never uploaded.",
+  "rss.pool_api": "Feed pool API",
+  "rss.pool_api_set": "Configured",
+  "rss.pool_api_unset": "Not set",
+  "rss.pool_api_desc": "Used for the feed pool API. Without it, Recommended falls back to local picks.",
+  "rss.app_key": "AppKey",
+  "rss.app_secret": "AppSecret",
   "ui.info": "About"
 }

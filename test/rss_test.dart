@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:deer/core/rss_models.dart';
 import 'package:deer/core/rss_settings.dart';
+import 'package:deer/rss/pubrss_client.dart';
 import 'package:deer/rss/rss_fetcher.dart';
 import 'package:deer/rss/rss_importer.dart';
 import 'package:deer/rss/rss_offline.dart';
@@ -371,6 +372,30 @@ void main() {
           RssSettings.fromJson(settings.toJson(), RssSettings());
       expect(restored.wifiOnlyPrefetch, isFalse);
       expect(RssSettings.fromJson({}, RssSettings()).wifiOnlyPrefetch, isTrue);
+    });
+
+    test('round trips pubrss credentials', () {
+      final settings = RssSettings()
+        ..appKey = 'ak-test'
+        ..appSecret = 'sk-test';
+      final restored = RssSettings.fromJson(settings.toJson(), RssSettings());
+      expect(restored.appKey, 'ak-test');
+      expect(restored.appSecret, 'sk-test');
+      expect(RssSettings.fromJson({}, RssSettings()).appKey, isEmpty);
+    });
+  });
+
+  group('PubrssClient', () {
+    test('未配置凭据时在发请求前就抛错', () async {
+      // 空白凭据直接报错，不会创建网络请求；测试环境无需可用的网络。
+      await expectLater(
+        const PubrssClient(appKey: '', appSecret: '').fetchSources(),
+        throwsA(isA<PubrssException>()),
+      );
+      await expectLater(
+        const PubrssClient(appKey: '  ', appSecret: '\t').fetchSources(),
+        throwsA(isA<PubrssException>()),
+      );
     });
   });
 }
