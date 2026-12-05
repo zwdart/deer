@@ -158,24 +158,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   value: c.settings.keepAwake,
                   onChanged: c.setKeepAwake,
                 ),
-                _SwitchRow(
-                  label: L10n.instance.tr('image.enable_screenshots'),
-                  subtitle: L10n.instance.tr(
-                    'image.use_the_screenshot_button_in_the_chat_toolbar',
-                  ),
-                  value: c.settings.screenshotEnabled,
-                  onChanged: c.setScreenshotEnabled,
-                ),
-                InfoRow(
-                  label: L10n.instance.tr('ui.save_folder'),
-                  value: c.settings.screenshotDir.isEmpty
-                      ? L10n.instance.tr('settings.not_set')
-                      : c.settings.screenshotDir,
-                  trailing: TextButton(
-                    onPressed: () => _pickScreenshotDir(context, c),
-                    child: Text(L10n.instance.tr('ui.change')),
-                  ),
-                ),
               ],
             ),
           ),
@@ -625,36 +607,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         showAppSnack(
           context,
           trf('ui.could_not_open_directory__arg_0', ['$e']),
-        );
-      }
-    }
-  }
-
-  Future<void> _pickScreenshotDir(
-    BuildContext context,
-    ChatController c,
-  ) async {
-    try {
-      // ignore: deprecated_member_use
-      final dir = await FilePicker.getDirectoryPath(
-        dialogTitle: L10n.instance.tr('image.choose_screenshot_folder'),
-        initialDirectory: c.settings.screenshotDir.isEmpty
-            ? null
-            : c.settings.screenshotDir,
-      );
-      if (dir == null || dir.isEmpty) return;
-      await c.setSettings((s) => s.screenshotDir = dir);
-      if (context.mounted) {
-        showAppSnack(
-          context,
-          L10n.instance.tr('image.screenshot_folder_updated'),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        showAppSnack(
-          context,
-          trf('ui.could_not_choose_directory__arg_0', ['$e']),
         );
       }
     }

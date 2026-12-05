@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:open_filex/open_filex.dart';
-import 'package:pasteboard/pasteboard.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -15,7 +14,6 @@ import '../../core/helpers.dart';
 import '../../core/i18n.dart';
 import '../../core/models.dart';
 import '../../services/folder_opener.dart';
-import '../../services/screenshot_service.dart';
 import '../../state/chat_controller.dart';
 import '../../state/chat_view_model.dart';
 import '../adaptive.dart';
@@ -190,12 +188,6 @@ class _ChatScreenState extends State<ChatScreen> {
             tooltip: L10n.instance.tr('chat.chat_info'),
             onPressed: () => _showInfo(context, c, conv),
           ),
-          if (c.settings.screenshotEnabled)
-            IconAction(
-              icon: Icons.photo_camera_outlined,
-              tooltip: L10n.instance.tr('image.screenshot'),
-              onPressed: () => _takeScreenshot(context, c),
-            ),
           _MoreMenu(controller: c, conversation: conv),
           const SizedBox(width: 4),
         ],
@@ -360,184 +352,6 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _send(ChatController c, ChatViewModel viewModel) async {
     await viewModel.send();
     _jumpToBottom();
-  }
-
-  Future<void> _takeScreenshot(BuildContext context, ChatController c) async {
-    final bytes = await ScreenshotService.instance.capture();
-    if (bytes == null) {
-      if (context.mounted) {
-        showAppSnack(
-          context,
-          L10n.instance.tr('image.could_not_create_the_screenshot'),
-        );
-      }
-      return;
-    }
-    final savedPath = await ScreenshotService.instance.saveToDirectory(
-      bytes,
-      c.settings.screenshotDir,
-    );
-    if (!context.mounted) return;
-    final action = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) {
-        final colors = appColors(dialogContext);
-        return Dialog(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560, maxHeight: 620),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    L10n.instance.tr('image.screenshot'),
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Flexible(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: colors.panel,
-                          border: Border.all(color: colors.border),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Image.memory(bytes, fit: BoxFit.contain),
-                      ),
-                    ),
-                  ),
-                  if (savedPath != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      '${L10n.instance.tr('image.screenshot_saved')}$savedPath',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: colors.muted),
-                    ),
-                  ],
-                  const SizedBox(height: 14),
-                  Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      TextButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(),
-                        child: Text(L10n.instance.tr('system.close')),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () =>
-                            Navigator.of(dialogContext).pop('copy'),
-                        icon: const Icon(Icons.copy_outlined, size: 17),
-                        label: Text(L10n.instance.tr('ui.copy')),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () =>
-                            Navigator.of(dialogContext).pop('share'),
-                        icon: const Icon(Icons.ios_share, size: 17),
-                        label: Text(L10n.instance.tr('share.share_2')),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () =>
-                            Navigator.of(dialogContext).pop('save'),
-                        icon: const Icon(Icons.save_alt, size: 17),
-                        label: Text(L10n.instance.tr('ui.save')),
-                      ),
-                      FilledButton.icon(
-                        onPressed: () =>
-                            Navigator.of(dialogContext).pop('send'),
-                        icon: const Icon(Icons.send_outlined, size: 17),
-                        label: Text(
-                          L10n.instance.tr('chat.send_to_current_chat'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-    if (action == null || !context.mounted) return;
-    switch (action) {
-      case 'send':
-        var path = savedPath;
-        path ??= await ScreenshotService.instance.saveToDirectory(
-          bytes,
-          c.paths.cacheDir,
-        );
-        if (path == null) {
-          if (context.mounted) {
-            showAppSnack(
-              context,
-              L10n.instance.tr('image.could_not_save_the_screenshot_2'),
-            );
-          }
-          return;
-        }
-        await c.sendFiles([path]);
-        _jumpToBottom();
-        break;
-      case 'copy':
-        try {
-          await Pasteboard.writeImage(bytes);
-          if (context.mounted) {
-            showAppSnack(context, L10n.instance.tr('ui.copied_2'));
-          }
-        } catch (_) {
-          if (context.mounted) {
-            showAppSnack(
-              context,
-              L10n.instance.tr('image.could_not_copy_the_screenshot_2'),
-            );
-          }
-        }
-        break;
-      case 'share':
-        final path = savedPath ??
-            await ScreenshotService.instance.saveToDirectory(
-              bytes,
-              c.paths.cacheDir,
-            );
-        if (path == null) return;
-        await SharePlus.instance.share(
-          ShareParams(files: [XFile(path)], text: 'deer'),
-        );
-        break;
-      case 'save':
-        try {
-          final uri = await FilePicker.saveFile(
-            fileName: savedPath == null
-                ? 'deer.png'
-                : savedPath.split(Platform.pathSeparator).last,
-            bytes: bytes,
-            mimeType: 'image/png',
-            dialogTitle: L10n.instance.tr('image.save_screenshot'),
-          );
-          if (uri != null && context.mounted) {
-            showAppSnack(
-              context,
-              '${L10n.instance.tr('image.screenshot_saved')}${uri.path}',
-            );
-          }
-        } catch (e) {
-          if (context.mounted) {
-            showAppSnack(
-              context,
-              '${L10n.instance.tr('image.could_not_save_the_screenshot')}$e',
-            );
-          }
-        }
-        break;
-    }
   }
 
   Future<void> _showAttach(BuildContext context, ChatController c) async {
@@ -773,12 +587,11 @@ class _ChatScreenState extends State<ChatScreen> {
             icon: Icons.link,
             label: L10n.instance.tr('ui.copy_file_link'),
           ),
-          if (!m.mine && m.kind == MessageKind.file)
-            AdaptiveSheetAction(
-              value: 'open-downloads',
-              icon: Icons.folder_open,
-              label: L10n.instance.tr('chat.open_download_folder'),
-            ),
+          AdaptiveSheetAction(
+            value: 'reveal',
+            icon: Icons.folder_open,
+            label: L10n.instance.tr('ui.show_in_folder'),
+          ),
         ],
         if (m.mine)
           AdaptiveSheetAction(
@@ -836,13 +649,19 @@ class _ChatScreenState extends State<ChatScreen> {
           showAppSnack(context, L10n.instance.tr('ui.link_copied'));
         }
         break;
-      case 'open-downloads':
+      case 'reveal':
         final path = m.file?.path ?? '';
-        final target = path.isNotEmpty && await File(path).exists()
-            ? path
-            : c.paths.downloadDir;
+        if (path.isEmpty || !await File(path).exists()) {
+          if (context.mounted) {
+            showAppSnack(
+              context,
+              L10n.instance.tr('ui.download_the_file_first'),
+            );
+          }
+          return;
+        }
         if (!context.mounted) return;
-        await _openFolder(context, target);
+        await _openFolder(context, path);
         break;
       case 'recall':
         c.recallMessage(conv.id, m.id);
@@ -1439,6 +1258,29 @@ class _MessageRow extends StatelessWidget {
     final bubbleColor = mine ? c.bubbleOut : c.bubbleIn;
     final textColor = mine ? c.onAccent : c.text;
 
+    // 图片/文件气泡不参与文本选择，桌面端右键直接弹出消息操作菜单；
+    // 文本气泡保留拖动选择，右键仍是复制/全选。
+    final selectable = message.kind == MessageKind.text;
+    final bubble = GestureDetector(
+      onLongPress: onLongPress,
+      onSecondaryTap: AppPlatform.isDesktop && !selectable ? onLongPress : null,
+      child: Container(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        decoration: BoxDecoration(
+          color: message.recalled ? c.panel : bubbleColor,
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(16),
+            topRight: const Radius.circular(16),
+            bottomLeft: Radius.circular(mine ? 16 : 5),
+            bottomRight: Radius.circular(mine ? 5 : 16),
+          ),
+          border: message.recalled ? Border.all(color: c.border) : null,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: _body(context, c, textColor),
+      ),
+    );
+
     final content = Column(
       crossAxisAlignment:
           mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
@@ -1473,25 +1315,9 @@ class _MessageRow extends StatelessWidget {
               const SizedBox(width: 7),
             ],
             Flexible(
-              child: GestureDetector(
-                onLongPress: onLongPress,
-                child: Container(
-                  constraints: BoxConstraints(maxWidth: maxWidth),
-                  decoration: BoxDecoration(
-                    color: message.recalled ? c.panel : bubbleColor,
-                    borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(16),
-                      topRight: const Radius.circular(16),
-                      bottomLeft: Radius.circular(mine ? 16 : 5),
-                      bottomRight: Radius.circular(mine ? 5 : 16),
-                    ),
-                    border:
-                        message.recalled ? Border.all(color: c.border) : null,
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: _body(context, c, textColor),
-                ),
-              ),
+              child: selectable
+                  ? bubble
+                  : SelectionContainer.disabled(child: bubble),
             ),
             if (mine && conversation.kind == ConvKind.direct) ...[
               const SizedBox(width: 6),
@@ -1951,50 +1777,57 @@ class _Composer extends StatelessWidget {
         8,
         8 + MediaQuery.paddingOf(context).bottom,
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          IconButton(
-            tooltip: L10n.instance.tr('ui.add_attachment'),
-            onPressed: onAttach,
-            icon: const Icon(Icons.add_circle_outline),
-            color: c.muted,
-          ),
-          IconButton(
-            tooltip: L10n.instance.tr('share.send_share_link'),
-            onPressed: onShareLink,
-            icon: const Icon(Icons.link),
-            color: c.muted,
-            visualDensity: VisualDensity.compact,
-          ),
-          Expanded(
-            child: AppPlatform.isDesktop
-                ? CallbackShortcuts(
-                    bindings: {
-                      const SingleActivator(LogicalKeyboardKey.enter): () {
-                        if (canSend) onSend?.call();
-                      },
-                    },
-                    child: _buildInput(c),
-                  )
-                : _buildInput(c),
-          ),
-          const SizedBox(width: 6),
-          SizedBox(
-            width: 42,
-            height: 42,
-            child: IconButton.filled(
-              tooltip: L10n.instance.tr('ui.send'),
-              onPressed: canSend ? onSend : null,
-              style: IconButton.styleFrom(
-                backgroundColor: canSend ? c.accent : c.panel,
-                foregroundColor: canSend ? c.onAccent : c.faint,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              IconButton(
+                tooltip: L10n.instance.tr('ui.add_attachment'),
+                onPressed: onAttach,
+                icon: const Icon(Icons.add_circle_outline),
+                color: c.muted,
               ),
-              icon: const Icon(Icons.arrow_upward, size: 20),
-            ),
+              IconButton(
+                tooltip: L10n.instance.tr('share.send_share_link'),
+                onPressed: onShareLink,
+                icon: const Icon(Icons.link),
+                color: c.muted,
+                visualDensity: VisualDensity.compact,
+              ),
+              Expanded(
+                child: AppPlatform.isDesktop
+                    ? CallbackShortcuts(
+                        bindings: {
+                          const SingleActivator(LogicalKeyboardKey.enter): () {
+                            if (canSend) onSend?.call();
+                          },
+                        },
+                        child: _buildInput(c),
+                      )
+                    : _buildInput(c),
+              ),
+              const SizedBox(width: 6),
+              SizedBox(
+                width: 42,
+                height: 42,
+                child: IconButton.filled(
+                  tooltip: L10n.instance.tr('ui.send'),
+                  onPressed: canSend ? onSend : null,
+                  style: IconButton.styleFrom(
+                    backgroundColor: canSend ? c.accent : c.panel,
+                    foregroundColor: canSend ? c.onAccent : c.faint,
+                  ),
+                  icon: const Icon(Icons.arrow_upward, size: 20),
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 }
+

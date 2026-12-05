@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import 'services/desktop_service.dart';
 import 'services/keep_awake_service.dart';
-import 'services/screenshot_service.dart';
 import 'state/chat_controller.dart';
 import 'state/chats_view_model.dart';
 import 'state/home_view_model.dart';
@@ -120,10 +119,7 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
               _ => ThemeMode.system,
             },
             builder: (context, child) {
-              final content = RepaintBoundary(
-                key: ScreenshotService.instance.boundaryKey,
-                child: child ?? const SizedBox.shrink(),
-              );
+              final content = child ?? const SizedBox.shrink();
               if (!AppPlatform.isDesktop) return content;
               // 菜单栏放在 Navigator 之外，聊天、设置等路由入栈后窗口按钮仍然可用。
               return DesktopChrome(

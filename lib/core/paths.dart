@@ -60,10 +60,9 @@ class AppPaths {
     await Directory(transfersCacheDir).create(recursive: true);
   }
 
-  void applySettingsDirs(String share, String upload, String screenshot) {
+  void applySettingsDirs(String share, String upload) {
     shareDir = share;
     uploadDir = upload;
-    if (screenshot.isNotEmpty) picturesDir = screenshot;
   }
 
   String defaultServerUploadDir() =>

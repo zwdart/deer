@@ -2055,6 +2055,21 @@
     "en": "Screenshot"
   },
   {
+    "key": "image.capture_region",
+    "zh": "框选区域",
+    "en": "Select area"
+  },
+  {
+    "key": "image.capture_screen",
+    "zh": "整个屏幕",
+    "en": "Full screen"
+  },
+  {
+    "key": "image.capture_window",
+    "zh": "当前窗口",
+    "en": "Window"
+  },
+  {
     "key": "image.screenshot_failed",
     "zh": "截图失败",
     "en": "Screenshot failed"

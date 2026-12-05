@@ -19,12 +19,6 @@ class Settings {
   String uploadDir;
   int sharePort;
   bool shareOnStart;
-  bool screenshotEnabled;
-  bool screenshotIncludeChat;
-  String screenshotIncludeShortcut;
-  String screenshotExcludeShortcut;
-  String screenshotDir;
-  bool screenshotCursor;
   bool haptics;
   bool notifyPreview;
   bool keepAwake;
@@ -44,12 +38,6 @@ class Settings {
     this.uploadDir = '',
     this.sharePort = 42230,
     this.shareOnStart = false,
-    this.screenshotEnabled = true,
-    this.screenshotIncludeChat = true,
-    this.screenshotIncludeShortcut = '',
-    this.screenshotExcludeShortcut = '',
-    this.screenshotDir = '',
-    this.screenshotCursor = true,
     this.haptics = true,
     this.notifyPreview = true,
     this.keepAwake = true,
@@ -70,14 +58,6 @@ class Settings {
         if (uploadDir.isNotEmpty) 'uploadDir': uploadDir,
         'sharePort': sharePort,
         'shareOnStart': shareOnStart,
-        'screenshotEnabled': screenshotEnabled,
-        'screenshotIncludeChat': screenshotIncludeChat,
-        if (screenshotIncludeShortcut.isNotEmpty)
-          'screenshotIncludeShortcut': screenshotIncludeShortcut,
-        if (screenshotExcludeShortcut.isNotEmpty)
-          'screenshotExcludeShortcut': screenshotExcludeShortcut,
-        if (screenshotDir.isNotEmpty) 'screenshotDir': screenshotDir,
-        'screenshotCursor': screenshotCursor,
         'haptics': haptics,
         'notifyPreview': notifyPreview,
         'keepAwake': keepAwake,
@@ -100,16 +80,6 @@ class Settings {
       uploadDir: asString(m['uploadDir']),
       sharePort: asInt(m['sharePort'], defaults.sharePort),
       shareOnStart: asBool(m['shareOnStart'], defaults.shareOnStart),
-      screenshotEnabled:
-          asBool(m['screenshotEnabled'], defaults.screenshotEnabled),
-      screenshotIncludeChat:
-          asBool(m['screenshotIncludeChat'], defaults.screenshotIncludeChat),
-      screenshotIncludeShortcut:
-          asString(m['screenshotIncludeShortcut'], defaults.screenshotIncludeShortcut),
-      screenshotExcludeShortcut:
-          asString(m['screenshotExcludeShortcut'], defaults.screenshotExcludeShortcut),
-      screenshotDir: asString(m['screenshotDir']),
-      screenshotCursor: asBool(m['screenshotCursor'], defaults.screenshotCursor),
       haptics: asBool(m['haptics'], defaults.haptics),
       notifyPreview: asBool(m['notifyPreview'], defaults.notifyPreview),
       keepAwake: asBool(m['keepAwake'], defaults.keepAwake),
@@ -120,7 +90,6 @@ class Settings {
     if (s.language.isEmpty) s.language = 'system';
     if (s.status == Presence.offline) s.status = Presence.online;
     if (s.downloadDir.isEmpty) s.downloadDir = defaults.downloadDir;
-    if (s.screenshotDir.isEmpty) s.screenshotDir = defaults.screenshotDir;
     return s;
   }
 }

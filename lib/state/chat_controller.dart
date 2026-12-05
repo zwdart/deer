@@ -101,12 +101,7 @@ class ChatController extends ChangeNotifier {
             deviceName.trim().toLowerCase() != 'localhost')
         ? deviceName.trim()
         : L10n.instance.tr('ui.my_zchat');
-    final defaults = Settings(
-      downloadDir: paths.downloadDir,
-      screenshotDir: paths.picturesDir,
-      screenshotIncludeShortcut: '',
-      screenshotExcludeShortcut: '',
-    );
+    final defaults = Settings(downloadDir: paths.downloadDir);
     settings = await settingsStore.load(defaults);
     L10n.instance.language = settings.language;
 
@@ -2051,12 +2046,6 @@ class ChatController extends ChangeNotifier {
 
   Future<void> setKeepAwake(bool value) async {
     settings.keepAwake = value;
-    await saveSettings();
-    _bump();
-  }
-
-  Future<void> setScreenshotEnabled(bool value) async {
-    settings.screenshotEnabled = value;
     await saveSettings();
     _bump();
   }
