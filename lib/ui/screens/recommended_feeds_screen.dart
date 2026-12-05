@@ -32,9 +32,6 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
   String? _introTitle;
   String? _introBody;
 
-  // 接口返回的公共源池总数（data.total），用于介绍弹框展示。
-  int? _poolTotal;
-
   bool _subscribed(RssController rss, RecommendedFeed feed) =>
       _existingFeed(rss, feed) != null;
 
@@ -81,7 +78,6 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
           ..addAll(result.items);
         _introTitle = result.introTitle;
         _introBody = result.introBody;
-        _poolTotal = result.total;
         _offlineFallback = false;
         _loading = false;
       });
@@ -93,7 +89,6 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
           ..addAll(RssController.recommended);
         _introTitle = null;
         _introBody = null;
-        _poolTotal = null;
         _offlineFallback = true;
         _loading = false;
       });
@@ -114,10 +109,6 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
       context,
       title: _introTitle ?? tr('rss.intro_title'),
       body: _introBody,
-      batchCount: _items.length,
-      poolTotal: _poolTotal,
-      offline: _offlineFallback,
-      loading: _loading,
     );
   }
 

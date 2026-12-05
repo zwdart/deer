@@ -9,6 +9,40 @@ import 'rss_cards.dart';
 
 const String _imgMarker = 'deer-img-src';
 
+/// 空白、零宽空格等不可见字符：只含这些字符的 <p> 视作占位段落。
+final RegExp _invisibleChars = RegExp(r'[\s\u200b]');
+
+/// 节点里是否还有可见内容。
+/// 公众号源常用 `<p><br/></p>` 占位，一个空段落会独占一整行，
+/// 是正文间隔过大的主因。图片/分隔线/表格等算内容，不会误删。
+bool _hasVisibleContent(dom.Node node) {
+  if (node is dom.Text) {
+    return node.text.replaceAll(_invisibleChars, '').isNotEmpty;
+  }
+  if (node is dom.Element) {
+    // 图片在上面已被换成占位元素，必须算内容，否则会连图一起丢掉。
+    if (node.localName == _imgMarker) return true;
+    // 这些元素自身就是有意义的内容。
+    const meaningful = {
+      'img',
+      'hr',
+      'table',
+      'svg',
+      'canvas',
+      'iframe',
+      'video',
+      'audio',
+    };
+    if (meaningful.contains(node.localName)) return true;
+    // <br> 只是正文中间的换行，不算内容；其余元素递归检查子节点。
+    if (node.localName == 'br') return false;
+    for (final child in node.nodes) {
+      if (_hasVisibleContent(child)) return true;
+    }
+  }
+  return false;
+}
+
 sealed class RssBlock;
 
 /// 一段仍然适合交给 flutter_html 排版的正文。
@@ -65,6 +99,12 @@ List<RssBlock> splitRssHtml(String input, {String? baseUrl}) {
     img.replaceWith(
       dom.Element.tag(_imgMarker)..attributes['src'] = _absolute(raw, baseUrl),
     );
+  }
+
+  // 只含 <br>/空白的占位段落会独占一整行，是公众号源正文间隔过大的主因。
+  // 在整棵树上过滤，<section>/<div> 里嵌套的空段落也能一起清掉。
+  for (final p in fragment.querySelectorAll('p').toList()) {
+    if (!_hasVisibleContent(p)) p.remove();
   }
 
   final buffer = <dom.Node>[];
@@ -173,7 +213,10 @@ class _RssHtmlSliverState extends State<RssHtmlSliver> {
           child: Text(
             ' ',
             style: TextStyle(
-                fontSize: fontSize, height: widget.lineHeight, color: c.muted),
+              fontSize: fontSize,
+              height: widget.lineHeight,
+              color: c.muted,
+            ),
           ),
         ),
       );
@@ -225,36 +268,40 @@ Map<String, Style> _styles(AppColors c, double fontSize, double lineHeight) {
     margin: Margins.zero,
     padding: HtmlPaddings.zero,
   );
+  // 行盒之间靠 lineHeight 撑开，文字之间实际留白约 (lineHeight - 1) 个字高。
+  // 段间距取这个留白的 1.3 倍：比行间距稍大，肉眼能分出段落又不至于松散。
+  // 跟随字号/行高设置自适应，相邻 margin 折叠后取单份即可。
+  final paragraphGap = fontSize * (lineHeight - 1) * 1.3;
   return {
     'body': base,
-    'p': base.copyWith(margin: Margins.symmetric(vertical: fontSize * 0.55)),
+    'p': base.copyWith(margin: Margins.symmetric(vertical: paragraphGap)),
     'h1': base.copyWith(
       fontSize: FontSize(fontSize * 1.3),
       fontWeight: FontWeight.w700,
-      margin: Margins.symmetric(vertical: fontSize * 0.6),
+      margin: Margins.symmetric(vertical: fontSize * 0.1),
     ),
     'h2': base.copyWith(
       fontSize: FontSize(fontSize * 1.18),
       fontWeight: FontWeight.w700,
-      margin: Margins.symmetric(vertical: fontSize * 0.55),
+      margin: Margins.symmetric(vertical: fontSize * 0.1),
     ),
     'h3': base.copyWith(
       fontSize: FontSize(fontSize * 1.08),
       fontWeight: FontWeight.w600,
-      margin: Margins.symmetric(vertical: fontSize * 0.5),
+      margin: Margins.symmetric(vertical: fontSize * 0.1),
     ),
     'a': base.copyWith(color: c.accent),
-    'li': base.copyWith(margin: Margins.symmetric(vertical: fontSize * 0.2)),
+    'li': base.copyWith(margin: Margins.symmetric(vertical: fontSize * 0.1)),
     'blockquote': base.copyWith(
       color: c.muted,
       border: Border(left: BorderSide(color: c.accent, width: 3)),
-      margin: Margins.symmetric(vertical: fontSize * 0.55),
+      margin: Margins.symmetric(vertical: fontSize * 0.1),
       padding: HtmlPaddings.only(left: 12),
     ),
     'pre': base.copyWith(
       fontSize: FontSize(fontSize * 0.86),
       backgroundColor: c.panel,
-      padding: HtmlPaddings.all(10),
+      padding: HtmlPaddings.symmetric(horizontal: 10, vertical: 2),
     ),
     'code': base.copyWith(fontSize: FontSize(fontSize * 0.86)),
     'img': base.copyWith(display: Display.none),

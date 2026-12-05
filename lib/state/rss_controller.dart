@@ -931,7 +931,8 @@ class RssController extends ChangeNotifier {
     return (added, createdFolders);
   }
 
-  Future<void> backupNow() async {
+  /// 备份当前订阅为 OPML，返回落盘文件路径。
+  Future<String> backupNow() async {
     final dir = Directory(paths.rssBackupDir);
     if (!await dir.exists()) await dir.create(recursive: true);
     final stamp = DateTime.now().toIso8601String().replaceAll(':', '-').split('.').first;
@@ -952,6 +953,7 @@ class RssController extends ChangeNotifier {
       } catch (_) {}
     }
     await store.save(settings, backupAt: DateTime.now());
+    return file.path;
   }
 
   Future<void> _maybeAutoBackup() async {

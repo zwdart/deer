@@ -761,7 +761,14 @@ RSS 地址	Feed URL
 名称（可选）	Name (optional)
 在文章卡片上长按，选择收藏即可留存在这里。	Long-press an article and choose Star to keep it here.
 在浏览器打开	Open in browser
+备份与导出	Backup & export
+备份完成	Backup complete
 备份已写入本地目录	Backup written to your device
+导出完成	Export complete
+复制路径	Copy path
+路径已复制	Path copied
+打开文件夹	Open folder
+偏好设置	Preferences
 大	Large
 字号与显示	Type and display
 宽	Wide
@@ -831,6 +838,7 @@ RSS 地址	Feed URL
 行距	Line height
 要清空「%s」的本地文章吗？下次同步会重新抓取。	Clear saved articles from “%s”? The next sync refetches them.
 订阅	Feeds
+订阅管理	Subscriptions
 订阅地址	Feed address
 订阅源	Feed
 订阅源与文章只保存在本机	Feeds and articles stay on this device
@@ -851,6 +859,7 @@ RSS 地址	Feed URL
 这里还没有文章	Nothing here yet
 重命名	Rename
 重命名收藏夹	Rename folder
+阅读整理	Reading
 阅读原文	Read original
 或从推荐列表选择	Or pick one from the suggestions
 移除「%s」及其本地文章？	Remove “%s” and its saved articles?

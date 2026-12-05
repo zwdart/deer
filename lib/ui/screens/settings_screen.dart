@@ -1268,11 +1268,12 @@ class _NewsSection extends StatelessWidget {
               L10n.instance.tr('rss.save_current_subscriptions_as_opml'),
             ),
             onTap: () async {
-              await rss.backupNow();
+              final path = await rss.backupNow();
               if (!context.mounted) return;
-              showAppSnack(
+              await showFileReadyDialog(
                 context,
-                L10n.instance.tr('ui.backup_written_to_your_device'),
+                title: L10n.instance.tr('ui.backup_done'),
+                path: path,
               );
             },
           ),

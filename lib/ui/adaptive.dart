@@ -307,12 +307,51 @@ class AdaptiveSheetAction<T> {
   final IconData? icon;
   final bool destructive;
 
+  /// 可选分组标题。连续相同 [section] 的选项归为一组，只在首项前显示标题。
+  final String? section;
+
   const AdaptiveSheetAction({
     required this.value,
     required this.label,
     this.icon,
     this.destructive = false,
+    this.section,
   });
+}
+
+bool _startsSection<T>(List<AdaptiveSheetAction<T>> actions, int index) {
+  final section = actions[index].section;
+  if (section == null) return false;
+  return index == 0 || actions[index - 1].section != section;
+}
+
+Widget _sectionHeader(BuildContext context, String label, {bool cupertino = false}) {
+  if (cupertino) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: CupertinoColors.systemGrey,
+        ),
+      ),
+    );
+  }
+  final c = appColors(context);
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+    child: Text(
+      label,
+      style: TextStyle(
+        fontSize: 11.5,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.4,
+        color: c.muted,
+      ),
+    ),
+  );
 }
 
 Future<T?> showAdaptiveActionSheet<T>(
@@ -331,21 +370,28 @@ Future<T?> showAdaptiveActionSheet<T>(
           title: title == null ? null : Text(title),
           message: message == null ? null : Text(message),
           actions: [
-            for (final action in actions)
+            for (var i = 0; i < actions.length; i++) ...[
+              if (_startsSection(actions, i))
+                _sectionHeader(
+                  context,
+                  actions[i].section!,
+                  cupertino: true,
+                ),
               CupertinoActionSheetAction(
-                isDestructiveAction: action.destructive,
-                onPressed: () => Navigator.pop(context, action.value),
+                isDestructiveAction: actions[i].destructive,
+                onPressed: () => Navigator.pop(context, actions[i].value),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    if (action.icon != null) ...[
-                      Icon(action.icon, size: 18),
+                    if (actions[i].icon != null) ...[
+                      Icon(actions[i].icon, size: 18),
                       const SizedBox(width: 8),
                     ],
-                    Text(action.label),
+                    Text(actions[i].label),
                   ],
                 ),
               ),
+            ],
           ],
           cancelButton: CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(context),
@@ -360,6 +406,40 @@ Future<T?> showAdaptiveActionSheet<T>(
       context: context,
       builder: (dialogContext) {
         final c = appColors(dialogContext);
+        final rows = <Widget>[
+          for (var i = 0; i < actions.length; i++) ...[
+            if (_startsSection(actions, i))
+              _sectionHeader(dialogContext, actions[i].section!),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, actions[i].value),
+              child: Row(
+                children: [
+                  if (actions[i].icon != null) ...[
+                    Icon(
+                      actions[i].icon,
+                      size: 19,
+                      color: actions[i].destructive ? c.danger : c.muted,
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  Text(
+                    actions[i].label,
+                    style: TextStyle(
+                      color: actions[i].destructive ? c.danger : null,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(
+              cancelLabel,
+              style: TextStyle(color: c.faint),
+            ),
+          ),
+        ];
         return SimpleDialog(
           title: title == null
               ? null
@@ -381,37 +461,21 @@ Future<T?> showAdaptiveActionSheet<T>(
                     ],
                   ],
                 ),
-          children: [
-            for (final action in actions)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(dialogContext, action.value),
-                child: Row(
-                  children: [
-                    if (action.icon != null) ...[
-                      Icon(
-                        action.icon,
-                        size: 19,
-                        color: action.destructive ? c.danger : c.muted,
-                      ),
-                      const SizedBox(width: 12),
-                    ],
-                    Text(
-                      action.label,
-                      style: TextStyle(
-                        color: action.destructive ? c.danger : null,
+          // 分组菜单行数较多，限制高度并内部滚动，避免小窗口溢出。
+          children: actions.any((a) => a.section != null)
+              ? [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 520),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: rows,
                       ),
                     ),
-                  ],
-                ),
-              ),
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(
-                cancelLabel,
-                style: TextStyle(color: c.faint),
-              ),
-            ),
-          ],
+                  ),
+                ]
+              : rows,
         );
       },
     );
@@ -423,7 +487,34 @@ Future<T?> showAdaptiveActionSheet<T>(
     useSafeArea: true,
     builder: (context) {
       final c = appColors(context);
-      final actionsList = actions;
+      final rows = <Widget>[
+        if (title != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        for (var i = 0; i < actions.length; i++) ...[
+          if (_startsSection(actions, i))
+            _sectionHeader(context, actions[i].section!),
+          ListTile(
+            leading: actions[i].icon == null ? null : Icon(actions[i].icon),
+            title: Text(
+              actions[i].label,
+              style: actions[i].destructive ? TextStyle(color: c.danger) : null,
+            ),
+            onTap: () => Navigator.pop(context, actions[i].value),
+          ),
+        ],
+      ];
       return ConstrainedBox(
         // 最大到屏幕 85% 高度，超过则内部滚动，不会被键盘或状态栏裁掉
         constraints: BoxConstraints(
@@ -432,35 +523,9 @@ Future<T?> showAdaptiveActionSheet<T>(
         child: ListView.separated(
           shrinkWrap: true,
           padding: EdgeInsets.zero,
-          itemCount: 1 + actionsList.length, // 标题 + N 项
+          itemCount: rows.length,
           separatorBuilder: (_, _) => const Divider(height: 1, thickness: 1),
-          itemBuilder: (context, index) {
-            if (index == 0) {
-              if (title == null) return const SizedBox.shrink();
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              );
-            }
-            final action = actionsList[index - 1];
-            return ListTile(
-              leading: action.icon == null ? null : Icon(action.icon),
-              title: Text(
-                action.label,
-                style: action.destructive ? TextStyle(color: c.danger) : null,
-              ),
-              onTap: () => Navigator.pop(context, action.value),
-            );
-          },
+          itemBuilder: (context, index) => rows[index],
         ),
       );
     },

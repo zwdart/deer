@@ -247,6 +247,40 @@ void main() {
       );
       expect((blocks.single as RssImageBlock).url, 'https://cdn.e.com/real.jpg');
     });
+
+    test('drops empty <p> placeholders but keeps real paragraphs', () {
+      final blocks = splitRssHtml(
+        '<p>第一段</p><p><br/></p><p>&nbsp;</p><p>第二段<br/>续行</p>',
+      );
+      expect(blocks.length, 1);
+      final html = (blocks.single as RssTextBlock).html;
+      expect(RegExp('<p').allMatches(html).length, 2);
+      expect(html, contains('第一段'));
+      expect(html, contains('第二段'));
+      // 正文中间的 <br> 换行仍然保留。
+      expect(html, contains('续行'));
+    });
+
+    test('filters empty <p> nested in section wrappers', () {
+      final blocks = splitRssHtml(
+        '<section><p>开头</p><p><br/></p><p> </p><p>结尾</p></section>',
+      );
+      final html = (blocks.single as RssTextBlock).html;
+      expect(RegExp('<p').allMatches(html).length, 2);
+    });
+
+    test('keeps image-only paragraphs and hr separators', () {
+      final blocks = splitRssHtml(
+        '<p><img src="https://e.com/a.jpg"></p><hr>',
+      );
+      expect(blocks.whereType<RssImageBlock>().length, 1);
+      final text = blocks.whereType<RssTextBlock>().single.html;
+      expect(text, contains('<hr'));
+    });
+
+    test('returns no blocks when the article is all placeholders', () {
+      expect(splitRssHtml('<p><br/></p><p> </p>'), isEmpty);
+    });
   });
 
   group('RssArticle', () {

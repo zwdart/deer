@@ -1173,49 +1173,27 @@ String _initialOf(String name) {
 
 // ==================== 精选订阅源说明 ====================
 
-/// 「精选订阅源」页的说明弹框：规模数字一眼可见，要点替代整段说明文字。
+/// 「精选订阅源」页的说明弹框：只展示提示信息，不再显示规模数字。
 Future<void> showCuratedIntroDialog(
   BuildContext context, {
   required String title,
-  required int batchCount,
-  int? poolTotal,
   String? body,
-  bool offline = false,
-  bool loading = false,
 }) {
   return showRssSheet<void>(
     context: context,
-    child: _CuratedIntroView(
-      title: title,
-      body: body,
-      batchCount: batchCount,
-      poolTotal: poolTotal,
-      offline: offline,
-      loading: loading,
-    ),
+    child: _CuratedIntroView(title: title, body: body),
   );
 }
 
-/// 头部 + 规模数字 + 三条要点；服务端若下发自定义正文，用它替换本地要点，
+/// 头部 + 提示信息；服务端若下发自定义正文，用它替换本地要点，
 /// 避免同一段信息说两遍。
 class _CuratedIntroView extends StatelessWidget {
   final String title;
 
   /// 服务端文案；为空时用本地要点。
   final String? body;
-  final int batchCount;
-  final int? poolTotal;
-  final bool offline;
-  final bool loading;
 
-  const _CuratedIntroView({
-    required this.title,
-    required this.batchCount,
-    required this.offline,
-    required this.loading,
-    this.body,
-    this.poolTotal,
-  });
+  const _CuratedIntroView({required this.title, this.body});
 
   @override
   Widget build(BuildContext context) {
@@ -1273,36 +1251,13 @@ class _CuratedIntroView extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: _IntroStat(
-                value: loading ? '—' : '$batchCount',
-                label: tr('rss.intro_batch'),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _IntroStat(
-                value: offline
-                    ? tr('rss.offline_fallback')
-                    : (poolTotal == null ? '—' : '$poolTotal'),
-                label: tr('rss.intro_pool'),
-                color: offline ? c.danger : null,
-                compact: offline,
-              ),
-            ),
-          ],
-        ),
+        const SizedBox(height: 14),
         if (serverText.isNotEmpty) ...[
-          const SizedBox(height: 16),
           SelectableText(
             serverText,
             style: TextStyle(fontSize: 13, height: 1.6, color: c.muted),
           ),
         ] else ...[
-          const SizedBox(height: 12),
           _IntroPoint(
             icon: Icons.verified_outlined,
             text: tr('rss.intro_curated_point'),
@@ -1317,58 +1272,6 @@ class _CuratedIntroView extends StatelessWidget {
           ),
         ],
       ],
-    );
-  }
-}
-
-/// 规模数字卡：数值在上、标签在下，居中两行。
-class _IntroStat extends StatelessWidget {
-  final String value;
-  final String label;
-  final Color? color;
-
-  /// 文案型数值（如「本地精选」）用更小字号，避免挤成两行。
-  final bool compact;
-
-  const _IntroStat({
-    required this.value,
-    required this.label,
-    this.color,
-    this.compact = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = appColors(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-      decoration: BoxDecoration(
-        color: c.panel,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: c.border),
-      ),
-      child: Column(
-        children: [
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: compact ? 15 : 20,
-              fontWeight: FontWeight.w700,
-              height: 1.15,
-              color: color ?? c.text,
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11.5, color: c.faint),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -1422,51 +1325,62 @@ Future<RssMoreAction?> showRssMoreMenu(
   final action = await showAdaptiveActionSheet<RssMoreAction>(
     context,
     title: tr('rss.news_tools'),
+    // 按「订阅管理 → 备份与导出 → 阅读整理 → 偏好设置」分组，
+    // 每项仍可一键直达；OPML / CSV 用不同图标区分格式，避免重复图标。
     actions: [
       AdaptiveSheetAction(
         value: RssMoreAction.newFolder,
         label: tr('rss.new_folder'),
         icon: Icons.create_new_folder_outlined,
+        section: tr('rss.tools_group_subscriptions'),
       ),
       AdaptiveSheetAction(
         value: RssMoreAction.importOpml,
         label: tr('rss.import_opml'),
-        icon: Icons.file_download_outlined,
+        icon: Icons.rss_feed_outlined,
+        section: tr('rss.tools_group_subscriptions'),
       ),
       AdaptiveSheetAction(
         value: RssMoreAction.importCsv,
         label: tr('ui.import_csv'),
-        icon: Icons.file_download_outlined,
-      ),
-      AdaptiveSheetAction(
-        value: RssMoreAction.exportOpml,
-        label: tr('rss.export_opml'),
-        icon: Icons.file_upload_outlined,
-      ),
-      AdaptiveSheetAction(
-        value: RssMoreAction.exportCsv,
-        label: tr('ui.export_csv'),
-        icon: Icons.file_upload_outlined,
-      ),
-      AdaptiveSheetAction(
-        value: RssMoreAction.markAllRead,
-        label: tr('ui.mark_everything_read'),
-        icon: Icons.done_all,
-      ),
-      AdaptiveSheetAction(
-        value: RssMoreAction.clearHistory,
-        label: tr('rss.clean_up_articles'),
-        icon: Icons.cleaning_services_outlined,
+        icon: Icons.table_chart_outlined,
+        section: tr('rss.tools_group_subscriptions'),
       ),
       AdaptiveSheetAction(
         value: RssMoreAction.backup,
         label: tr('rss.back_up_now'),
         icon: Icons.backup_outlined,
+        section: tr('rss.tools_group_backup'),
+      ),
+      AdaptiveSheetAction(
+        value: RssMoreAction.exportOpml,
+        label: tr('rss.export_opml'),
+        icon: Icons.rss_feed_outlined,
+        section: tr('rss.tools_group_backup'),
+      ),
+      AdaptiveSheetAction(
+        value: RssMoreAction.exportCsv,
+        label: tr('ui.export_csv'),
+        icon: Icons.table_chart_outlined,
+        section: tr('rss.tools_group_backup'),
+      ),
+      AdaptiveSheetAction(
+        value: RssMoreAction.markAllRead,
+        label: tr('ui.mark_everything_read'),
+        icon: Icons.done_all,
+        section: tr('rss.tools_group_reading'),
+      ),
+      AdaptiveSheetAction(
+        value: RssMoreAction.clearHistory,
+        label: tr('rss.clean_up_articles'),
+        icon: Icons.cleaning_services_outlined,
+        section: tr('rss.tools_group_reading'),
       ),
       AdaptiveSheetAction(
         value: RssMoreAction.settings,
         label: tr('rss.news_settings'),
         icon: Icons.tune,
+        section: tr('rss.tools_group_preferences'),
       ),
     ],
   );
@@ -1498,8 +1412,14 @@ Future<RssMoreAction?> showRssMoreMenu(
     case RssMoreAction.clearHistory:
       await _clearHistory(context, rss);
     case RssMoreAction.backup:
-      await rss.backupNow();
-      if (context.mounted) showAppSnack(context, tr('ui.backup_written_to_your_device'));
+      final path = await rss.backupNow();
+      if (context.mounted) {
+        await showFileReadyDialog(
+          context,
+          title: tr('ui.backup_done'),
+          path: path,
+        );
+      }
     case RssMoreAction.settings:
       break;
   }
@@ -1562,7 +1482,21 @@ Future<void> _exportFile(
     // 会抛 PathNotFoundException。
     saved = target.scheme == 'file' ? target.toFilePath() : target.path;
   }
-  if (context.mounted) showAppSnack(context, '${tr('ui.exported_to')}$saved');
+  // 移动端如果拿到的是 content URI 路径片段，准备一份应用内副本用于分享。
+  var sharePath = saved;
+  if (AppPlatform.isMobile && !File(saved).existsSync()) {
+    try {
+      sharePath = await rss.writeExport(filename, content);
+    } catch (_) {}
+  }
+  if (context.mounted) {
+    await showFileReadyDialog(
+      context,
+      title: tr('ui.export_done'),
+      path: saved,
+      sharePath: sharePath,
+    );
+  }
 }
 
 Future<void> _clearHistory(BuildContext context, RssController rss) async {

@@ -1,8 +1,11 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/models.dart';
+import '../../services/folder_opener.dart';
 import '../../state/group_draft_model.dart';
 import '../adaptive.dart';
 import '../theme.dart';
@@ -353,6 +356,115 @@ Future<void> showTextInfo(
           FilledButton(
             onPressed: () => Navigator.pop(context),
             child: Text(L10n.instance.tr('system.close')),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// 文件生成成功后的提示：展示可复制的路径，并按平台提供后续操作。
+/// [sharePath] 为实际分享用的本地文件，移动端拿到 content URI 时传入本地副本。
+Future<void> showFileReadyDialog(
+  BuildContext context, {
+  required String title,
+  required String path,
+  String? sharePath,
+}) {
+  final actionLabel = AppPlatform.isDesktop ? tr('ui.open_folder') : tr('share.share_file');
+
+  Future<void> copyPath(BuildContext dialogContext) async {
+    await Clipboard.setData(ClipboardData(text: path));
+    if (dialogContext.mounted) showAppSnack(dialogContext, tr('ui.path_copied'));
+  }
+
+  Future<void> runAction(BuildContext dialogContext) async {
+    if (AppPlatform.isDesktop) {
+      final opened = await FolderOpener.open(path);
+      if (!opened && dialogContext.mounted) {
+        showAppSnack(dialogContext, tr('ui.could_not_open_download_folder'));
+      }
+      return;
+    }
+    Navigator.pop(dialogContext);
+    try {
+      await SharePlus.instance.share(
+        ShareParams(files: [XFile(sharePath ?? path)]),
+      );
+    } catch (_) {}
+  }
+
+  Widget pathBox(BuildContext boxContext) {
+    final c = appColors(boxContext);
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: c.panel,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: c.border),
+      ),
+      child: SelectableText(
+        path,
+        style: TextStyle(fontSize: 12, height: 1.45, color: c.text),
+      ),
+    );
+  }
+
+  if (AppPlatform.usesCupertino) {
+    return showCupertinoDialog<void>(
+      context: context,
+      builder: (dialogContext) => CupertinoAlertDialog(
+        title: Text(title),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: pathBox(dialogContext),
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => copyPath(dialogContext),
+            child: Text(tr('ui.copy_path')),
+          ),
+          CupertinoDialogAction(
+            onPressed: () => runAction(dialogContext),
+            child: Text(actionLabel),
+          ),
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(tr('system.close')),
+          ),
+        ],
+      ),
+    );
+  }
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) {
+      return AlertDialog(
+        title: Text(title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            pathBox(dialogContext),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => copyPath(dialogContext),
+                icon: const Icon(Icons.copy_outlined, size: 16),
+                label: Text(tr('ui.copy_path')),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(tr('system.close')),
+          ),
+          FilledButton(
+            onPressed: () => runAction(dialogContext),
+            child: Text(actionLabel),
           ),
         ],
       );

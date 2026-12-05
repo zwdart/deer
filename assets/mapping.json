@@ -3800,6 +3800,31 @@
     "en": "Backup written to your device"
   },
   {
+    "key": "ui.backup_done",
+    "zh": "备份完成",
+    "en": "Backup complete"
+  },
+  {
+    "key": "ui.export_done",
+    "zh": "导出完成",
+    "en": "Export complete"
+  },
+  {
+    "key": "ui.copy_path",
+    "zh": "复制路径",
+    "en": "Copy path"
+  },
+  {
+    "key": "ui.path_copied",
+    "zh": "路径已复制",
+    "en": "Path copied"
+  },
+  {
+    "key": "ui.open_folder",
+    "zh": "打开文件夹",
+    "en": "Open folder"
+  },
+  {
     "key": "ui.large",
     "zh": "大",
     "en": "Large"
@@ -4178,6 +4203,26 @@
     "key": "rss.news_tools",
     "zh": "资讯工具",
     "en": "News tools"
+  },
+  {
+    "key": "rss.tools_group_subscriptions",
+    "zh": "订阅管理",
+    "en": "Subscriptions"
+  },
+  {
+    "key": "rss.tools_group_backup",
+    "zh": "备份与导出",
+    "en": "Backup & export"
+  },
+  {
+    "key": "rss.tools_group_reading",
+    "zh": "阅读整理",
+    "en": "Reading"
+  },
+  {
+    "key": "rss.tools_group_preferences",
+    "zh": "偏好设置",
+    "en": "Preferences"
   },
   {
     "key": "rss.could_not_open_the_news_database__arg_0",
