@@ -75,8 +75,9 @@ class DiscoverScreen extends StatelessWidget {
                 _PeerTile(
                   controller: c,
                   peer: peer,
-                  onTap: () => _openPeer(context, c, peer),
+                  onTap: () => _openChat(context, c, peer),
                   onSecondaryTap: () => _openPeer(context, c, peer),
+                  onMore: () => _openPeer(context, c, peer),
                 ),
             const SizedBox(height: 22),
             SectionCard(
@@ -110,11 +111,6 @@ class DiscoverScreen extends StatelessWidget {
           : L10n.instance.tr('ui.offline'),
       actions: [
         AdaptiveSheetAction(
-          value: 'chat',
-          icon: Icons.chat_bubble_outline,
-          label: L10n.instance.tr('chat.send_message'),
-        ),
-        AdaptiveSheetAction(
           value: 'connect',
           icon: Icons.wifi_tethering,
           label: peer.connected
@@ -136,9 +132,6 @@ class DiscoverScreen extends StatelessWidget {
     );
     if (action == null || !context.mounted) return;
     switch (action) {
-      case 'chat':
-        await _openChat(context, c, peer);
-        break;
       case 'connect':
         try {
           await c.connectPeer(peer.id);
@@ -277,11 +270,13 @@ class _PeerTile extends StatelessWidget {
   final Peer peer;
   final VoidCallback onTap;
   final VoidCallback? onSecondaryTap;
+  final VoidCallback onMore;
 
   const _PeerTile({
     required this.controller,
     required this.peer,
     required this.onTap,
+    required this.onMore,
     this.onSecondaryTap,
   });
 
@@ -343,30 +338,11 @@ class _PeerTile extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    peer.connected
-                        ? L10n.instance.tr(presenceLabelKey(peer.status))
-                        : L10n.instance.tr('ui.offline'),
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      color: peer.connected
-                          ? presenceColor(peer.status, c)
-                          : c.faint,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Icon(
-                    peer.connected
-                        ? Icons.chevron_right
-                        : Icons.wifi_tethering,
-                    size: 17,
-                    color: c.faint,
-                  ),
-                ],
+              // 状态由头像上的 StatusDot 表达，这里只留操作入口，避免重复。
+              IconButton(
+                tooltip: L10n.instance.tr('ui.more'),
+                icon: Icon(Icons.more_horiz, size: 20, color: c.faint),
+                onPressed: onMore,
               ),
             ],
           ),

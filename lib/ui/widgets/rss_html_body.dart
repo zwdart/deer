@@ -272,9 +272,33 @@ Map<String, Style> _styles(AppColors c, double fontSize, double lineHeight) {
   // 段间距取这个留白的 1.3 倍：比行间距稍大，肉眼能分出段落又不至于松散。
   // 跟随字号/行高设置自适应，相邻 margin 折叠后取单份即可。
   final paragraphGap = fontSize * (lineHeight - 1) * 1.3;
+  final paragraphStyle = base.copyWith(
+    margin: Margins.symmetric(vertical: paragraphGap),
+  );
+  // 微信公众号正文用 class/label 标记标题，而不是标准的 h1/h2。
+  // flutter_html 3 的选择器走 html 包的 qs.matches，支持 class 与属性选择器；
+  // 这些规则必须放在 'p' 之后，merge 时才能覆盖基础段落样式。
+  final bigTitleStyle = paragraphStyle.copyWith(
+    fontSize: FontSize(fontSize * 1.22),
+    fontWeight: FontWeight.w700,
+  );
+  final smallTitleStyle = paragraphStyle.copyWith(
+    fontSize: FontSize(fontSize * 1.1),
+    fontWeight: FontWeight.w600,
+  );
+  final imageNoteStyle = paragraphStyle.copyWith(
+    fontSize: FontSize(fontSize * 0.9),
+    color: c.muted,
+  );
   return {
     'body': base,
-    'p': base.copyWith(margin: Margins.symmetric(vertical: paragraphGap)),
+    'p': paragraphStyle,
+    '.text-big-title': bigTitleStyle,
+    '[label="大标题"]': bigTitleStyle,
+    '.text-sm-title': smallTitleStyle,
+    '[label="小标题"]': smallTitleStyle,
+    '.text-img-note': imageNoteStyle,
+    '[label="图片备注"]': imageNoteStyle,
     'h1': base.copyWith(
       fontSize: FontSize(fontSize * 1.3),
       fontWeight: FontWeight.w700,
