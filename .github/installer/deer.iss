@@ -24,9 +24,9 @@
 #ifndef Arch
   #define Arch "x64"
 #endif
-; 用数字标志而非字符串比较：ISCC /D 传入的裸值在 #if 中不是字符串字面量
+; ISCC 的 /Dname=value 按字符串定义变量，因此统一用字符串比较
 #ifndef IsArm64
-  #define IsArm64 0
+  #define IsArm64 "0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\build\windows\x64\runner\Release"
@@ -38,7 +38,7 @@
   #define OutputBaseFilename "deer-setup"
 #endif
 
-#if IsArm64 == 1
+#if IsArm64 == "1"
   #define MyAppId "{{6E4C8B91-3A7D-4F28-9B15-0D2C8E6A4F73}}"
 #else
   #define MyAppId "{{2E7B1C4A-9D3F-4B6E-8A12-5F0C7D9E3B44}}"

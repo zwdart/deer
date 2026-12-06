@@ -416,7 +416,7 @@ void main() {
     expect(find.byTooltip('批量选择'), findsNothing);
   });
 
-  testWidgets('「说明」弹框展示规模数字与要点，底部不放文字按钮', (tester) async {
+  testWidgets('「说明」弹框展示标题与要点，不放数字卡和文字按钮', (tester) async {
     final rss = _FakeRssController(_testPaths());
     await _pumpScreen(tester, rss);
 
@@ -425,14 +425,14 @@ void main() {
 
     expect(_dialogText('精选订阅源'), findsOneWidget);
     expect(_dialogText('管理员维护的公共 RSS 源池'), findsOneWidget);
-    // 接口不可用时走本地兜底：本批数量 + 数据来源两张数字卡。
-    expect(_dialogText('${RssController.recommended.length}'), findsOneWidget);
-    expect(_dialogText('本批展示'), findsOneWidget);
-    expect(_dialogText('公共源池'), findsOneWidget);
-    expect(_dialogText('本地精选'), findsOneWidget);
+    // 接口不可用时走本地兜底：只展示三条要点，不再展示规模数字卡。
     expect(_dialogText('每次随机返回一批，点右上角「换一批」刷新。'), findsOneWidget);
     expect(_dialogText('点击卡片查看详情，订阅与退订都在详情里完成。'), findsOneWidget);
     expect(_dialogText('订阅和内容只保存在这台设备上，不会上传。'), findsOneWidget);
+    expect(_dialogText('${RssController.recommended.length}'), findsNothing);
+    expect(_dialogText('本批展示'), findsNothing);
+    expect(_dialogText('公共源池'), findsNothing);
+    expect(_dialogText('本地精选'), findsNothing);
     expect(_dialogText('关闭'), findsNothing);
     expect(_dialogText('确定'), findsNothing);
   });
