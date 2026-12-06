@@ -156,6 +156,27 @@ void main() {
       );
     });
 
+    test('prefers full installer over portable single-file build', () {
+      const windowsAssets = [
+        UpdateAsset(
+          name: 'deer-1.2.3-windows-x64-portable.exe',
+          url: 'https://x/portable.exe',
+        ),
+        UpdateAsset(
+          name: 'deer-1.2.3-windows-x64-setup.exe',
+          url: 'https://x/setup.exe',
+        ),
+      ];
+      expect(
+        UpdateService.selectAsset(
+          windowsAssets,
+          UpdatePlatform.windows,
+          architecture: 'x64',
+        )?.name,
+        'deer-1.2.3-windows-x64-setup.exe',
+      );
+    });
+
     test('uses architecture hints when provided', () {
       const multiArch = [
         UpdateAsset(name: 'deer-arm64.apk', url: 'https://x/arm64.apk'),

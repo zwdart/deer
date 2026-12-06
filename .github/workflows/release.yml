@@ -6,8 +6,8 @@
 #
 # 产物一览（每个架构独立构建，绝不混包）：
 #   Android   → armeabi-v7a / arm64-v8a / x86_64 APK + universal APK + AAB
-#   Windows   → x64 / arm64 各自产出：.msix 安装包 + 7-Zip SFX 单文件 exe + 目录式 zip
-#   Linux     → amd64 / arm64 各自产出：.deb 安装包 + .AppImage 单文件免安装
+#   Windows   → x64 / arm64 各自产出：.exe 安装向导(Inno Setup) + 7-Zip SFX 单文件 exe + 目录式 zip
+#   Linux     → amd64 / arm64 各自产出：.deb / .rpm 安装包 + .AppImage / .tar.gz 免安装
 #   macOS     → arm64 / x64 各自产出：.dmg + .zip(含 .app)，跳过 Apple 签名
 #
 # -----------------------------------------------------------------------------
@@ -285,57 +285,50 @@ jobs:
           Compress-Archive -Path "${{ matrix.build_dir }}\*" `
             -DestinationPath "$dist\$env:APP_NAME-$env:VERSION-${{ matrix.artifact }}-portable.zip" -Force
 
-      # MSIX 安装包。
-      # 三个坑（都已在下面规避）：
-      # 1) `dart pub global activate msix` 装到 %PUB_CACHE%\bin，该目录不在 PATH，
-      #    直接调用 `msix` 会「命令未识别」，故用 `dart pub global run msix:build`。
-      # 2) msix 3.x 从 **pubspec.yaml** 的 `msix_config:` 节点读配置，
-      #    写 msix_config.yaml 完全不生效 —— 必须用命令行参数。
-      # 3) msix 默认 architecture=x64、build_windows=true，会自己重跑
-      #    `flutter build windows`（丢失混淆参数）并去 build\windows\runner\Release
-      #    找文件；实际产物在 build\windows\<arch>\runner\Release。
-      - name: Build MSIX installer
+      # -----------------------------------------------------------------------
+      # Inno Setup 安装向导：真正的「完整安装包」（开始菜单 / 卸载 / 升级）。
+      # 不依赖任何证书。旧的 MSIX 步骤用自签名测试证书且未分发 .cer，
+      # 普通用户双击会报「包签名不受信任」——文件在 Release 里却装不上，故移除。
+      #
+      # ISCC 在 windows-latest 镜像中预装；windows-11-arm 上没有时由 choco 补装。
+      # -----------------------------------------------------------------------
+      - name: Build Inno Setup installer
         shell: pwsh
         run: |
-          dart pub global activate msix
-
-          # 兜底：为旧版路径建一个目录联接，指向真实架构目录（msix 某些分支会读这里）
-          $legacy = "build\windows\runner"
-          New-Item -ItemType Directory -Force $legacy | Out-Null
-          New-Item -ItemType Junction -Force `
-            -Path "$legacy\Release" `
-            -Target (Join-Path $PWD "${{ matrix.build_dir }}") | Out-Null
-
-          # msix 3.18 命令分工：build 只生成「未打包的 MSIX 目录」，pack 才压成 .msix。
-          # 这里必须用 create（= build + pack），否则永远拿不到 .msix 文件。
-          dart pub global run msix:create `
-            --architecture ${{ matrix.arch }} `
-            --build-windows false `
-            --install-certificate false `
-            --display-name $env:APP_NAME `
-            --identity-name "com.local.$env:APP_NAME" `
-            --publisher "CN=Local" `
-            --logo-path assets/icon.png `
-            --output-path "$PWD\build\dist" `
-            --output-name "$env:APP_NAME-$env:VERSION-${{ matrix.artifact }}"
-
-          # msix 的 --output-path 并不总被遵循（有的分支仍写到默认 Release 目录），
-          # 这里兜底：全仓搜一次 .msix，统一改名为带 arch tag 的文件放进 build/dist
-          $target = Join-Path $PWD "build\dist\$env:APP_NAME-$env:VERSION-${{ matrix.artifact }}.msix"
-          $src = Get-ChildItem -Recurse -File -Filter *.msix -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -ne $target } |
-            Select-Object -First 1
-          if ($src) {
-            Copy-Item $src.FullName $target -Force
-            Write-Host "==> MSIX staged: $target"
-          } elseif (Test-Path $target) {
-            Write-Host "==> MSIX already in place: $target"
-          } else {
-            Get-ChildItem build\dist -Recurse | Select-Object FullName | Out-Host
-            throw "msix:create 未产出 .msix 文件，请检查上面的 makeappx / signtool 输出"
+          $ErrorActionPreference = 'Stop'
+          $iscc = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            Write-Host "==> Inno Setup not found, installing via choco..."
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found" }
 
-          Get-ChildItem build\dist | Format-Table Name, Length
+          $dist = Join-Path $PWD.Path "build\dist"
+          $source = Join-Path $PWD.Path "${{ matrix.build_dir }}"
+          $outName = "$env:APP_NAME-$env:VERSION-${{ matrix.artifact }}-setup"
+          $arm64Flag = if ('${{ matrix.arch }}' -eq 'arm64') { '1' } else { '0' }
+          New-Item -ItemType Directory -Force $dist | Out-Null
+
+          & $iscc `
+            "/DAppVersion=$env:VERSION" `
+            "/DArch=${{ matrix.arch }}" `
+            "/DIsArm64=$arm64Flag" `
+            "/DSourceDir=$source" `
+            "/DOutputDir=$dist" `
+            "/DOutputBaseFilename=$outName" `
+            ".github\installer\deer.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC.exe failed with code $LASTEXITCODE" }
+
+          $exe = Join-Path $dist "$outName.exe"
+          if (-not (Test-Path $exe)) { throw "安装包未生成: $exe" }
+          $size = [math]::Round((Get-Item $exe).Length / 1MB)
+          Write-Host "==> Setup exe: $exe ($size MB)"
+
+          Get-ChildItem $dist | Format-Table Name, Length
 
       - uses: actions/upload-artifact@v4
         with:
@@ -507,12 +500,82 @@ jobs:
           chmod +x "build/linux/${APP_NAME}-${VERSION}-${{ matrix.artifact_tag }}-portable.AppImage"
           ls -lh "build/linux/${APP_NAME}-${VERSION}-${{ matrix.artifact_tag }}-portable.AppImage"
 
+      # -----------------------------------------------------------------------
+      # .rpm 安装包：Fedora / RHEL / openSUSE 用户装不了 .deb。
+      # 复用 Prepare release tree 的 /opt/deer 目录树，只换包装格式。
+      # -----------------------------------------------------------------------
+      - name: Build .rpm installer
+        run: |
+          set -e
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends rpm
+
+          case "${{ matrix.arch }}" in
+            amd64) RPM_ARCH=x86_64 ;;
+            arm64) RPM_ARCH=aarch64 ;;
+            *) echo "unsupported arch: ${{ matrix.arch }}"; exit 1 ;;
+          esac
+
+          ROOTDIR="build/linux/root"
+          RPMROOT="build/linux/rpm"
+          APP_ID="com.local.${APP_NAME}"
+          rm -rf "$RPMROOT"
+          mkdir -p "$RPMROOT"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+
+          # 未加引号的 heredoc：$PWD 展开为 workspace 绝对路径，%{...} 留给 rpm 解释
+          cat > "$RPMROOT/SPECS/${APP_NAME}.spec" <<EOF
+          Name:           ${APP_NAME}
+          Version:        ${VERSION}
+          Release:        1%{?dist}
+          Summary:        deer LAN peer-to-peer chat
+          License:        MIT
+          URL:            https://github.com/zwdart/deer
+          BuildArch:      ${RPM_ARCH}
+          Requires:       gtk3
+
+          %description
+          deer is a LAN peer-to-peer chat client compatible with the zchat protocol.
+
+          %install
+          mkdir -p %{buildroot}/opt/${BIN_NAME}
+          cp -a $PWD/${ROOTDIR}/opt/${BIN_NAME}/. %{buildroot}/opt/${BIN_NAME}/
+          mkdir -p %{buildroot}/usr/bin
+          ln -sf ../../opt/${BIN_NAME}/${BIN_NAME} %{buildroot}/usr/bin/${BIN_NAME}
+          mkdir -p %{buildroot}/usr/share/applications
+          install -m 0644 $PWD/${ROOTDIR}/usr/share/applications/${APP_ID}.desktop %{buildroot}/usr/share/applications/
+          mkdir -p %{buildroot}/usr/share/icons/hicolor/512x512/apps
+          install -m 0644 $PWD/${ROOTDIR}/usr/share/icons/hicolor/512x512/apps/${APP_ID}.png %{buildroot}/usr/share/icons/hicolor/512x512/apps/
+
+          %files
+          /opt/${BIN_NAME}
+          /usr/bin/${BIN_NAME}
+          /usr/share/applications/${APP_ID}.desktop
+          /usr/share/icons/hicolor/512x512/apps/${APP_ID}.png
+          EOF
+
+          rpmbuild --define "_topdir $PWD/$RPMROOT" -bb "$RPMROOT/SPECS/${APP_NAME}.spec"
+          RPM=$(find "$RPMROOT/RPMS" -name '*.rpm' | head -n1)
+          if [ -z "$RPM" ]; then echo "rpmbuild produced no .rpm"; exit 1; fi
+          cp "$RPM" "build/linux/${APP_NAME}-${VERSION}-${{ matrix.artifact_tag }}.rpm"
+          ls -lh "build/linux/${APP_NAME}-${VERSION}-${{ matrix.artifact_tag }}.rpm"
+
+      # 不认 deb/rpm 的发行版兜底：解压即用，CI 里有但 Release 里此前漏发
+      - name: Package portable tar.gz
+        run: |
+          set -e
+          BUNDLE="${{ matrix.bundle_dir }}"
+          OUT="build/linux/${APP_NAME}-${VERSION}-${{ matrix.artifact_tag }}-portable.tar.gz"
+          mkdir -p build/linux
+          tar -czf "$OUT" -C "$(dirname "$BUNDLE")" "$(basename "$BUNDLE")"
+          ls -lh "$OUT"
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_tag }}
           path: |
             build/linux/${{ env.APP_NAME }}-${{ env.VERSION }}-${{ matrix.artifact_tag }}-portable.AppImage
+            build/linux/${{ env.APP_NAME }}-${{ env.VERSION }}-${{ matrix.artifact_tag }}-portable.tar.gz
             build/linux/${{ env.APP_NAME }}-${{ env.VERSION }}-${{ matrix.artifact_tag }}.deb
+            build/linux/${{ env.APP_NAME }}-${{ env.VERSION }}-${{ matrix.artifact_tag }}.rpm
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
@@ -622,8 +685,9 @@ jobs:
           # macOS 的 Build/Products/Release/），直接 cp artifacts/* 会因目录失败。
           # 这里按扩展名递归收集并平铺到 packages/，文件名本身已带平台+架构 tag。
           find artifacts -type f \
-            \( -iname '*.apk' -o -iname '*.aab' -o -iname '*.msix' \
+            \( -iname '*.apk' -o -iname '*.aab' \
             -o -iname '*.dmg' -o -iname '*.zip' -o -iname '*.deb' \
+            -o -iname '*.rpm' -o -iname '*.tar.gz' \
             -o -iname '*.appimage' -o -iname '*.exe' \) \
             -print0 | while IFS= read -r -d '' f; do
               cp -v "$f" packages/

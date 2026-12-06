@@ -159,6 +159,12 @@ class UpdateService {
           score -= 120;
         }
       }
+      // 同一平台同时存在完整安装向导和便携包时优先前者。
+      // 典型场景：Windows Release 里 -setup.exe 与 -portable.exe 同分，
+      // 否则按字母序 portable 会排在 setup 前面。
+      if (name.contains('setup') || name.contains('installer')) {
+        score += 120;
+      }
       if (name.contains('debug') ||
           name.contains('symbols') ||
           name.contains('sha256') ||
