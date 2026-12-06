@@ -153,8 +153,11 @@ jobs:
               if "$@"; then
                 return 0
               fi
-              echo "==> attempt ${attempt} failed, retrying in 20s..."
-              sleep 20
+              echo "==> attempt ${attempt} failed, retrying in 30s..."
+              # Gradle 会把「插件仓库里找不到」缓存住，后续重试 3 秒就失败；
+              # 停掉守护进程清掉负缓存，再等网络恢复后重试。
+              (cd android && ./gradlew --stop >/dev/null 2>&1 || true)
+              sleep 30
             done
             return 1
           }

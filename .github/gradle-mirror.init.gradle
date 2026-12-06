@@ -3,15 +3,20 @@
 // init 脚本对根工程和 Flutter 工具链 included build（:gradle）都生效：
 // 在插件解析和依赖解析的仓库列表最前面插入 Google 的 Maven Central 镜像。
 def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+// AGP（com.android.application）只发布在 Google Maven，Maven Central 镜像里没有。
+// 显式加一条直连 Google Maven 的地址，避免依赖 runner 上 google() 的解析结果。
+def googleMaven = 'https://dl.google.com/dl/android/maven2/'
 
 beforeSettings { settings ->
     settings.pluginManagement.repositories {
         maven { url = centralMirror }
+        maven { url = googleMaven }
         // 显式声明 Gradle 默认插件仓库：一旦上面加了自定义仓库，
         // Gradle 不会再补充默认的 Plugin Portal，而 kotlin-dsl 等插件只在这里发布。
         gradlePluginPortal()
     }
     settings.dependencyResolutionManagement.repositories {
         maven { url = centralMirror }
+        maven { url = googleMaven }
     }
 }
