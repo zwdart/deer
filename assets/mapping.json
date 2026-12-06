@@ -2631,8 +2631,8 @@
   },
   {
     "key": "ui.protocol_version",
-    "zh": "协议版本",
-    "en": "Protocol version"
+    "zh": "聊天协议",
+    "en": "Chat protocol"
   },
   {
     "key": "chat.send_to_chat",
@@ -4498,5 +4498,30 @@
     "key": "comma_expected",
     "zh": "，预期 ",
     "en": ", expected "
+  },
+  {
+    "key": "update.allow_unknown_sources",
+    "zh": "请先允许安装未知应用",
+    "en": "Allow installing unknown apps first"
+  },
+  {
+    "key": "update.cannot_open_install_settings",
+    "zh": "无法打开安装权限设置",
+    "en": "Could not open install settings"
+  },
+  {
+    "key": "update.package_missing",
+    "zh": "安装包不存在",
+    "en": "Package not found"
+  },
+  {
+    "key": "update.package_invalid",
+    "zh": "安装包格式不正确",
+    "en": "Unsupported package format"
+  },
+  {
+    "key": "update.package_saved",
+    "zh": "安装包已保存到下载目录",
+    "en": "Package saved to downloads"
   }
 ]

@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../mobile_bridge.dart';
 import 'update_models.dart';
 import 'update_platform.dart';
 
@@ -275,7 +276,17 @@ class UpdateService {
   /// Opens an installer/archive. iOS cannot install unsigned packages, so it
   /// opens the system share sheet instead.
   Future<void> openDownloaded(File file) async {
-    if (Platform.isLinux && file.path.toLowerCase().endsWith('.appimage')) {
+    if (!await file.exists()) {
+      throw UpdateException('update.package_missing');
+    }
+    final ext = p.extension(file.path).toLowerCase();
+    if (Platform.isAndroid && ext != '.apk') {
+      throw UpdateException('update.package_invalid');
+    }
+    if (Platform.isIOS && ext != '.ipa' && ext != '.zip') {
+      throw UpdateException('update.package_invalid');
+    }
+    if (Platform.isLinux && ext == '.appimage') {
       try {
         await Process.run('chmod', ['+x', file.path]);
       } catch (_) {}
@@ -285,6 +296,15 @@ class UpdateService {
         ShareParams(files: [XFile(file.path)], text: 'deer'),
       );
       return;
+    }
+    // Android 8+ 必须用户显式授予「安装未知应用」权限，先引导授权再打开安装包。
+    if (Platform.isAndroid && !await MobileBridge.canInstallUnknownApps()) {
+      final opened = await MobileBridge.openInstallPermissionSettings();
+      throw UpdateException(
+        opened
+            ? 'update.allow_unknown_sources'
+            : 'update.cannot_open_install_settings',
+      );
     }
     final result = await OpenFilex.open(file.path);
     if (result.type != ResultType.done) {

@@ -527,7 +527,7 @@
   "chat.delete_chat_2": "Delete chat?",
   "chat.delete_this_message": "Delete this message?",
   "device.refresh_connection": "Refresh connection",
-  "ui.protocol_version": "Protocol version",
+  "ui.protocol_version": "Chat protocol",
   "chat.send_to_chat": "Send to chat",
   "chat.unmute": "Unmute",
   "chat.unpin": "Unpin",
@@ -947,5 +947,10 @@
   "rss.pool_api_desc": "Used for the feed pool API. Without it, Recommended falls back to local picks.",
   "rss.app_key": "AppKey",
   "rss.app_secret": "AppSecret",
-  "ui.info": "About"
+  "ui.info": "About",
+  "update.allow_unknown_sources": "Allow installing unknown apps first",
+  "update.cannot_open_install_settings": "Could not open install settings",
+  "update.package_missing": "Package not found",
+  "update.package_invalid": "Unsupported package format",
+  "update.package_saved": "Package saved to downloads"
 }

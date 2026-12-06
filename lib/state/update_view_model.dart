@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/folder_opener.dart';
 import '../services/update/update_models.dart';
 import '../services/update/update_platform.dart';
 import '../services/update/update_service.dart';
@@ -130,6 +131,18 @@ class UpdateViewModel extends ChangeNotifier {
       return null;
     } catch (e) {
       return e is UpdateException ? e.message : e.toString();
+    }
+  }
+
+  /// 桌面端在文件管理器中定位到已下载的安装包。
+  Future<String?> revealDownloaded() async {
+    final file = downloadedFile;
+    if (file == null) return 'update.package_missing';
+    try {
+      final opened = await FolderOpener.open(file.path);
+      return opened ? null : 'ui.could_not_open_download_folder';
+    } catch (_) {
+      return 'ui.could_not_open_download_folder';
     }
   }
 

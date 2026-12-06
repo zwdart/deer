@@ -526,7 +526,7 @@ IP 或 IP:端口	IP or IP:port
 删除会话？	Delete chat?
 删除这条消息？	Delete this message?
 刷新连接	Refresh connection
-协议版本	Protocol version
+聊天协议	Chat protocol
 发送到聊天	Send to chat
 取消免打扰	Unmute
 取消置顶	Unpin
@@ -888,3 +888,9 @@ TMT 领域的产业资讯、公司动态与评论。	Industry news, company upda
 国际顶级科学期刊的最新研究摘要。	Abstracts of the latest research from a top science journal.
 全球开发者关注的技术社区热帖。	Popular threads from the developer community.
 消费科技、数码产品与行业新闻。	Consumer tech, gadgets and industry news.
+聊天协议	Chat protocol
+请先允许安装未知应用	Allow installing unknown apps first
+无法打开安装权限设置	Could not open install settings
+安装包不存在	Package not found
+安装包格式不正确	Unsupported package format
+安装包已保存到下载目录	Package saved to downloads

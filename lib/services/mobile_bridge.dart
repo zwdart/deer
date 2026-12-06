@@ -91,4 +91,25 @@ class MobileBridge {
       return false;
     }
   }
+
+  /// Android 8+ 是否已授予「安装未知应用」权限。非 Android 视为允许。
+  static Future<bool> canInstallUnknownApps() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return await _channel.invokeMethod<bool>('canInstallUnknownApps') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 打开系统「安装未知应用」授权页，返回是否成功跳转。
+  static Future<bool> openInstallPermissionSettings() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await _channel.invokeMethod<bool>('openInstallPermissionSettings') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

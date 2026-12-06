@@ -24,58 +24,151 @@ class _UpdateDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final model = context.watch<UpdateViewModel>();
-    final colors = appColors(context);
-    return AlertDialog(
-      title: Row(
-        children: [
-          Icon(Icons.system_update_alt, color: colors.accent),
-          const SizedBox(width: 10),
-          Expanded(child: Text(L10n.instance.tr('update.version_update'))),
-        ],
-      ),
-      content: SizedBox(
-        width: 520,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 420),
-          child: SingleChildScrollView(child: _body(context, model)),
+    final screen = MediaQuery.sizeOf(context);
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 460,
+          maxHeight: screen.height * 0.86,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _header(context, model),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 2, 20, 16),
+                child: _body(context, model),
+              ),
+            ),
+            _footer(context, model),
+          ],
         ),
       ),
-      actions: _actions(context, model),
     );
+  }
+
+  Widget _header(BuildContext context, UpdateViewModel model) {
+    final colors = appColors(context);
+    final status = model.status;
+    final color = status == UpdateStatus.error ? colors.danger : colors.accent;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 18, 10, 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(_statusIcon(status), color: color, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _statusTitle(model),
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    height: 1.3,
+                  ),
+                ),
+                ..._subtitle(context, model),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: () => Navigator.pop(context),
+            icon: Icon(Icons.close, size: 18, color: colors.muted),
+            visualDensity: VisualDensity.compact,
+            tooltip: L10n.instance.tr('system.close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _subtitle(BuildContext context, UpdateViewModel model) {
+    final colors = appColors(context);
+    final text = switch (model.status) {
+      UpdateStatus.upToDate =>
+        trf('ui.current_version__arg_0', [model.localVersion]),
+      UpdateStatus.available => _versionFlow(model),
+      UpdateStatus.downloading =>
+        model.total > 0 ? '${(model.progress * 100).round()}%' : '',
+      UpdateStatus.downloaded => model.downloadedFile == null
+          ? ''
+          : model.downloadedFile!.path.split(RegExp(r'[\\/]')).last,
+      UpdateStatus.error => (model.error ?? '').trim(),
+      _ => '',
+    };
+    if (text.isEmpty) return const [];
+    return [
+      const SizedBox(height: 3),
+      Text(
+        text,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontSize: 12.5, color: colors.muted, height: 1.35),
+      ),
+    ];
   }
 
   Widget _body(BuildContext context, UpdateViewModel model) {
     final colors = appColors(context);
     switch (model.status) {
       case UpdateStatus.idle:
-        return Text(L10n.instance.tr('update.check_for_updates_to_fetch_the_latest_release_information_from_the_server'));
+        return _hint(
+          context,
+          L10n.instance.tr(
+            'update.check_for_updates_to_fetch_the_latest_release_information_from_the_server',
+          ),
+        );
       case UpdateStatus.checking:
-        return Row(
-          children: [
-            const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 22),
+          child: Center(
+            child: Column(
+              children: [
+                SizedBox(
+                  width: 26,
+                  height: 26,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: colors.accent,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  L10n.instance.tr('update.checking_for_updates'),
+                  style: TextStyle(fontSize: 12.5, color: colors.muted),
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            Expanded(child: Text(L10n.instance.tr('update.checking_for_updates'))),
-          ],
+          ),
         );
       case UpdateStatus.upToDate:
-        return _message(
+        return _hint(
           context,
-          icon: Icons.check_circle_outline,
-          color: colors.accent,
-          title: L10n.instance.tr('update.you_re_up_to_date'),
-          detail: trf('ui.current_version__arg_0', [model.result?.localVersion.toString() ?? model.localVersion]),
+          trf('ui.current_version__arg_0', [model.localVersion]),
         );
       case UpdateStatus.noAsset:
-        return _message(
+        return _hint(
           context,
-          icon: Icons.info_outline,
-          color: colors.muted,
-          title: L10n.instance.tr('update.new_version_available'),
-          detail: L10n.instance.tr('update.no_package_is_available_for_this_platform_download_it_manually_from_the_release_page'),
+          L10n.instance.tr(
+            'update.no_package_is_available_for_this_platform_download_it_manually_from_the_release_page',
+          ),
         );
       case UpdateStatus.available:
         return _available(context, model);
@@ -84,12 +177,9 @@ class _UpdateDialog extends StatelessWidget {
       case UpdateStatus.downloaded:
         return _downloaded(context, model);
       case UpdateStatus.error:
-        return _message(
+        return _hint(
           context,
-          icon: Icons.error_outline,
-          color: colors.danger,
-          title: L10n.instance.tr('update.update_check_failed'),
-          detail: L10n.instance.tr(model.error ?? '请稍后重试'),
+          L10n.instance.tr(model.error ?? 'ui.please_try_again_later'),
         );
     }
   }
@@ -99,44 +189,86 @@ class _UpdateDialog extends StatelessWidget {
     final result = model.result!;
     final release = result.release;
     final asset = result.asset;
+
+    final info = <Widget>[
+      _infoRow(
+        context,
+        L10n.instance.tr('ui.current_version_2'),
+        result.localVersion.toString(),
+      ),
+      _infoRow(
+        context,
+        L10n.instance.tr('update.latest_version'),
+        result.remoteVersion.toString(),
+      ),
+      if (release.publishedAt != null)
+        _infoRow(
+          context,
+          L10n.instance.tr('ui.release_date'),
+          _formatDate(release.publishedAt!),
+        ),
+      _infoRow(
+        context,
+        L10n.instance.tr('ui.platform'),
+        _platformLabel(result.platform),
+      ),
+      if (asset != null) ...[
+        _infoRow(context, L10n.instance.tr('update.package'), asset.name),
+        if (asset.hasSize)
+          _infoRow(
+            context,
+            L10n.instance.tr('update.package_size'),
+            humanSize(asset.size),
+          ),
+      ],
+    ];
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          trf('update.new_version_available__arg_0', [release.tagName.isEmpty ? result.remoteVersion.toString() : release.tagName]),
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 10),
-        _line(context, L10n.instance.tr('ui.current_version_2'), result.localVersion.toString()),
-        _line(context, L10n.instance.tr('update.latest_version'), result.remoteVersion.toString()),
-        _line(context, L10n.instance.tr('ui.platform'), _platformLabel(result.platform)),
-        if (release.publishedAt != null)
-          _line(context, L10n.instance.tr('ui.release_date'), _formatDate(release.publishedAt!)),
-        if (asset != null) ...[
-          _line(context, L10n.instance.tr('update.package'), asset.name),
-          if (asset.hasSize)
-            _line(context, L10n.instance.tr('update.package_size'), humanSize(asset.size)),
-        ],
-        const SizedBox(height: 10),
-        Text(
-          L10n.instance.tr('update.release_notes'),
-          style: TextStyle(fontWeight: FontWeight.w600, color: colors.muted),
-        ),
-        const SizedBox(height: 4),
         Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: colors.panel,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(10),
             border: Border.all(color: colors.border),
           ),
-          child: SelectableText(
-            release.notes.trim().isEmpty
-                ? L10n.instance.tr('update.no_release_notes')
-                : release.notes.trim(),
-            style: TextStyle(fontSize: 12.5, height: 1.45, color: colors.text),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: info,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          L10n.instance.tr('update.release_notes'),
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: colors.muted,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(maxHeight: 180),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: colors.panel,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: colors.border),
+          ),
+          child: SingleChildScrollView(
+            child: SelectableText(
+              release.notes.trim().isEmpty
+                  ? L10n.instance.tr('update.no_release_notes')
+                  : release.notes.trim(),
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.5,
+                color: colors.text,
+              ),
+            ),
           ),
         ),
       ],
@@ -145,106 +277,114 @@ class _UpdateDialog extends StatelessWidget {
 
   Widget _downloading(BuildContext context, UpdateViewModel model) {
     final colors = appColors(context);
-    final percent = model.total > 0 ? '${(model.progress * 100).round()}%' : '';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          L10n.instance.tr('update.downloading_package'),
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 12),
-        LinearProgressIndicator(
-          value: model.total > 0 ? model.progress : null,
-          color: colors.accent,
-          backgroundColor: colors.border,
-        ),
-        const SizedBox(height: 8),
-        Text(
-          model.total > 0
-              ? '${humanSize(model.received)} / ${humanSize(model.total)}  $percent'
-              : humanSize(model.received),
-          style: TextStyle(fontSize: 12, color: colors.muted),
-        ),
-      ],
+    final known = model.total > 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                humanSize(model.received),
+                style: TextStyle(fontSize: 12.5, color: colors.muted),
+              ),
+              if (known)
+                Text(
+                  '${(model.progress * 100).round()}%',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: colors.accent,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: known ? model.progress : null,
+              minHeight: 7,
+              color: colors.accent,
+              backgroundColor: colors.border,
+            ),
+          ),
+          if (known) ...[
+            const SizedBox(height: 8),
+            Text(
+              humanSize(model.total),
+              style: TextStyle(fontSize: 11.5, color: colors.muted),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
   Widget _downloaded(BuildContext context, UpdateViewModel model) {
     final colors = appColors(context);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        _message(
-          context,
-          icon: Icons.download_done,
-          color: colors.accent,
-          title: L10n.instance.tr('ui.download_complete'),
-          detail: L10n.instance.tr('share.the_package_has_been_saved_you_can_open_or_share_it_directly'),
+        Text(
+          L10n.instance.tr('update.package_saved'),
+          style: TextStyle(fontSize: 13, height: 1.5, color: colors.muted),
         ),
-        const SizedBox(height: 8),
-        SelectableText(
-          model.downloadedFile?.path ?? '',
-          style: TextStyle(fontSize: 11.5, color: colors.muted),
-        ),
-      ],
-    );
-  }
-
-  Widget _message(
-    BuildContext context, {
-    required IconData icon,
-    required Color color,
-    required String title,
-    required String detail,
-  }) {
-    final colors = appColors(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, color: color, size: 28),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 4),
-              Text(
-                detail,
-                style: TextStyle(fontSize: 12.5, height: 1.45, color: colors.muted),
-              ),
-            ],
+        const SizedBox(height: 12),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: colors.panel,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: colors.border),
+          ),
+          child: SelectableText(
+            model.downloadedFile?.path ?? '',
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.4,
+              color: colors.muted,
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _line(BuildContext context, String label, String value) {
+  Widget _hint(BuildContext context, String text) {
     final colors = appColors(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 13, height: 1.5, color: colors.muted),
+      ),
+    );
+  }
+
+  Widget _infoRow(BuildContext context, String label, String value) {
+    final colors = appColors(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 82,
+            width: 74,
             child: Text(
               label,
-              style: TextStyle(
-                fontSize: 12,
-                color: colors.muted,
-              ),
+              style: TextStyle(fontSize: 12, color: colors.muted),
             ),
           ),
+          const SizedBox(width: 8),
           Expanded(
             child: SelectableText(
               value,
-              style: const TextStyle(fontSize: 12.5),
+              style: TextStyle(fontSize: 12.5, color: colors.text),
             ),
           ),
         ],
@@ -252,106 +392,153 @@ class _UpdateDialog extends StatelessWidget {
     );
   }
 
-  List<Widget> _actions(BuildContext context, UpdateViewModel model) {
+  Widget _footer(BuildContext context, UpdateViewModel model) {
+    final colors = appColors(context);
     final platform = model.result?.platform ?? model.platform;
-    final actions = <Widget>[];
+    Widget? primary;
+    final secondary = <Widget>[];
+
     switch (model.status) {
       case UpdateStatus.idle:
-        actions.add(TextButton(
-          onPressed: () => model.check(),
-          child: Text(L10n.instance.tr('update.check_for_updates')),
-        ));
+        primary = _primary(
+          L10n.instance.tr('update.check_for_updates'),
+          model.check,
+        );
       case UpdateStatus.checking:
-        actions.add(TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(L10n.instance.tr('system.hide')),
-        ));
+        secondary.add(
+          _plain(L10n.instance.tr('system.hide'), () => Navigator.pop(context)),
+        );
       case UpdateStatus.upToDate:
-        actions.add(TextButton(
-          onPressed: () => model.check(localVersion: model.localVersion),
-          child: Text(L10n.instance.tr('ui.check_again')),
-        ));
-      case UpdateStatus.available:
-        actions.add(TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(L10n.instance.tr('ui.later')),
-        ));
-        actions.add(TextButton(
-          onPressed: () async {
-            final ok = await model.copyLink();
-            if (context.mounted) {
-              showAppSnack(
-                context,
-                L10n.instance.tr(ok ? '已复制下载链接' : '没有可用的下载链接'),
-              );
-            }
-          },
-          child: Text(L10n.instance.tr('ui.copy_link')),
-        ));
-        actions.add(TextButton(
-          onPressed: () => _openBrowser(context, model),
-          child: Text(L10n.instance.tr('ui.open_in_browser')),
-        ));
-        actions.add(FilledButton(
-          onPressed: model.download,
-          child: Text(_downloadLabel(platform)),
-        ));
+        primary = _primary(
+          L10n.instance.tr('ui.check_again'),
+          () => model.check(localVersion: model.localVersion),
+        );
       case UpdateStatus.noAsset:
-        actions.add(TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(L10n.instance.tr('system.close')),
-        ));
-        actions.add(FilledButton(
-          onPressed: () => _openBrowser(context, model),
-          child: Text(L10n.instance.tr('ui.open_in_browser')),
-        ));
+        primary = _primary(
+          L10n.instance.tr('ui.open_in_browser'),
+          () => _openBrowser(context, model),
+        );
+        secondary.add(
+          _plain(L10n.instance.tr('system.close'), () => Navigator.pop(context)),
+        );
+      case UpdateStatus.available:
+        primary = _primary(_downloadLabel(platform), model.download);
+        secondary.add(
+          _plain(L10n.instance.tr('ui.later'), () => Navigator.pop(context)),
+        );
+        secondary.add(_more(context, model));
       case UpdateStatus.downloading:
-        actions.add(TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(L10n.instance.tr('system.hide')),
-        ));
+        secondary.add(
+          _plain(L10n.instance.tr('system.hide'), () => Navigator.pop(context)),
+        );
       case UpdateStatus.downloaded:
-        actions.add(TextButton(
-          onPressed: () => _openBrowser(context, model),
-          child: Text(L10n.instance.tr('ui.open_in_browser')),
-        ));
-        actions.add(TextButton(
-          onPressed: () async {
-            final ok = await model.copyLink();
-            if (context.mounted) {
-              showAppSnack(
-                context,
-                L10n.instance.tr(ok ? '已复制下载链接' : '没有可用的下载链接'),
-              );
-            }
-          },
-          child: Text(L10n.instance.tr('ui.copy_link')),
-        ));
-        actions.add(FilledButton(
-          onPressed: () async {
-            final error = await model.openDownloaded();
-            if (context.mounted && error != null) {
-              showAppSnack(context, L10n.instance.tr(error));
-            }
-          },
-          child: Text(L10n.instance.tr(
-            platform == UpdatePlatform.ios ? '分享安装包' : '打开安装包',
-          )),
-        ));
+        primary = _primary(
+          _openLabel(platform),
+          () => _openDownloaded(context, model),
+        );
+        secondary.add(_more(context, model));
       case UpdateStatus.error:
         final retryDownload = model.result?.asset != null;
-        actions.add(TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(L10n.instance.tr('system.close')),
-        ));
-        actions.add(FilledButton(
-          onPressed: retryDownload
+        primary = _primary(
+          L10n.instance.tr(
+            retryDownload ? 'ui.retry_download' : 'ui.check_again',
+          ),
+          retryDownload
               ? model.download
               : () => model.check(localVersion: model.localVersion),
-          child: Text(L10n.instance.tr(retryDownload ? '重试下载' : '重试')),
-        ));
+        );
+        secondary.add(
+          _plain(L10n.instance.tr('system.close'), () => Navigator.pop(context)),
+        );
     }
-    return actions;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: colors.border)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ?primary,
+          if (secondary.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(top: primary != null ? 4 : 0),
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 4,
+                runSpacing: 2,
+                children: secondary,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _primary(String label, VoidCallback onPressed) {
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton(onPressed: onPressed, child: Text(label)),
+    );
+  }
+
+  Widget _plain(String label, VoidCallback onPressed) {
+    return TextButton(onPressed: onPressed, child: Text(label));
+  }
+
+  Widget _more(BuildContext context, UpdateViewModel model) {
+    final colors = appColors(context);
+    return PopupMenuButton<String>(
+      icon: Icon(Icons.more_horiz, size: 20, color: colors.muted),
+      tooltip: L10n.instance.tr('ui.more'),
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 140),
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: 'link',
+          child: Text(L10n.instance.tr('ui.copy_link')),
+        ),
+        PopupMenuItem(
+          value: 'browser',
+          child: Text(L10n.instance.tr('ui.open_in_browser')),
+        ),
+      ],
+      onSelected: (value) async {
+        if (value == 'link') {
+          final ok = await model.copyLink();
+          if (context.mounted) {
+            showAppSnack(
+              context,
+              L10n.instance.tr(
+                ok ? 'ui.download_link_copied' : 'ui.no_download_link_available',
+              ),
+            );
+          }
+          return;
+        }
+        await _openBrowser(context, model);
+      },
+    );
+  }
+
+  Future<void> _openDownloaded(
+    BuildContext context,
+    UpdateViewModel model,
+  ) async {
+    final platform = model.result?.platform ?? model.platform;
+    final mobile = platform == UpdatePlatform.android ||
+        platform == UpdatePlatform.ios;
+    final error = mobile
+        ? await model.openDownloaded()
+        : await model.revealDownloaded();
+    if (!context.mounted) return;
+    if (error != null) {
+      showAppSnack(context, L10n.instance.tr(error));
+      return;
+    }
+    Navigator.pop(context);
   }
 
   Future<void> _openBrowser(BuildContext context, UpdateViewModel model) async {
@@ -361,14 +548,59 @@ class _UpdateDialog extends StatelessWidget {
     }
   }
 
+  static IconData _statusIcon(UpdateStatus status) {
+    return switch (status) {
+      UpdateStatus.idle || UpdateStatus.checking => Icons.system_update_alt,
+      UpdateStatus.upToDate => Icons.check_circle_outline,
+      UpdateStatus.noAsset => Icons.info_outline,
+      UpdateStatus.available => Icons.new_releases_outlined,
+      UpdateStatus.downloading => Icons.download_outlined,
+      UpdateStatus.downloaded => Icons.download_done_outlined,
+      UpdateStatus.error => Icons.error_outline,
+    };
+  }
+
+  static String _statusTitle(UpdateViewModel model) {
+    return switch (model.status) {
+      UpdateStatus.idle => L10n.instance.tr('update.version_update'),
+      UpdateStatus.checking => L10n.instance.tr('update.checking_for_updates'),
+      UpdateStatus.upToDate =>
+        L10n.instance.tr("update.you're_up_to_date"),
+      UpdateStatus.noAsset ||
+      UpdateStatus.available =>
+        L10n.instance.tr('update.new_version_available'),
+      UpdateStatus.downloading =>
+        L10n.instance.tr('update.downloading_package'),
+      UpdateStatus.downloaded => L10n.instance.tr('ui.download_complete'),
+      UpdateStatus.error => L10n.instance.tr('update.update_check_failed'),
+    };
+  }
+
+  static String _versionFlow(UpdateViewModel model) {
+    final result = model.result;
+    if (result == null) return '';
+    final local = result.localVersion.toString();
+    final remote = result.remoteVersion.toString();
+    return local == remote ? remote : '$local → $remote';
+  }
+
   static String _downloadLabel(UpdatePlatform platform) {
     return switch (platform) {
       UpdatePlatform.android => L10n.instance.tr('ui.download_apk'),
       UpdatePlatform.ios => L10n.instance.tr('share.download_share'),
       UpdatePlatform.macOS ||
       UpdatePlatform.windows ||
-      UpdatePlatform.linux =>
-        L10n.instance.tr('update.download_package'),
+      UpdatePlatform.linux => L10n.instance.tr('update.download_package'),
+    };
+  }
+
+  static String _openLabel(UpdatePlatform platform) {
+    return switch (platform) {
+      UpdatePlatform.ios => L10n.instance.tr('share.share_package'),
+      UpdatePlatform.android => L10n.instance.tr('update.open_package'),
+      UpdatePlatform.macOS ||
+      UpdatePlatform.windows ||
+      UpdatePlatform.linux => L10n.instance.tr('ui.show_in_folder'),
     };
   }
 
