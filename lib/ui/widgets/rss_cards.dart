@@ -237,7 +237,9 @@ String _guessExt(String? contentType, String url) {
   if (contentType != null) {
     final lower = contentType.toLowerCase();
     if (lower.contains('image/png')) return '.png';
-    if (lower.contains('image/jpeg') || lower.contains('image/jpg')) return '.jpg';
+    if (lower.contains('image/jpeg') || lower.contains('image/jpg')) {
+      return '.jpg';
+    }
     if (lower.contains('image/gif')) return '.gif';
     if (lower.contains('image/webp')) return '.webp';
     if (lower.contains('image/bmp')) return '.bmp';
@@ -314,18 +316,6 @@ class ArticleFlowCard extends StatelessWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (!article.isRead)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 6, top: 5),
-                            child: Container(
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(
-                                color: c.accent,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                          ),
                         Expanded(
                           child: Text(
                             title,
@@ -361,6 +351,17 @@ class ArticleFlowCard extends StatelessWidget {
                     const SizedBox(height: 10),
                     Row(
                       children: [
+                        if (!article.isRead) ...[
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: c.accent,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
                         if (feed != null) ...[
                           FeedAvatar(feed: feed!, size: 16),
                           const SizedBox(width: 6),

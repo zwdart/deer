@@ -26,6 +26,7 @@ class RssReaderScreen extends StatefulWidget {
 class _RssReaderScreenState extends State<RssReaderScreen> {
   final ScrollController _scroller = ScrollController();
   RssArticle? _full;
+  RssController? _rss;
 
   /// 阅读进度用 ValueNotifier 单独驱动那根 2px 进度条。
   /// 之前用 setState，每滚动 1% 就重建整个页面（含全文 HTML 重新解析排版），
@@ -35,6 +36,7 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
   @override
   void initState() {
     super.initState();
+    _rss = context.read<RssController>();
     _scroller.addListener(_onScroll);
     _load();
   }
@@ -50,8 +52,14 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
 
   void _onScroll() {
     if (!_scroller.hasClients) return;
-    final max = _scroller.position.maxScrollExtent;
-    final next = max <= 0 ? 1.0 : (_scroller.position.pixels / max).clamp(0.0, 1.0);
+    final position = _scroller.position;
+    final max = position.maxScrollExtent;
+    final next = max <= 0 ? 1.0 : (position.pixels / max).clamp(0.0, 1.0);
+    // 滚动过程中持续记录，退出或切到下一篇后重进可回到这里。
+    final id = widget.article.id;
+    if (id != null && _rss != null) {
+      _rss!.saveReadOffset(id, position.pixels);
+    }
     if ((next - _progress.value).abs() < 0.01) return;
     _progress.value = next;
   }
@@ -66,6 +74,38 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
     if (fresh != null && !fresh.isRead) {
       await rss.setRead(fresh, read: true);
     }
+    final saved = rss.readOffset(id);
+    if (saved == null || saved <= 0 || !mounted) return;
+    // 等正文布局完成后再恢复，否则 maxScrollExtent 还是 0。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroller.hasClients) return;
+      final max = _scroller.position.maxScrollExtent;
+      if (max <= 0) return;
+      _scroller.jumpTo(saved.clamp(0.0, max));
+      _onScroll();
+    });
+  }
+
+  /// 当前文章在当前 scope 列表里的下标，-1 表示列表里已没有这条
+  /// （例如刚标为未读并从「待读」以外的范围进入）。
+  int _indexInStream(RssController rss) {
+    final id = widget.article.id;
+    if (id == null) return -1;
+    for (var i = 0; i < rss.articles.length; i++) {
+      if (rss.articles[i].id == id) return i;
+    }
+    return -1;
+  }
+
+  void _gotoArticle(RssController rss, int index) {
+    if (index < 0 || index >= rss.articles.length || !context.mounted) return;
+    final next = rss.articles[index];
+    if (next.id == null || next.id == widget.article.id) return;
+    // 替换而不是压栈：连续翻多篇后按返回仍直接回到列表。
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => RssReaderScreen(article: next)),
+    );
   }
 
   Future<void> _openFeed(RssController rss) async {
@@ -117,6 +157,9 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
       return (f?.title ?? '', f?.siteUrl ?? '', _starred(r));
     });
     final feed = _feed(rss);
+    final streamIndex = _indexInStream(rss);
+    final hasPrev = streamIndex > 0;
+    final hasNext = streamIndex >= 0 && streamIndex + 1 < rss.articles.length;
     // 正文可能是几十万字符，只取一次，避免 build 里重复 trim 复制大字符串。
     final body = _body(article);
     final imageUrl = article.imageUrl;
@@ -132,6 +175,16 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
             : FeedLine(feed: feed, onTap: () => _openFeed(rss)),
         actions: [
           IconAction(
+            icon: Icons.keyboard_arrow_up,
+            tooltip: tr('rss.previous_article'),
+            onPressed: hasPrev ? () => _gotoArticle(rss, streamIndex - 1) : null,
+          ),
+          IconAction(
+            icon: Icons.keyboard_arrow_down,
+            tooltip: tr('rss.next_article'),
+            onPressed: hasNext ? () => _gotoArticle(rss, streamIndex + 1) : null,
+          ),
+          IconAction(
             icon: isStarred ? Icons.star : Icons.star_border,
             tooltip: isStarred ? tr('rss.unstar') : tr('rss.star'),
             color: isStarred ? c.accent : null,
@@ -146,11 +199,13 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
             icon: Icons.more_horiz,
             tooltip: tr('ui.more'),
             onPressed: () async {
+              final wasRead = article.isRead;
               final action = await showArticleMenu(context, rss, article);
               if (!context.mounted) return;
-              // 删除或标为未读后留在详情页没有意义，回到列表。
+              // 删除后留着没意义；从已读改回未读也应退回列表。
+              // 但把未读标为已读是正常阅读动作，不该打断当前页。
               if (action == RssArticleAction.delete ||
-                  action == RssArticleAction.unread) {
+                  (action == RssArticleAction.unread && wasRead)) {
                 Navigator.pop(context);
               }
             },
@@ -360,6 +415,25 @@ class _TypographyView extends StatelessWidget {
               divisions: 8,
               label: settings.lineHeight.toStringAsFixed(2),
               onChanged: (value) => rss.update((s) => s.lineHeight = value),
+            ),
+            Row(
+              children: [
+                Text(tr('ui.column_width'),
+                    style: TextStyle(
+                        fontSize: 13, color: appColors(context).muted)),
+                const Spacer(),
+                Text('${settings.contentWidth}',
+                    style: const TextStyle(fontSize: 13)),
+              ],
+            ),
+            Slider(
+              value: settings.contentWidth.toDouble(),
+              min: 480,
+              max: 1000,
+              divisions: 26,
+              label: '${settings.contentWidth}',
+              onChanged: (value) =>
+                  rss.update((s) => s.contentWidth = value.round()),
             ),
             SwitchListTile(
               value: settings.showImages,

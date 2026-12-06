@@ -695,8 +695,10 @@ Future<RssArticleAction?> showArticleMenu(
       ),
       AdaptiveSheetAction(
         value: RssArticleAction.unread,
-        label: tr('ui.mark_unread'),
-        icon: Icons.mark_email_unread_outlined,
+        label: article.isRead ? tr('ui.mark_unread') : tr('ui.mark_read'),
+        icon: article.isRead
+            ? Icons.mark_email_unread_outlined
+            : Icons.done_all,
       ),
       AdaptiveSheetAction(
         value: RssArticleAction.copy,
@@ -727,7 +729,7 @@ Future<RssArticleAction?> showArticleMenu(
     case RssArticleAction.star:
       await rss.toggleStar(article);
     case RssArticleAction.unread:
-      await rss.setRead(article, read: false);
+      await rss.setRead(article, read: !article.isRead);
     case RssArticleAction.copy:
       await Clipboard.setData(
         ClipboardData(text: article.link.isEmpty ? article.title : article.link),

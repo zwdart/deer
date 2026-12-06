@@ -4523,5 +4523,20 @@
     "key": "update.package_saved",
     "zh": "安装包已保存到下载目录",
     "en": "Package saved to downloads"
+  },
+  {
+    "key": "rss.previous_article",
+    "zh": "上一篇",
+    "en": "Previous article"
+  },
+  {
+    "key": "rss.next_article",
+    "zh": "下一篇",
+    "en": "Next article"
+  },
+  {
+    "key": "ui.mark_read",
+    "zh": "标记为已读",
+    "en": "Mark as read"
   }
 ]

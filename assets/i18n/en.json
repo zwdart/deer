@@ -952,5 +952,8 @@
   "update.cannot_open_install_settings": "Could not open install settings",
   "update.package_missing": "Package not found",
   "update.package_invalid": "Unsupported package format",
-  "update.package_saved": "Package saved to downloads"
+  "update.package_saved": "Package saved to downloads",
+  "rss.previous_article": "Previous article",
+  "rss.next_article": "Next article",
+  "ui.mark_read": "Mark as read"
 }

@@ -952,5 +952,8 @@
   "update.cannot_open_install_settings": "无法打开安装权限设置",
   "update.package_missing": "安装包不存在",
   "update.package_invalid": "安装包格式不正确",
-  "update.package_saved": "安装包已保存到下载目录"
+  "update.package_saved": "安装包已保存到下载目录",
+  "rss.previous_article": "上一篇",
+  "rss.next_article": "下一篇",
+  "ui.mark_read": "标记为已读"
 }

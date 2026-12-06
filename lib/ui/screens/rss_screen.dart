@@ -166,13 +166,16 @@ class _RssScreenState extends State<RssScreen> {
                         }
                       }),
                     ),
-                    const Spacer(),
-                    Text(
-                      _showFeeds
-                          ? trf('rss.arg_0__feeds', [rss.feeds.length])
-                          : trf('ui.arg_0__unread', [rss.totalUnread]),
-                      style: TextStyle(fontSize: 11.5, color: c.faint),
-                    ),
+                    // 信息流主页面的未读数已由下方 ScopeChips 展示，不再重复。
+                    if (!scopeChipsVisible) ...[
+                      const Spacer(),
+                      Text(
+                        _showFeeds
+                            ? trf('rss.arg_0__feeds', [rss.feeds.length])
+                            : trf('ui.arg_0__unread', [rss.totalUnread]),
+                        style: TextStyle(fontSize: 11.5, color: c.faint),
+                      ),
+                    ],
                   ],
                 ),
                 if (scopeChipsVisible) ...[

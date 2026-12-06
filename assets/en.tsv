@@ -710,7 +710,6 @@ GitHub API 访问频率受限，请稍后重试或使用浏览器打开	GitHub A
 更新接口返回的数据格式不正确	The update API returned an unexpected data format
 更新接口缺少版本号	The update API response is missing a version number
 重试下载	Retry download
-
 # ---- 资讯 / local RSS ----
 %d 个	%d items
 %d 个订阅	%d feeds
@@ -894,3 +893,6 @@ TMT 领域的产业资讯、公司动态与评论。	Industry news, company upda
 安装包不存在	Package not found
 安装包格式不正确	Unsupported package format
 安装包已保存到下载目录	Package saved to downloads
+上一篇	Previous article
+下一篇	Next article
+标记为已读	Mark as read

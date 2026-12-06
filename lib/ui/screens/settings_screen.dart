@@ -1155,34 +1155,6 @@ class _NewsSection extends StatelessWidget {
             value: settings.newestFirst,
             onChanged: (value) => rss.update((s) => s.newestFirst = value),
           ),
-          _ChoiceRow(
-            label: L10n.instance.tr('ui.text_size'),
-            child: AdaptiveSegmentedControl(
-              segments: [
-                AdaptiveSegment('15', L10n.instance.tr('ui.small')),
-                AdaptiveSegment('17', L10n.instance.tr('ui.regular')),
-                AdaptiveSegment('19', L10n.instance.tr('ui.large')),
-                AdaptiveSegment('22', L10n.instance.tr('ui.huge')),
-              ],
-              selected: '${settings.fontSize}',
-              onChanged: (value) =>
-                  rss.update((s) => s.fontSize = int.tryParse(value) ?? 17),
-            ),
-          ),
-          _ChoiceRow(
-            label: L10n.instance.tr('ui.column_width'),
-            child: AdaptiveSegmentedControl(
-              segments: [
-                AdaptiveSegment('620', L10n.instance.tr('ui.narrow')),
-                AdaptiveSegment('720', L10n.instance.tr('ui.regular')),
-                AdaptiveSegment('860', L10n.instance.tr('ui.wide')),
-              ],
-              selected: '${settings.contentWidth}',
-              onChanged: (value) => rss.update(
-                (s) => s.contentWidth = int.tryParse(value) ?? 720,
-              ),
-            ),
-          ),
           const Divider(height: 24),
           _SwitchRow(
             label: L10n.instance.tr('rss.auto_backup'),

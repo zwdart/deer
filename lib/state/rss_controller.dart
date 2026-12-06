@@ -645,6 +645,15 @@ class RssController extends ChangeNotifier {
 
   // ==================== 文章 ====================
 
+  /// 每篇文章的阅读位置（滚动像素偏移）。只在内存里保留：
+  /// 退出详情、切换上/下一篇后重进能恢复，重启应用后从头开始。
+  /// 写内存很便宜，所以滚动时持续记录，而不是等 dispose。
+  final Map<int, double> readOffsets = {};
+
+  void saveReadOffset(int id, double offset) => readOffsets[id] = offset;
+
+  double? readOffset(int id) => readOffsets[id];
+
   Future<RssArticle?> article(int id) => db.article(id);
 
   Future<void> setRead(RssArticle article, {required bool read}) async {
