@@ -33,15 +33,40 @@ class PubrssClient {
 
   /// 扫码后按 rssid 读取公共源详情（公开只读，无需 AppKey/签名）。
   ///
-  /// 接受 rssid 本身或完整分享 URL，只识别本站 `/pubrss/s/<rssid>` 形式。
-  Future<RecommendedFeed> fetchSharedSource(String input) async {
-    final rssid = parseShareRssid(input);
-    if (rssid == null) {
+  /// 接受 rssid 本身或完整分享 URL，只识别 `/pubrss/s/<rssid>` 形式。
+  /// 二维码里带了域名时先用它的服务端（兼容别人自建的部署），失败再回退到
+  /// 本地设置的服务地址（域名调整后旧码仍可用）。
+  ///
+  /// 一并返回实际读到数据的那台服务器，界面据此标注来源，避免用户分不清
+  /// 内容是来自自己配置的服务还是别人自建的部署。
+  Future<({RecommendedFeed feed, String server})> fetchSharedSource(
+    String input,
+  ) async {
+    final share = parseShareCode(input);
+    if (share == null) {
       throw const PubrssException('无效的订阅源分享码');
     }
+    final servers = <String>{
+      if (share.origin != null) share.origin!,
+      origin,
+    }.where((e) => e.isNotEmpty).toList();
+
+    Object? lastError;
+    for (final server in servers) {
+      try {
+        return (feed: await _fetchShared(server, share.rssid), server: server);
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    if (lastError is PubrssException) throw lastError;
+    throw PubrssException('${lastError ?? '加载失败'}');
+  }
+
+  Future<RecommendedFeed> _fetchShared(String server, String rssid) async {
     final client = http.Client();
     try {
-      final uri = Uri.parse('$origin/pubrss/s/$rssid/json');
+      final uri = Uri.parse('$server/pubrss/s/$rssid/json');
       final response = await client
           .get(uri)
           .timeout(const Duration(seconds: 15));
@@ -62,22 +87,32 @@ class PubrssClient {
     }
   }
 
-  /// 解析分享内容，命中 `/pubrss/s/<rssid>` 短链或纯 rssid 时返回 rssid。
+  /// 解析分享内容：返回 rssid 与二维码里附带的来源域名（纯 rssid 时 origin 为空）。
   ///
-  /// 不校验域名：二维码由服务端按其配置域名生成，扫码方只需按本地设置的服务
-  /// 地址取详情；限制域名会导致自建服务或域名调整后旧码全部失效。
-  static String? parseShareRssid(String raw) {
+  /// 不强制校验域名：二维码由服务端按生成时的域名生成，扫码方优先用它自己的
+  /// 服务端，取不到再回退本地设置，既兼容自建部署，也不怕域名调整。
+  static ({String rssid, String? origin})? parseShareCode(String raw) {
     final value = raw.trim();
     if (value.isEmpty) return null;
     // 直接就是 rssid（12 位去歧义 base62）。
-    if (RegExp(r'^[A-HJ-NP-Za-km-z2-9]{12}$').hasMatch(value)) return value;
+    if (_rssidPattern.hasMatch(value)) return (rssid: value, origin: null);
     final uri = Uri.tryParse(value);
     if (uri == null) return null;
     if (uri.scheme != 'http' && uri.scheme != 'https') return null;
-    final match = RegExp(r'^/pubrss/s/([A-HJ-NP-Za-km-z2-9]{12})/?$')
-        .firstMatch(uri.path);
-    return match?.group(1);
+    final match = _sharePathPattern.firstMatch(uri.path);
+    if (match == null || uri.host.isEmpty) return null;
+    // 只保留 scheme + host[:port]，忽略可能存在的 userinfo / 查询串。
+    final host = uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
+    return (rssid: match.group(1)!, origin: '${uri.scheme}://$host');
   }
+
+  /// 只取 rssid，用于判断扫码内容是否是订阅源分享码。
+  static String? parseShareRssid(String raw) => parseShareCode(raw)?.rssid;
+
+  static final RegExp _rssidPattern = RegExp(r'^[A-HJ-NP-Za-km-z2-9]{12}$');
+  static final RegExp _sharePathPattern = RegExp(
+    r'^/pubrss/s/([A-HJ-NP-Za-km-z2-9]{12})/?$',
+  );
 
   /// 拉取一批随机公共 RSS 源；返回条数由服务端 `pubrss_count` 配置决定（1–100）。
   ///

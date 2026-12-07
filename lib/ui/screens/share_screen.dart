@@ -8,10 +8,10 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/i18n.dart';
-import '../../services/qr_decode_service.dart';
 import '../../state/chat_controller.dart';
 import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
+import '../qr_image_pick.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'qr_scanner_screen.dart';
@@ -381,20 +381,9 @@ class ShareScreen extends StatelessWidget {
 
   /// 从本地图片识别二维码：不依赖相机，桌面端同样可用。
   Future<void> _scanFromImage(BuildContext context, ChatController c) async {
-    String? path;
-    try {
-      final picked = await FilePicker.pickFiles(type: FileType.image);
-      path = picked.isEmpty ? null : picked.first.path;
-    } catch (e) {
-      if (context.mounted) {
-        showAppSnack(context, trf('ui.could_not_read_the_file__arg_0', ['$e']));
-      }
-      return;
-    }
-    if (path == null || !context.mounted) return;
-    final value = await QrDecodeService.decodeFile(path);
-    if (!context.mounted) return;
-    if (value == null || value.trim().isEmpty) {
+    final value = await pickQrImageFromDevice(context);
+    if (!context.mounted || value == null) return;
+    if (value.trim().isEmpty) {
       showAppSnack(context, L10n.instance.tr('share.no_qr_found'));
       return;
     }

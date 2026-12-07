@@ -8,7 +8,7 @@ import '../../state/rss_controller.dart';
 import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
 import '../dialogs/rss_dialogs.dart'
-    show showCuratedIntroDialog, showFeedDetailsDialog;
+    show scanFeedFromQr, showCuratedIntroDialog, showFeedDetailsDialog;
 import '../theme.dart';
 
 /// 「推荐」菜单：优先从服务端公共池随机拉一批 RSS/Atom 订阅源，离线时用本地精选兜底。
@@ -126,6 +126,11 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
           style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
         ),
         actions: [
+          IconButton(
+            tooltip: tr('rss.scan_feed_title'),
+            icon: const Icon(Icons.qr_code_scanner),
+            onPressed: () => scanFeedFromQr(context),
+          ),
           IconButton(
             tooltip: tr('ui.info'),
             icon: const Icon(Icons.info_outline),

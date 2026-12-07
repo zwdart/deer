@@ -19,7 +19,6 @@ import '../../core/i18n.dart';
 import '../../core/image_cache.dart';
 import '../../core/rss_models.dart';
 import '../../rss/pubrss_client.dart';
-import '../../services/qr_decode_service.dart';
 import '../../state/rss_controller.dart';
 import '../adaptive.dart';
 import '../screens/pubrss_share_screen.dart';
@@ -42,8 +41,6 @@ enum RssFeedAction {
 enum RssFolderAction { rename, members, delete }
 
 enum RssArticleAction { star, unread, original, copy, share, delete }
-
-enum _ScanSource { camera, image }
 
 enum RssMoreAction {
   newFolder,
@@ -2074,7 +2071,7 @@ Future<RssMoreAction?> showRssMoreMenu(
       );
       if (name != null && name.isNotEmpty) await rss.createFolder(name);
     case RssMoreAction.scanFeed:
-      await _scanFeed(context);
+      await scanFeedFromQr(context);
     case RssMoreAction.importOpml:
       await _importFile(context, rss, false);
     case RssMoreAction.importCsv:
@@ -2113,42 +2110,12 @@ Future<RssMoreAction?> showRssMoreMenu(
   return action;
 }
 
-/// 扫码关注订阅源入口：移动端可选摄像头扫码，所有平台均可从本地图片识别。
-Future<void> _scanFeed(BuildContext context) async {
-  final List<AdaptiveSheetAction<_ScanSource>> actions = [
-    if (AppPlatform.isMobile)
-      AdaptiveSheetAction(
-        value: _ScanSource.camera,
-        label: tr('rss.scan_from_camera'),
-        icon: Icons.camera_alt_outlined,
-      ),
-    AdaptiveSheetAction(
-      value: _ScanSource.image,
-      label: tr('rss.scan_from_image'),
-      icon: Icons.image_outlined,
-    ),
-  ];
-  final source = await showAdaptiveActionSheet<_ScanSource>(
-    context,
-    title: tr('rss.scan_feed_title'),
-    actions: actions,
+/// 扫一扫关注订阅源：直接打开扫码页，页内可选图片识别，全平台一致。
+Future<void> scanFeedFromQr(BuildContext context) async {
+  final raw = await Navigator.of(context).push<String>(
+    adaptivePageRoute(QrScannerScreen(hint: tr('rss.scan_feed_hint'))),
   );
-  if (source == null || !context.mounted) return;
-
-  String? raw;
-  if (source == _ScanSource.camera) {
-    raw = await Navigator.of(context)
-        .push<String>(adaptivePageRoute(const QrScannerScreen()));
-  } else {
-    final picked = await FilePicker.pickFiles(type: FileType.image);
-    final path = picked.isEmpty ? null : picked.first.path;
-    if (path != null) raw = await QrDecodeService.decodeFile(path);
-  }
-  if (!context.mounted) return;
-  if (raw == null || raw.trim().isEmpty) {
-    showAppSnack(context, tr('rss.no_qr_found'));
-    return;
-  }
+  if (!context.mounted || raw == null || raw.trim().isEmpty) return;
   if (PubrssClient.parseShareRssid(raw) == null) {
     showAppSnack(context, tr('rss.scan_invalid_code'));
     return;

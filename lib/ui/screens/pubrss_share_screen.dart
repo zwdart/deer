@@ -22,6 +22,12 @@ class PubrssShareScreen extends StatefulWidget {
 
 class _PubrssShareScreenState extends State<PubrssShareScreen> {
   RecommendedFeed? _feed;
+
+  /// 实际读到数据的服务器，用于标注来源。
+  String? _server;
+
+  /// 来源服务器不是本地设置里的那台（即别人自建的部署）。
+  bool _remoteServer = false;
   String? _error;
   bool _loading = true;
   bool _busy = false;
@@ -39,14 +45,16 @@ class _PubrssShareScreenState extends State<PubrssShareScreen> {
     });
     try {
       final settings = context.read<RssController>().settings;
-      final feed = await PubrssClient(
+      final result = await PubrssClient(
         appKey: '',
         appSecret: '',
         baseUrl: settings.pubrssBaseUrl,
       ).fetchSharedSource(widget.raw);
       if (!mounted) return;
       setState(() {
-        _feed = feed;
+        _feed = result.feed;
+        _server = result.server;
+        _remoteServer = !_sameOrigin(result.server, settings.pubrssBaseUrl);
         _loading = false;
       });
     } on PubrssException catch (e) {
@@ -145,6 +153,15 @@ class _PubrssShareScreenState extends State<PubrssShareScreen> {
                           ),
                         ),
                       const SizedBox(height: 18),
+                      if (_server != null)
+                        _infoRow(
+                          tr('rss.source_server'),
+                          _serverLabel,
+                          c,
+                          note: _remoteServer
+                              ? tr('rss.source_server_remote')
+                              : null,
+                        ),
                       _infoRow(tr('rss.feed_url'), feed.url, c),
                       if (feed.siteUrl.isNotEmpty)
                         _infoRow(tr('rss.website'), feed.siteUrl, c),
@@ -246,7 +263,32 @@ class _PubrssShareScreenState extends State<PubrssShareScreen> {
     );
   }
 
-  Widget _infoRow(String label, String value, AppColors c) {
+  /// 来源服务器的展示文案：域名，带非默认端口时一并显示。
+  String get _serverLabel {
+    final uri = Uri.tryParse(_server ?? '');
+    if (uri == null || uri.host.isEmpty) return _server ?? '';
+    return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
+  }
+
+  /// 两个服务地址是否同一来源：忽略大小写、结尾斜杠与默认端口。
+  static bool _sameOrigin(String a, String b) {
+    String norm(String value) {
+      var s = value.trim().toLowerCase();
+      while (s.endsWith('/')) {
+        s = s.substring(0, s.length - 1);
+      }
+      if (s.startsWith('https://') && s.endsWith(':443')) {
+        s = s.substring(0, s.length - 4);
+      } else if (s.startsWith('http://') && s.endsWith(':80')) {
+        s = s.substring(0, s.length - 3);
+      }
+      return s;
+    }
+
+    return norm(a) == norm(b);
+  }
+
+  Widget _infoRow(String label, String value, AppColors c, {String? note}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Column(
@@ -254,7 +296,27 @@ class _PubrssShareScreenState extends State<PubrssShareScreen> {
         children: [
           Text(label, style: TextStyle(fontSize: 12, color: c.faint)),
           const SizedBox(height: 4),
-          SelectableText(value, style: TextStyle(fontSize: 13, color: c.text)),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: SelectableText(
+                  value,
+                  style: TextStyle(fontSize: 13, color: c.text),
+                ),
+              ),
+              if (note != null) ...[
+                const SizedBox(width: 8),
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Text(
+                    note,
+                    style: TextStyle(fontSize: 11, color: c.faint),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ],
       ),
     );
