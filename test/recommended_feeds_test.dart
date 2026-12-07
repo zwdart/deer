@@ -87,6 +87,11 @@ Future<void> _pumpScreen(WidgetTester tester, RssController rss) async {
 Finder _dialogText(String text) =>
     find.descendant(of: find.byType(Dialog), matching: find.text(text));
 
+/// 按下标签定位输入框，不依赖字段顺序（弹框新增字段时不会误伤测试）。
+Finder _field(String label) => find.byWidgetPredicate(
+  (w) => w is TextField && w.decoration?.labelText == label,
+);
+
 /// 以桌面尺寸挂载资讯页（信息流 + 订阅两套视图）。
 Future<void> _pumpScreenOnRss(WidgetTester tester, RssController rss) async {
   tester.view.physicalSize = const Size(1280, 2600);
@@ -492,12 +497,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(_dialogText('公共源池接口'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField).at(0), ' ak-123 ');
-    await tester.enterText(find.byType(TextField).at(1), 'sk-456');
+    await tester.enterText(_field('服务地址'), ' https://rss.example.com ');
+    await tester.enterText(_field('AppKey'), ' ak-123 ');
+    await tester.enterText(_field('AppSecret'), 'sk-456');
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
     // 前后空白会被去掉，设置里不留脏数据。
+    expect(rss.settings.pubrssBaseUrl, 'https://rss.example.com');
     expect(rss.settings.appKey, 'ak-123');
     expect(rss.settings.appSecret, 'sk-456');
     expect(find.byType(Dialog), findsNothing);

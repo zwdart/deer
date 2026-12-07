@@ -20,3 +20,15 @@ beforeSettings { settings ->
         maven { url = googleMaven }
     }
 }
+
+// 工程级 buildscript：部分插件（如 android_file_picker 2.3.0）会把自己需要的
+// Kotlin / AGP 放在 build.gradle 的 buildscript.dependencies 里，并且只认它自己
+// 声明的 google() / mavenCentral()；settings 级的 pluginManagement 和根工程的
+// allprojects.repositories 都覆盖不到这条 classpath，于是仍然直连 Maven Central
+// 被 429 限流。这里在每个工程评估前把镜像插到 buildscript 仓库列表最前面。
+gradle.beforeProject { project ->
+    project.buildscript.repositories {
+        maven { url = centralMirror }
+        maven { url = googleMaven }
+    }
+}
