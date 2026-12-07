@@ -10,16 +10,74 @@ import '../core/rss_models.dart';
 /// 公共 RSS 源随机接口客户端。
 ///
 /// 对接 `GET /open/v1/pubrss-sources`，HMAC-SHA256 签名，返回管理员维护的公共 RSS 源池随机结果。
+/// 服务地址与凭据都由用户在设置里填写，代码里不保留环境相关的硬编码域名。
 /// 文档见 `docs/pubrss-api.md`。
 class PubrssClient {
-  static const String _base = 'https://www.dart.xin';
   static const String _path = '/open/v1/pubrss-sources';
 
   /// 接口凭据由用户在设置里填写，代码里不保留默认值；未配置时请求直接报错。
   final String appKey;
   final String appSecret;
 
-  const PubrssClient({required this.appKey, required this.appSecret});
+  /// 公共源池服务地址，如 `https://www.dart.xin`；结尾斜杠自动忽略。
+  final String baseUrl;
+
+  const PubrssClient({
+    required this.appKey,
+    required this.appSecret,
+    required this.baseUrl,
+  });
+
+  /// 去掉首尾空白与结尾斜杠后的服务地址。
+  String get origin => baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+
+  /// 扫码后按 rssid 读取公共源详情（公开只读，无需 AppKey/签名）。
+  ///
+  /// 接受 rssid 本身或完整分享 URL，只识别本站 `/pubrss/s/<rssid>` 形式。
+  Future<RecommendedFeed> fetchSharedSource(String input) async {
+    final rssid = parseShareRssid(input);
+    if (rssid == null) {
+      throw const PubrssException('无效的订阅源分享码');
+    }
+    final client = http.Client();
+    try {
+      final uri = Uri.parse('$origin/pubrss/s/$rssid/json');
+      final response = await client
+          .get(uri)
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 404) {
+        throw const PubrssException('该订阅源已下架');
+      }
+      if (response.statusCode != 200) {
+        throw PubrssException('HTTP ${response.statusCode}');
+      }
+      final body = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+      if (body['code'] != 0) {
+        throw PubrssException('API code=${body['code']}');
+      }
+      final data = body['data'] as Map<String, dynamic>? ?? const {};
+      return RecommendedFeed.fromJson(data);
+    } finally {
+      client.close();
+    }
+  }
+
+  /// 解析分享内容，命中 `/pubrss/s/<rssid>` 短链或纯 rssid 时返回 rssid。
+  ///
+  /// 不校验域名：二维码由服务端按其配置域名生成，扫码方只需按本地设置的服务
+  /// 地址取详情；限制域名会导致自建服务或域名调整后旧码全部失效。
+  static String? parseShareRssid(String raw) {
+    final value = raw.trim();
+    if (value.isEmpty) return null;
+    // 直接就是 rssid（12 位去歧义 base62）。
+    if (RegExp(r'^[A-HJ-NP-Za-km-z2-9]{12}$').hasMatch(value)) return value;
+    final uri = Uri.tryParse(value);
+    if (uri == null) return null;
+    if (uri.scheme != 'http' && uri.scheme != 'https') return null;
+    final match = RegExp(r'^/pubrss/s/([A-HJ-NP-Za-km-z2-9]{12})/?$')
+        .firstMatch(uri.path);
+    return match?.group(1);
+  }
 
   /// 拉取一批随机公共 RSS 源；返回条数由服务端 `pubrss_count` 配置决定（1–100）。
   ///
@@ -38,11 +96,18 @@ class PubrssClient {
   Future<PubrssResult> _fetchWith(http.Client client) async {
     final key = appKey.trim();
     final secret = appSecret.trim();
+    final base = origin;
+    if (base.isEmpty ||
+        (Uri.tryParse(base)?.scheme != 'http' &&
+            Uri.tryParse(base)?.scheme != 'https')) {
+      throw const PubrssException('公共源服务地址无效');
+    }
     if (key.isEmpty || secret.isEmpty) {
       throw PubrssException('pubrss AppKey/AppSecret 未配置');
     }
-    final uri = Uri.parse('$_base$_path');
-    final timestamp = (DateTime.now().millisecondsSinceEpoch ~/ 1000).toString();
+    final uri = Uri.parse('$base$_path');
+    final timestamp = (DateTime.now().millisecondsSinceEpoch ~/ 1000)
+        .toString();
     final nonce = _randomNonce();
 
     // payload = HTTP_METHOD + lastPathSegment + APP_KEY + TIMESTAMP + APP_SECRET + NONCE
@@ -59,9 +124,9 @@ class PubrssClient {
       'Accept': 'application/json',
     };
 
-    final response = await client.get(uri, headers: headers).timeout(
-          const Duration(seconds: 15),
-        );
+    final response = await client
+        .get(uri, headers: headers)
+        .timeout(const Duration(seconds: 15));
 
     if (response.statusCode != 200) {
       throw PubrssException('HTTP ${response.statusCode}: ${response.body}');
@@ -70,8 +135,7 @@ class PubrssClient {
     final body = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
     final code = body['code'];
     if (code != 0) {
-      throw PubrssException(
-          'API code=$code message=${body['message'] ?? ''}');
+      throw PubrssException('API code=$code message=${body['message'] ?? ''}');
     }
 
     final data = body['data'] as Map<String, dynamic>? ?? const {};
@@ -140,7 +204,7 @@ class PubrssResult {
 
 class PubrssException implements Exception {
   final String message;
-  PubrssException(this.message);
+  const PubrssException(this.message);
   @override
   String toString() => 'PubrssException: $message';
 }

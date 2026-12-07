@@ -13,7 +13,7 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>用于从相册选择图片并发送给局域网内的联系人。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>用于把聊天中的图片保存到相册。</string>
+	<string>用于把聊天中的图片和二维码海报保存到相册。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用于发现并连接同一局域网内的 zchat 设备，直接收发消息和文件。</string>
 	<key>NSAppTransportSecurity</key>

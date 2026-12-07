@@ -43,6 +43,9 @@ dependencies:
   mime: ^2.1.0
   crypto: ^3.0.8
   qr_flutter: ^4.1.0
+  # 纯 Dart 二维码解码：本地图片识别，覆盖 Windows/macOS/Linux/Android/iOS。
+  zxing2: ^0.2.4
+  image: ^4.3.0
   share_plus: ^13.3.1
   open_filex: ^5.0.0
   url_launcher: ^6.3.3
@@ -69,6 +72,7 @@ dependencies:
   # 7.1.0+ 的 macOS 代码使用 NWPath.isUltraConstrained，要求 Xcode 26.1.1；
   # CI 的 macos-15 runner 只有 Xcode 16.4，因此压在 7.0.0。
   connectivity_plus: 7.0.0
+  gal: ^3.0.1
 
 # 7.0.0 依赖 nm ^0.5.0（dbus ^0.7.0），与 wakelock_plus 所需的 dbus ^0.8.0 冲突；
 # nm 0.6.0 只升级了 dbus 约束并修复一处越界读取，API 未变，可安全覆盖。

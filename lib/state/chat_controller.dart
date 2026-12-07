@@ -171,6 +171,8 @@ class ChatController extends ChangeNotifier {
     await _startNode();
 
     if (settings.shareOnStart &&
+        !Platform.isAndroid &&
+        !Platform.isIOS &&
         (settings.shareDir.isNotEmpty || settings.uploadDir.isNotEmpty)) {
       await startShare(announce: false, quiet: true);
     }
@@ -1367,6 +1369,11 @@ class ChatController extends ChangeNotifier {
   }
 
   Future<void> startShare({bool announce = true, bool quiet = false}) async {
+    // 文件共享只在本机电脑上提供；手机端只作为接收方。
+    if (Platform.isAndroid || Platform.isIOS) {
+      _setToast(L10n.instance.tr('share.file_sharing_desktop_only'));
+      return;
+    }
     final s = share;
     if (s == null) return;
     final shareDir = await _validDir(settings.shareDir);

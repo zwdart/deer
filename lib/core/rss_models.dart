@@ -110,6 +110,10 @@ class RecommendedFeed {
   final String language;
   final String feedType;
 
+  /// 服务端公共源稳定分享标识与完整二维码链接；本地兜底精选为空。
+  final String rssid;
+  final String shareUrl;
+
   const RecommendedFeed(
     this.name,
     this.url, {
@@ -120,6 +124,8 @@ class RecommendedFeed {
     this.tags = '',
     this.language = '',
     this.feedType = '',
+    this.rssid = '',
+    this.shareUrl = '',
   });
 
   String get host => urlHost(url).isEmpty ? url : urlHost(url);
@@ -136,6 +142,8 @@ class RecommendedFeed {
       tags: (json['tags'] as String? ?? '').trim(),
       language: (json['language'] as String? ?? '').trim(),
       feedType: (json['feed_type'] as String? ?? '').trim(),
+      rssid: (json['rssid'] as String? ?? '').trim(),
+      shareUrl: (json['share_url'] as String? ?? '').trim(),
     );
   }
 }

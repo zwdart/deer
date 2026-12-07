@@ -1178,6 +1178,27 @@ class _NewsSection extends StatelessWidget {
                   rss.update((s) => s.keepDays = int.tryParse(value) ?? 0),
             ),
           ),
+          _ChoiceRow(
+            label: L10n.instance.tr('rss.qr_quality'),
+            child: AdaptiveSegmentedControl(
+              segments: [
+                AdaptiveSegment(
+                  'standard',
+                  L10n.instance.tr('rss.qr_quality_standard'),
+                ),
+                AdaptiveSegment(
+                  'high',
+                  L10n.instance.tr('rss.qr_quality_high'),
+                ),
+                AdaptiveSegment(
+                  'ultra',
+                  L10n.instance.tr('rss.qr_quality_ultra'),
+                ),
+              ],
+              selected: settings.qrImageQuality,
+              onChanged: (value) => rss.update((s) => s.qrImageQuality = value),
+            ),
+          ),
           InfoRow(
             label: L10n.instance.tr('ui.last_backup'),
             value: backup == null

@@ -1,28 +1,53 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:gal/gal.dart';
+import 'package:http/http.dart' as http;
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:provider/provider.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter/services.dart'
+    show Clipboard, ClipboardData, rootBundle;
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/i18n.dart';
+import '../../core/image_cache.dart';
 import '../../core/rss_models.dart';
+import '../../rss/pubrss_client.dart';
+import '../../services/qr_decode_service.dart';
 import '../../state/rss_controller.dart';
 import '../adaptive.dart';
+import '../screens/pubrss_share_screen.dart';
+import '../screens/qr_scanner_screen.dart';
 import '../theme.dart';
 import 'dialogs.dart';
 
-enum RssFeedAction { sync, readAll, info, moveToFolder, edit, pause, offline, clear, delete }
+enum RssFeedAction {
+  sync,
+  readAll,
+  info,
+  moveToFolder,
+  edit,
+  pause,
+  offline,
+  clear,
+  delete,
+}
 
 enum RssFolderAction { rename, members, delete }
 
 enum RssArticleAction { star, unread, original, copy, share, delete }
 
+enum _ScanSource { camera, image }
+
 enum RssMoreAction {
   newFolder,
+  scanFeed,
   importOpml,
   importCsv,
   exportOpml,
@@ -113,7 +138,10 @@ Future<T?> showRssSheet<T>({
 
 // ==================== 添加订阅 ====================
 
-Future<String?> showAddFeedSheet(BuildContext context, RssController rss) async {
+Future<String?> showAddFeedSheet(
+  BuildContext context,
+  RssController rss,
+) async {
   final title = await showRssSheet<String>(
     context: context,
     title: tr('rss.add_a_feed'),
@@ -155,7 +183,8 @@ class _AddFeedViewState extends State<_AddFeedView> {
     if (!mounted) return;
     if (feed == null) {
       setState(() => _busy = false);
-      final message = widget.rss.error ?? tr('device.could_not_add_it_check_the_url');
+      final message =
+          widget.rss.error ?? tr('device.could_not_add_it_check_the_url');
       widget.rss.clearError();
       showAppSnack(context, message);
       return;
@@ -274,8 +303,12 @@ Future<void> showFeedMenu(
       ),
       AdaptiveSheetAction(
         value: RssFeedAction.pause,
-        label: feed.syncEnabled ? tr('rss.pause_syncing') : tr('rss.resume_syncing'),
-        icon: feed.syncEnabled ? Icons.pause_circle_outline : Icons.play_circle_outline,
+        label: feed.syncEnabled
+            ? tr('rss.pause_syncing')
+            : tr('rss.resume_syncing'),
+        icon: feed.syncEnabled
+            ? Icons.pause_circle_outline
+            : Icons.play_circle_outline,
       ),
       AdaptiveSheetAction(
         value: RssFeedAction.offline,
@@ -319,6 +352,7 @@ Future<void> showFeedMenu(
         siteUrl: feed.siteUrl,
         category: feed.category,
         feedType: feed.feedType,
+        iconUrl: feed.iconUrl,
       );
     case RssFeedAction.moveToFolder:
       final target = await showMoveToFolderSheet(context, rss);
@@ -336,7 +370,10 @@ Future<void> showFeedMenu(
       final ok = await confirmAction(
         context,
         title: tr('rss.clear_articles'),
-        message: trf('rss.clear_saved_articles_from__arg_0__the_next_sync_refetches_them', [feed.title]),
+        message: trf(
+          'rss.clear_saved_articles_from__arg_0__the_next_sync_refetches_them',
+          [feed.title],
+        ),
       );
       if (ok) await rss.clearFeedArticles(id);
     case RssFeedAction.delete:
@@ -364,12 +401,15 @@ class _FeedEditorView extends StatefulWidget {
 }
 
 class _FeedEditorViewState extends State<_FeedEditorView> {
-  late final TextEditingController _title =
-      TextEditingController(text: widget.feed.title);
-  late final TextEditingController _url =
-      TextEditingController(text: widget.feed.url);
-  late final TextEditingController _site =
-      TextEditingController(text: widget.feed.siteUrl);
+  late final TextEditingController _title = TextEditingController(
+    text: widget.feed.title,
+  );
+  late final TextEditingController _url = TextEditingController(
+    text: widget.feed.url,
+  );
+  late final TextEditingController _site = TextEditingController(
+    text: widget.feed.siteUrl,
+  );
   late String _type = widget.feed.feedType;
 
   @override
@@ -423,7 +463,9 @@ class _FeedEditorViewState extends State<_FeedEditorView> {
         TextField(
           controller: _site,
           keyboardType: TextInputType.url,
-          decoration: InputDecoration(labelText: tr('device.site_url_optional')),
+          decoration: InputDecoration(
+            labelText: tr('device.site_url_optional'),
+          ),
         ),
         const SizedBox(height: 14),
         Text(
@@ -588,7 +630,11 @@ class _FolderMembersViewState extends State<_FolderMembersView> {
               }),
               controlAffinity: ListTileControlAffinity.leading,
               dense: true,
-              title: Text(feed.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+              title: Text(
+                feed.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               subtitle: Text(
                 feed.hostName,
                 style: TextStyle(fontSize: 11.5, color: c.faint),
@@ -658,7 +704,11 @@ class _MoveToFolderView extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
               dense: true,
               leading: Icon(Icons.folder_outlined, size: 20, color: c.accent),
-              title: Text(folder.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              title: Text(
+                folder.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               subtitle: Text(
                 trf('rss.arg_0__feeds', [folder.sourceCount]),
                 style: TextStyle(fontSize: 11.5, color: c.faint),
@@ -732,7 +782,9 @@ Future<RssArticleAction?> showArticleMenu(
       await rss.setRead(article, read: !article.isRead);
     case RssArticleAction.copy:
       await Clipboard.setData(
-        ClipboardData(text: article.link.isEmpty ? article.title : article.link),
+        ClipboardData(
+          text: article.link.isEmpty ? article.title : article.link,
+        ),
       );
     case RssArticleAction.share:
       await SharePlus.instance.share(
@@ -759,10 +811,600 @@ Future<RssArticleAction?> showArticleMenu(
 Future<void> openInBrowser(BuildContext context, String url) async {
   final uri = Uri.tryParse(url);
   if (uri == null || !uri.hasScheme) {
-    if (context.mounted) showAppSnack(context, tr('ui.no_source_link_available'));
+    if (context.mounted) {
+      showAppSnack(context, tr('ui.no_source_link_available'));
+    }
     return;
   }
   await launchUrl(uri, mode: LaunchMode.externalApplication);
+}
+
+// ==================== 订阅源二维码 ====================
+
+const _qrInk = Color(0xFF111111);
+const _qrMuted = Color(0xFF9AA0AA);
+
+Future<ui.Image> _loadAssetUiImage(String asset) async {
+  final data = await rootBundle.load(asset);
+  final codec = await ui.instantiateImageCodec(
+    data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+  );
+  final frame = await codec.getNextFrame();
+  return frame.image;
+}
+
+/// 下载并解码订阅源图标；无 URL、非 http(s) 或加载失败时返回 null，调用方回退到文字。
+Future<ui.Image?> _loadQrIconImage(String iconUrl) async {
+  final trimmed = iconUrl.trim();
+  if (trimmed.isEmpty) return null;
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+    return null;
+  }
+  try {
+    final response = await http
+        .get(uri, headers: {'User-Agent': 'deer-rss'})
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200 || response.bodyBytes.isEmpty) return null;
+    final codec = await ui.instantiateImageCodec(response.bodyBytes);
+    return (await codec.getNextFrame()).image;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// 参考公众号关注卡：纯白底、圆形品牌字标、居中的大二维码、底部浅灰提示。
+/// 用 dart:ui 直接绘制而非截屏，高分屏依然清晰。
+Future<Uint8List> _renderQrCard({
+  required String url,
+  required String name,
+  required String rssid,
+  String iconUrl = '',
+  double scale = 1.0,
+}) async {
+  const width = 720.0;
+  const height = 960.0;
+  const qrSize = 540.0;
+  const logoSize = 84.0;
+
+  final qr = await QrPainter(
+    data: url,
+    version: QrVersions.auto,
+    errorCorrectionLevel: QrErrorCorrectLevel.H,
+    eyeStyle: const QrEyeStyle(
+      eyeShape: QrEyeShape.square,
+      color: _qrInk,
+    ),
+    dataModuleStyle: const QrDataModuleStyle(
+      dataModuleShape: QrDataModuleShape.square,
+      color: _qrInk,
+    ),
+  ).toImage(qrSize * scale);
+  final iconImage = await _loadQrIconImage(iconUrl);
+  final deerLogo = await _loadAssetUiImage('assets/icon.png');
+
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder)..scale(scale);
+
+  // 纯白背景。
+  canvas.drawRect(
+    Rect.fromLTWH(0, 0, width, height),
+    ui.Paint()..color = Colors.white,
+  );
+
+  void text(
+    String value, {
+    required double top,
+    required double fontSize,
+    required ui.FontWeight weight,
+    required Color color,
+    double left = 0,
+    double maxWidth = width,
+    ui.TextAlign align = ui.TextAlign.center,
+  }) {
+    final builder =
+        ui.ParagraphBuilder(
+          ui.ParagraphStyle(
+            fontSize: fontSize,
+            fontWeight: weight,
+            textAlign: align,
+            maxLines: 1,
+            ellipsis: '…',
+          ),
+        )..pushStyle(
+          ui.TextStyle(color: color, fontSize: fontSize, fontWeight: weight),
+        );
+    builder.addText(value);
+    final paragraph = builder.build()
+      ..layout(ui.ParagraphConstraints(width: maxWidth));
+    canvas.drawParagraph(paragraph, ui.Offset(left, top));
+  }
+
+  // 按段落实际高度居中，避免中文默认行高导致字标看起来偏下。
+  void centeredText(
+    String value, {
+    required double centerY,
+    required double fontSize,
+    required ui.FontWeight weight,
+    required Color color,
+    required double left,
+    required double maxWidth,
+  }) {
+    final builder =
+        ui.ParagraphBuilder(
+          ui.ParagraphStyle(
+            fontSize: fontSize,
+            fontWeight: weight,
+            textAlign: ui.TextAlign.center,
+            maxLines: 1,
+            ellipsis: '…',
+          ),
+        )..pushStyle(
+          ui.TextStyle(color: color, fontSize: fontSize, fontWeight: weight),
+        );
+    builder.addText(value);
+    final paragraph = builder.build()
+      ..layout(ui.ParagraphConstraints(width: maxWidth));
+    canvas.drawParagraph(
+      paragraph,
+      ui.Offset(left, centerY - paragraph.height / 2),
+    );
+  }
+
+  void drawCircleImage(
+    ui.Image image,
+    Offset center,
+    double radius,
+  ) {
+    final side = image.width < image.height
+        ? image.width.toDouble()
+        : image.height.toDouble();
+    final src = Rect.fromCenter(
+      center: Offset(image.width / 2, image.height / 2),
+      width: side,
+      height: side,
+    );
+    final dst = Rect.fromCircle(center: center, radius: radius);
+    canvas.save();
+    canvas.clipPath(ui.Path()..addOval(dst));
+    canvas.drawImageRect(
+      image,
+      src,
+      dst,
+      ui.Paint()..filterQuality = ui.FilterQuality.high,
+    );
+    canvas.restore();
+  }
+
+  final title = name.trim().isEmpty ? '订阅源' : name.trim();
+  final avatarText = title.characters.first.toUpperCase();
+  const avatarTop = 72.0;
+  const avatarLeft = 100.0;
+
+  // 顶部品牌头像：优先订阅源图标，缺失时回退到白色字标。
+  final avatarCenter = Offset(avatarLeft + logoSize / 2, avatarTop + logoSize / 2);
+  if (iconImage != null) {
+    canvas.drawCircle(
+      avatarCenter,
+      logoSize / 2,
+      ui.Paint()..color = Colors.white,
+    );
+    drawCircleImage(iconImage, avatarCenter, logoSize / 2);
+  } else {
+    canvas.drawCircle(
+      avatarCenter,
+      logoSize / 2,
+      ui.Paint()..color = _qrInk,
+    );
+    centeredText(
+      avatarText,
+      centerY: avatarCenter.dy,
+      fontSize: 46,
+      weight: ui.FontWeight.w700,
+      color: Colors.white,
+      left: avatarLeft,
+      maxWidth: logoSize,
+    );
+  }
+
+  // 名称 + 应用 logo（直接画在文字右侧）。
+  final nameStyle = ui.ParagraphBuilder(
+    ui.ParagraphStyle(
+      fontSize: 40,
+      fontWeight: ui.FontWeight.w600,
+      textAlign: ui.TextAlign.left,
+    ),
+  )..pushStyle(
+    ui.TextStyle(color: _qrInk, fontSize: 40, fontWeight: ui.FontWeight.w600),
+  );
+  nameStyle.addText(title);
+  final nameParagraph = nameStyle.build()
+    ..layout(const ui.ParagraphConstraints(width: width - 260));
+  final nameLeft = avatarLeft + logoSize + 26;
+  final nameWidth = nameParagraph.maxIntrinsicWidth.clamp(0.0, 420.0);
+  canvas.drawParagraph(nameParagraph, ui.Offset(nameLeft, avatarTop + 14));
+  const headerLogoSize = 36.0;
+  final headerLogoLeft = nameLeft + nameWidth + 18;
+  final headerLogoTop =
+      avatarTop + 14 + (nameParagraph.height - headerLogoSize) / 2;
+  canvas.drawImageRect(
+    deerLogo,
+    Rect.fromLTWH(
+      0,
+      0,
+      deerLogo.width.toDouble(),
+      deerLogo.height.toDouble(),
+    ),
+    Rect.fromLTWH(
+      headerLogoLeft,
+      headerLogoTop,
+      headerLogoSize,
+      headerLogoSize,
+    ),
+    ui.Paint()..filterQuality = ui.FilterQuality.high,
+  );
+
+  // 中部二维码：白底方形，绘制到卡片内。
+  const qrLeft = (width - qrSize) / 2;
+  const qrTop = 236.0;
+  canvas.drawImageRect(
+    qr,
+    Rect.fromLTWH(0, 0, qr.width.toDouble(), qr.height.toDouble()),
+    const Rect.fromLTWH(qrLeft, qrTop, qrSize, qrSize),
+    ui.Paint()..filterQuality = ui.FilterQuality.high,
+  );
+
+  // 二维码中心黑色圆形 logo，白色字标。
+  final center = qrLeft + qrSize / 2;
+  final centerY = qrTop + qrSize / 2;
+  // 图标与文字共用同一尺寸：内圆 36，白底 41，只留一圈细间隔。
+  const centerLogoRadius = 36.0;
+  const centerBadgeRadius = centerLogoRadius + 5.0;
+  canvas.drawCircle(
+    Offset(center, centerY),
+    centerBadgeRadius,
+    ui.Paint()..color = Colors.white,
+  );
+  if (iconImage != null) {
+    drawCircleImage(
+      iconImage,
+      Offset(center, centerY),
+      centerLogoRadius,
+    );
+  } else {
+    canvas.drawCircle(
+      Offset(center, centerY),
+      centerLogoRadius,
+      ui.Paint()..color = _qrInk,
+    );
+    centeredText(
+      avatarText,
+      centerY: centerY,
+      fontSize: 32,
+      weight: ui.FontWeight.w700,
+      color: Colors.white,
+      left: center - centerLogoRadius,
+      maxWidth: centerLogoRadius * 2,
+    );
+  }
+
+  // 底部浅灰提示文案。
+  text(
+    tr('rss.qr_follow_hint'),
+    top: 800,
+    fontSize: 26,
+    weight: ui.FontWeight.w400,
+    color: _qrMuted,
+  );
+  if (rssid.isNotEmpty) {
+    text(
+      rssid,
+      top: 844,
+      fontSize: 18,
+      weight: ui.FontWeight.w500,
+      color: const Color(0xFFC2C6CD),
+    );
+  }
+
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(
+    (width * scale).round(),
+    (height * scale).round(),
+  );
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  if (data == null) throw const PubrssException('二维码生成失败');
+  return Uint8List.fromList(
+    data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+  );
+}
+
+/// 把订阅源分享二维码导出为一张带名称与编号的海报 PNG。
+///
+/// 手机端直接写入系统相册；桌面端弹保存对话框，取消时回退到应用导出目录。
+Future<void> _saveQrImage(
+  BuildContext context, {
+  required String name,
+  required String url,
+  String rssid = '',
+  String iconUrl = '',
+}) async {
+  final rss = context.read<RssController>();
+  try {
+    final bytes = await _renderQrCard(
+      url: url,
+      name: name,
+      rssid: rssid,
+      iconUrl: iconUrl,
+      scale: rss.settings.qrImageScale,
+    );
+    final safe = name.replaceAll(RegExp(r'[\\/:*?"<>|\s]+'), '').trim();
+    final baseName = 'deer-qr-${safe.isEmpty ? 'feed' : safe}';
+
+    if (AppPlatform.isMobile) {
+      // gal 会根据图片字节自动补扩展名，传入的名字不要带 .png。
+      await Gal.putImageBytes(bytes, name: baseName);
+      if (context.mounted) {
+        showAppSnack(context, tr('rss.qr_saved_to_gallery'));
+      }
+      return;
+    }
+
+    final fileName = '$baseName.png';
+    Uri? target;
+    try {
+      target = await FilePicker.saveFile(
+        fileName: fileName,
+        bytes: bytes,
+        mimeType: 'image/png',
+        dialogTitle: tr('rss.save_qr_code'),
+      );
+    } catch (_) {
+      target = null;
+    }
+    late String saved;
+    if (target == null) {
+      saved = await rss.writeBinaryFile(fileName, bytes);
+    } else {
+      saved = target.scheme == 'file' ? target.toFilePath() : target.path;
+    }
+    if (context.mounted) {
+      await showFileReadyDialog(
+        context,
+        title: tr('rss.qr_saved'),
+        path: saved,
+        sharePath: saved,
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      showAppSnack(context, trf('ui.could_not_write__arg_0', ['$e']));
+    }
+  }
+}
+
+/// 展示订阅源分享二维码：白色海报式布局 + 底部复制/保存/分享按钮。
+Future<void> showFeedQrDialog(
+  BuildContext context, {
+  required String name,
+  required String url,
+  String rssid = '',
+  String iconUrl = '',
+}) {
+  final title = name.trim().isEmpty ? tr('rss.feed') : name.trim();
+  final avatarText = title.characters.first.toUpperCase();
+
+  Widget textAvatar(double size, double fontSize) {
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        color: _qrInk,
+        shape: BoxShape.circle,
+      ),
+      child: Text(
+        avatarText,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: fontSize,
+          fontWeight: FontWeight.w700,
+          height: 1,
+        ),
+      ),
+    );
+  }
+
+  Widget feedAvatar(double size, double fontSize) {
+    final icon = iconUrl.trim();
+    if (icon.isEmpty) return textAvatar(size, fontSize);
+    return SizedBox(
+      width: size,
+      height: size,
+      child: ClipOval(
+        child: CachedNetworkImage(
+          imageUrl: icon,
+          cacheManager: ImageCacheService.instance.manager,
+          fit: BoxFit.cover,
+          placeholder: (_, _) => textAvatar(size, fontSize),
+          errorWidget: (_, _, _) => textAvatar(size, fontSize),
+        ),
+      ),
+    );
+  }
+
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) {
+      return Dialog(
+        backgroundColor: Colors.white,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 26, 24, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                // 顶部品牌行：圆形字标/图标 + 名称 + 应用 logo。
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    feedAvatar(44, 24),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _qrInk,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                          height: 1,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: Image.asset(
+                        'assets/icon.png',
+                        width: 22,
+                        height: 22,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 22),
+                // 中央二维码：叠加与导出图片一致的圆形字标。
+                Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    QrImageView(
+                      data: url,
+                      version: QrVersions.auto,
+                      errorCorrectionLevel: QrErrorCorrectLevel.H,
+                      size: 226,
+                      backgroundColor: Colors.white,
+                      eyeStyle: const QrEyeStyle(
+                        eyeShape: QrEyeShape.square,
+                        color: _qrInk,
+                      ),
+                      dataModuleStyle: const QrDataModuleStyle(
+                        dataModuleShape: QrDataModuleShape.square,
+                        color: _qrInk,
+                      ),
+                    ),
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.08),
+                            blurRadius: 6,
+                          ),
+                        ],
+                      ),
+                      alignment: Alignment.center,
+                      child: feedAvatar(42, 24),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  tr('rss.qr_follow_hint'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 13, color: _qrMuted),
+                ),
+                if (rssid.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SelectableText(
+                        rssid,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFFB8BEC8),
+                          fontFeatures: [FontFeature.tabularFigures()],
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                      InkWell(
+                        onTap: () async {
+                          await Clipboard.setData(ClipboardData(text: rssid));
+                          if (dialogContext.mounted) {
+                            showAppSnack(dialogContext, tr('ui.copied'));
+                          }
+                        },
+                        borderRadius: BorderRadius.circular(6),
+                        child: const Padding(
+                          padding: EdgeInsets.all(4),
+                          child: Icon(
+                            Icons.copy,
+                            size: 13,
+                            color: _qrMuted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: url));
+                          if (dialogContext.mounted) {
+                            showAppSnack(dialogContext, tr('ui.copied'));
+                          }
+                        },
+                        icon: const Icon(Icons.copy, size: 16),
+                        label: Text(tr('ui.copy')),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          Navigator.pop(dialogContext);
+                          await _saveQrImage(
+                            context,
+                            name: name,
+                            url: url,
+                            rssid: rssid,
+                            iconUrl: iconUrl,
+                          );
+                        },
+                        icon: const Icon(Icons.save_outlined, size: 16),
+                        label: Text(tr('ui.save')),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        onPressed: () =>
+                            SharePlus.instance.share(ShareParams(text: url)),
+                        icon: const Icon(Icons.share_outlined, size: 16),
+                        label: Text(tr('ui.share')),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 // ==================== 订阅源详情 ====================
@@ -779,6 +1421,9 @@ Future<void> showFeedDetailsDialog(
   String tags = '',
   String language = '',
   String feedType = '',
+  String rssid = '',
+  String shareUrl = '',
+  String iconUrl = '',
 }) {
   return showDialog<void>(
     context: context,
@@ -791,6 +1436,9 @@ Future<void> showFeedDetailsDialog(
       tags: tags,
       language: language,
       feedType: feedType,
+      rssid: rssid,
+      shareUrl: shareUrl,
+      iconUrl: iconUrl,
     ),
   );
 }
@@ -804,6 +1452,9 @@ class _FeedDetailsDialog extends StatefulWidget {
   final String tags;
   final String language;
   final String feedType;
+  final String rssid;
+  final String shareUrl;
+  final String iconUrl;
 
   const _FeedDetailsDialog({
     required this.name,
@@ -814,6 +1465,9 @@ class _FeedDetailsDialog extends StatefulWidget {
     this.tags = '',
     this.language = '',
     this.feedType = '',
+    this.rssid = '',
+    this.shareUrl = '',
+    this.iconUrl = '',
   });
 
   @override
@@ -952,7 +1606,11 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
                   const SizedBox(height: 14),
                   SelectableText(
                     description,
-                    style: TextStyle(fontSize: 13, height: 1.55, color: c.muted),
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.55,
+                      color: c.muted,
+                    ),
                   ),
                 ],
                 Divider(color: c.border, height: 30),
@@ -1001,10 +1659,23 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
+                      if (widget.shareUrl.isNotEmpty)
+                        OutlinedButton.icon(
+                          onPressed: () => showFeedQrDialog(
+                            context,
+                            name: widget.name,
+                            url: widget.shareUrl,
+                            rssid: widget.rssid,
+                            iconUrl: widget.iconUrl,
+                          ),
+                          icon: const Icon(Icons.qr_code, size: 16),
+                          label: Text(tr('rss.qr_code')),
+                        ),
                       if (existing != null)
                         OutlinedButton.icon(
-                          onPressed:
-                              _busy ? null : () => _unsubscribe(rss, existing),
+                          onPressed: _busy
+                              ? null
+                              : () => _unsubscribe(rss, existing),
                           icon: _busy
                               ? const SizedBox(
                                   width: 14,
@@ -1337,6 +2008,12 @@ Future<RssMoreAction?> showRssMoreMenu(
         section: tr('rss.tools_group_subscriptions'),
       ),
       AdaptiveSheetAction(
+        value: RssMoreAction.scanFeed,
+        label: tr('rss.scan_feed_title'),
+        icon: Icons.qr_code_scanner,
+        section: tr('rss.tools_group_subscriptions'),
+      ),
+      AdaptiveSheetAction(
         value: RssMoreAction.importOpml,
         label: tr('rss.import_opml'),
         icon: Icons.rss_feed_outlined,
@@ -1390,8 +2067,14 @@ Future<RssMoreAction?> showRssMoreMenu(
   if (!context.mounted) return action;
   switch (action) {
     case RssMoreAction.newFolder:
-      final name = await promptText(context, title: tr('rss.new_folder'), label: tr('ui.name'));
+      final name = await promptText(
+        context,
+        title: tr('rss.new_folder'),
+        label: tr('ui.name'),
+      );
       if (name != null && name.isNotEmpty) await rss.createFolder(name);
+    case RssMoreAction.scanFeed:
+      await _scanFeed(context);
     case RssMoreAction.importOpml:
       await _importFile(context, rss, false);
     case RssMoreAction.importCsv:
@@ -1408,7 +2091,9 @@ Future<RssMoreAction?> showRssMoreMenu(
       final ok = await confirmAction(
         context,
         title: tr('ui.mark_everything_read'),
-        message: trf('ui.mark__arg_0__unread_articles_as_read', [rss.totalUnread]),
+        message: trf('ui.mark__arg_0__unread_articles_as_read', [
+          rss.totalUnread,
+        ]),
       );
       if (ok) await rss.markAllRead();
     case RssMoreAction.clearHistory:
@@ -1428,6 +2113,50 @@ Future<RssMoreAction?> showRssMoreMenu(
   return action;
 }
 
+/// 扫码关注订阅源入口：移动端可选摄像头扫码，所有平台均可从本地图片识别。
+Future<void> _scanFeed(BuildContext context) async {
+  final List<AdaptiveSheetAction<_ScanSource>> actions = [
+    if (AppPlatform.isMobile)
+      AdaptiveSheetAction(
+        value: _ScanSource.camera,
+        label: tr('rss.scan_from_camera'),
+        icon: Icons.camera_alt_outlined,
+      ),
+    AdaptiveSheetAction(
+      value: _ScanSource.image,
+      label: tr('rss.scan_from_image'),
+      icon: Icons.image_outlined,
+    ),
+  ];
+  final source = await showAdaptiveActionSheet<_ScanSource>(
+    context,
+    title: tr('rss.scan_feed_title'),
+    actions: actions,
+  );
+  if (source == null || !context.mounted) return;
+
+  String? raw;
+  if (source == _ScanSource.camera) {
+    raw = await Navigator.of(context)
+        .push<String>(adaptivePageRoute(const QrScannerScreen()));
+  } else {
+    final picked = await FilePicker.pickFiles(type: FileType.image);
+    final path = picked.isEmpty ? null : picked.first.path;
+    if (path != null) raw = await QrDecodeService.decodeFile(path);
+  }
+  if (!context.mounted) return;
+  if (raw == null || raw.trim().isEmpty) {
+    showAppSnack(context, tr('rss.no_qr_found'));
+    return;
+  }
+  if (PubrssClient.parseShareRssid(raw) == null) {
+    showAppSnack(context, tr('rss.scan_invalid_code'));
+    return;
+  }
+  await Navigator.of(context)
+      .push<void>(adaptivePageRoute(PubrssShareScreen(raw: raw)));
+}
+
 Future<void> _importFile(
   BuildContext context,
   RssController rss,
@@ -1443,13 +2172,19 @@ Future<void> _importFile(
   try {
     text = await File(path).readAsString();
   } catch (e) {
-    if (context.mounted) showAppSnack(context, trf('ui.could_not_read_the_file__arg_0', ['$e']));
+    if (context.mounted) {
+      showAppSnack(context, trf('ui.could_not_read_the_file__arg_0', ['$e']));
+    }
     return;
   }
-  final (added, folders) =
-      csv ? await rss.importCsv(text) : await rss.importOpml(text);
+  final (added, folders) = csv
+      ? await rss.importCsv(text)
+      : await rss.importOpml(text);
   if (!context.mounted) return;
-  showAppSnack(context, trf('rss.added__arg_0__feeds_and__arg_1__folders', [added, folders]));
+  showAppSnack(
+    context,
+    trf('rss.added__arg_0__feeds_and__arg_1__folders', [added, folders]),
+  );
 }
 
 Future<void> _exportFile(
@@ -1475,7 +2210,9 @@ Future<void> _exportFile(
     try {
       saved = await rss.writeExport(filename, content);
     } catch (e) {
-      if (context.mounted) showAppSnack(context, trf('ui.could_not_write__arg_0', ['$e']));
+      if (context.mounted) {
+        showAppSnack(context, trf('ui.could_not_write__arg_0', ['$e']));
+      }
       return;
     }
   } else {
@@ -1509,7 +2246,11 @@ Future<void> _clearHistory(BuildContext context, RssController rss) async {
     actions: [
       AdaptiveSheetAction(value: '7', label: tr('ui.keep_the_last_7_days')),
       AdaptiveSheetAction(value: '30', label: tr('ui.keep_the_last_30_days')),
-      AdaptiveSheetAction(value: 'all', label: tr('ui.clear_all'), destructive: true),
+      AdaptiveSheetAction(
+        value: 'all',
+        label: tr('ui.clear_all'),
+        destructive: true,
+      ),
     ],
   );
   if (option == null) return;
@@ -1518,24 +2259,30 @@ Future<void> _clearHistory(BuildContext context, RssController rss) async {
     final removed = await rss.clearHistory(
       before: DateTime.now().subtract(Duration(days: days)),
     );
-    if (context.mounted) showAppSnack(context, trf('ui.removed__arg_0__articles', [removed]));
+    if (context.mounted) {
+      showAppSnack(context, trf('ui.removed__arg_0__articles', [removed]));
+    }
     return;
   }
   if (!context.mounted) return;
   final ok = await confirmAction(
     context,
     title: tr('ui.clear_all'),
-    message: tr('rss.deletes_every_saved_article_the_next_sync_fetches_them_again'),
+    message: tr(
+      'rss.deletes_every_saved_article_the_next_sync_fetches_them_again',
+    ),
     destructive: true,
   );
   if (!ok) return;
   final removed = await rss.clearHistory();
-  if (context.mounted) showAppSnack(context, trf('ui.removed__arg_0__articles', [removed]));
+  if (context.mounted) {
+    showAppSnack(context, trf('ui.removed__arg_0__articles', [removed]));
+  }
 }
 
 // ==================== 公共源池接口凭据 ====================
 
-/// 设置页的统一入口：填写公共源池接口的 AppKey / AppSecret。
+/// 设置页的统一入口：填写公共源池接口的服务地址与 AppKey / AppSecret。
 /// 代码里不再内置凭据，未填写时推荐页请求会直接失败并回退本地精选。
 Future<bool> showPubrssCredentialsDialog(BuildContext context) async {
   final saved = await showRssSheet<bool>(
@@ -1554,6 +2301,7 @@ class _PubrssCredentialsView extends StatefulWidget {
 }
 
 class _PubrssCredentialsViewState extends State<_PubrssCredentialsView> {
+  late final TextEditingController _base;
   late final TextEditingController _key;
   late final TextEditingController _secret;
   bool _busy = false;
@@ -1562,12 +2310,14 @@ class _PubrssCredentialsViewState extends State<_PubrssCredentialsView> {
   void initState() {
     super.initState();
     final settings = context.read<RssController>().settings;
+    _base = TextEditingController(text: settings.pubrssBaseUrl);
     _key = TextEditingController(text: settings.appKey);
     _secret = TextEditingController(text: settings.appSecret);
   }
 
   @override
   void dispose() {
+    _base.dispose();
     _key.dispose();
     _secret.dispose();
     super.dispose();
@@ -1578,6 +2328,7 @@ class _PubrssCredentialsViewState extends State<_PubrssCredentialsView> {
     setState(() => _busy = true);
     final rss = context.read<RssController>();
     await rss.update((s) {
+      s.pubrssBaseUrl = _base.text.trim();
       s.appKey = _key.text.trim();
       s.appSecret = _secret.text.trim();
     });
@@ -1598,8 +2349,20 @@ class _PubrssCredentialsViewState extends State<_PubrssCredentialsView> {
         ),
         const SizedBox(height: 14),
         TextField(
-          controller: _key,
+          controller: _base,
           autofocus: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          keyboardType: TextInputType.url,
+          decoration: InputDecoration(
+            labelText: tr('rss.pool_base_url'),
+            hintText: 'https://www.dart.xin',
+            hintStyle: TextStyle(color: c.faint),
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _key,
           autocorrect: false,
           enableSuggestions: false,
           decoration: InputDecoration(

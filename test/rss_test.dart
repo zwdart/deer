@@ -56,14 +56,12 @@ void main() {
     });
 
     test('falls back to inline images and strips tags for the summary', () {
-      final feed = RssParser.parse(
-        '''
+      final feed = RssParser.parse('''
 <rss version="2.0"><channel><title>t</title>
 <item><title>a</title><link>https://e.com/a</link>
 <description>&lt;p&gt;看这里 &lt;img src="https://e.com/p.png"&gt;&lt;/p&gt;</description>
 </item></channel></rss>
-''',
-      );
+''');
       final article = feed!.articles.single;
       expect(article.imageUrl, 'https://e.com/p.png');
       expect(article.summary, '看这里');
@@ -71,8 +69,7 @@ void main() {
     });
 
     test('reads Atom entries with alternate link and author name', () {
-      final feed = RssParser.parse(
-        '''
+      final feed = RssParser.parse('''
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>Notes</title>
   <link rel="self" href="https://blog.example.com/atom"/>
@@ -87,9 +84,7 @@ void main() {
     <content type="html">&lt;p&gt;Body&lt;/p&gt;</content>
   </entry>
 </feed>
-''',
-        baseUrl: 'https://blog.example.com/feed/atom',
-      );
+''', baseUrl: 'https://blog.example.com/feed/atom');
       expect(feed!.feedType, 'atom');
       expect(feed.siteUrl, 'https://blog.example.com');
       final article = feed.articles.single;
@@ -101,24 +96,26 @@ void main() {
     });
 
     test('reads JSON Feed 1.1 items', () {
-      final feed = RssParser.parse(jsonEncode({
-        'version': 'https://jsonfeed.org/version/1.1',
-        'title': 'Daily',
-        'home_page_url': 'https://daily.example',
-        'items': [
-          {
-            'url': 'https://daily.example/1',
-            'title': 'One',
-            'content_html': '<p>Hi</p>',
-            'image': 'https://daily.example/1.png',
-            'date_published': '2025-11-23T00:00:00Z',
-            'authors': [
-              {'name': 'Wang'}
-            ],
-          },
-          {'id': '2', 'content_text': 'Plain only'},
-        ],
-      }));
+      final feed = RssParser.parse(
+        jsonEncode({
+          'version': 'https://jsonfeed.org/version/1.1',
+          'title': 'Daily',
+          'home_page_url': 'https://daily.example',
+          'items': [
+            {
+              'url': 'https://daily.example/1',
+              'title': 'One',
+              'content_html': '<p>Hi</p>',
+              'image': 'https://daily.example/1.png',
+              'date_published': '2025-11-23T00:00:00Z',
+              'authors': [
+                {'name': 'Wang'},
+              ],
+            },
+            {'id': '2', 'content_text': 'Plain only'},
+          ],
+        }),
+      );
       expect(feed!.feedType, 'json');
       expect(feed.articles.length, 2);
       expect(feed.articles.first.title, 'One');
@@ -128,20 +125,22 @@ void main() {
     });
 
     test('keeps RFC 822 numeric timezone offsets', () {
-      final feed = RssParser.parse(
-        '''
+      final feed = RssParser.parse('''
 <rss><channel><title>t</title>
 <item><title>a</title><link>https://e.com/a</link>
 <pubDate>Wed, 02 Dec 2026 10:34:23 +0800</pubDate></item>
 <item><title>b</title><link>https://e.com/b</link>
 <pubDate>Wed, 02 Dec 2026 10:34:23 -0500</pubDate></item>
 </channel></rss>
-''',
+''');
+      expect(
+        feed!.articles.first.publishedAt!.toUtc(),
+        DateTime.utc(2026, 12, 2, 2, 34, 23),
       );
-      expect(feed!.articles.first.publishedAt!.toUtc(),
-          DateTime.utc(2026, 12, 2, 2, 34, 23));
-      expect(feed.articles.last.publishedAt!.toUtc(),
-          DateTime.utc(2026, 12, 2, 15, 34, 23));
+      expect(
+        feed.articles.last.publishedAt!.toUtc(),
+        DateTime.utc(2026, 12, 2, 15, 34, 23),
+      );
     });
 
     test('rejects bodies that are not feeds', () {
@@ -155,7 +154,9 @@ void main() {
         RssParser.maxArticlesPerFeed + 5,
         (i) => '<item><title>$i</title><link>https://e.com/$i</link></item>',
       ).join();
-      final feed = RssParser.parse('<rss><channel><title>t</title>$items</channel></rss>');
+      final feed = RssParser.parse(
+        '<rss><channel><title>t</title>$items</channel></rss>',
+      );
       expect(feed!.articles.length, RssParser.maxArticlesPerFeed);
     });
   });
@@ -167,7 +168,9 @@ void main() {
     });
 
     test('prefers the xml declaration over a latin-1 default', () {
-      final bytes = Uint8List.fromList(utf8.encode('<?xml version="1.0" encoding="UTF-8"?><rss>中文</rss>'));
+      final bytes = Uint8List.fromList(
+        utf8.encode('<?xml version="1.0" encoding="UTF-8"?><rss>中文</rss>'),
+      );
       final text = RssFetcher.decodeBody(bytes, null);
       expect(text, contains('中文'));
     });
@@ -175,21 +178,33 @@ void main() {
 
   group('RssExchange', () {
     test('exports nested folders and reads them back', () {
-      final tech = FeedSource(id: 1, title: 'Tech', url: 'https://e.com/tech.xml');
-      final news = FeedSource(id: 2, title: 'News', url: 'https://e.com/news.xml');
-      final loose = FeedSource(id: 3, title: 'Loose', url: 'https://e.com/loose.xml');
-      final folder = RssFolder(id: 10, name: '科技');
-      final opml = RssExchange.exportOpml(
-        [tech, news, loose],
-        [folder],
-        {10: [tech, news]},
+      final tech = FeedSource(
+        id: 1,
+        title: 'Tech',
+        url: 'https://e.com/tech.xml',
       );
+      final news = FeedSource(
+        id: 2,
+        title: 'News',
+        url: 'https://e.com/news.xml',
+      );
+      final loose = FeedSource(
+        id: 3,
+        title: 'Loose',
+        url: 'https://e.com/loose.xml',
+      );
+      final folder = RssFolder(id: 10, name: '科技');
+      final opml = RssExchange.exportOpml([tech, news, loose], [folder], {
+        10: [tech, news],
+      });
       expect(opml, contains('<opml version="2.0">'));
       final parsed = RssExchange.parseOpml(opml);
       expect(parsed.sources.length, 3);
       expect(parsed.folders.map((f) => f.name), containsAll(['科技']));
-      expect(parsed.folders.firstWhere((f) => f.name == '科技').urls,
-          containsAll(['https://e.com/tech.xml', 'https://e.com/news.xml']));
+      expect(
+        parsed.folders.firstWhere((f) => f.name == '科技').urls,
+        containsAll(['https://e.com/tech.xml', 'https://e.com/news.xml']),
+      );
     });
 
     test('csv round trip keeps the folder column', () {
@@ -237,7 +252,10 @@ void main() {
       final blocks = splitRssHtml(
         '<img data-src="https://cdn.e.com/lazy.jpg">',
       );
-      expect((blocks.single as RssImageBlock).url, 'https://cdn.e.com/lazy.jpg');
+      expect(
+        (blocks.single as RssImageBlock).url,
+        'https://cdn.e.com/lazy.jpg',
+      );
     });
 
     test('prefers the real image over a data: placeholder src', () {
@@ -245,7 +263,10 @@ void main() {
         '<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" '
         'data-src="https://cdn.e.com/real.jpg">',
       );
-      expect((blocks.single as RssImageBlock).url, 'https://cdn.e.com/real.jpg');
+      expect(
+        (blocks.single as RssImageBlock).url,
+        'https://cdn.e.com/real.jpg',
+      );
     });
 
     test('drops empty <p> placeholders but keeps real paragraphs', () {
@@ -270,9 +291,7 @@ void main() {
     });
 
     test('keeps image-only paragraphs and hr separators', () {
-      final blocks = splitRssHtml(
-        '<p><img src="https://e.com/a.jpg"></p><hr>',
-      );
+      final blocks = splitRssHtml('<p><img src="https://e.com/a.jpg"></p><hr>');
       expect(blocks.whereType<RssImageBlock>().length, 1);
       final text = blocks.whereType<RssTextBlock>().single.html;
       expect(text, contains('<hr'));
@@ -286,11 +305,7 @@ void main() {
   group('RssArticle', () {
     test('sorts by published time and falls back to created time', () {
       final created = DateTime.utc(2025, 11, 1);
-      final noDate = RssArticle(
-        feedId: 1,
-        title: 'a',
-        createdAt: created,
-      );
+      final noDate = RssArticle(feedId: 1, title: 'a', createdAt: created);
       final dated = RssArticle(
         feedId: 1,
         title: 'b',
@@ -312,14 +327,18 @@ void main() {
 
   group('rssImageUrls', () {
     test('collects lazy attributes, resolves relative urls and skips junk', () {
-      const html = '<p>'
+      const html =
+          '<p>'
           '<img src="a.png">'
           '<img data-src="/b.jpg">'
           '<img data-original="https://cdn.example.com/c.webp">'
           '<img src="data:image/png;base64,xx">'
           '<img src="javascript:alert(1)">'
           '</p>';
-      final urls = rssImageUrls(html, baseUrl: 'https://example.com/feed/post.html');
+      final urls = rssImageUrls(
+        html,
+        baseUrl: 'https://example.com/feed/post.html',
+      );
       expect(urls, [
         'https://example.com/feed/a.png',
         'https://example.com/b.jpg',
@@ -330,8 +349,10 @@ void main() {
     test('dedupes urls and tolerates empty input', () {
       expect(rssImageUrls('   '), isEmpty);
       expect(
-        rssImageUrls('<img src="https://a.com/x.png">'
-            '<img src="https://a.com/x.png">'),
+        rssImageUrls(
+          '<img src="https://a.com/x.png">'
+          '<img src="https://a.com/x.png">',
+        ),
         ['https://a.com/x.png'],
       );
     });
@@ -339,8 +360,9 @@ void main() {
     test('resolveRssImageUrl only accepts absolute http(s)', () {
       expect(resolveRssImageUrl('relative.png', null), isNull);
       expect(
-          resolveRssImageUrl('data:image/png;base64,x', 'https://e.com/'),
-          isNull);
+        resolveRssImageUrl('data:image/png;base64,x', 'https://e.com/'),
+        isNull,
+      );
       expect(
         resolveRssImageUrl('//cdn.e.com/a.jpg', 'https://e.com'),
         'https://cdn.e.com/a.jpg',
@@ -402,8 +424,7 @@ void main() {
   group('RssSettings', () {
     test('round trips offline prefetch preferences', () {
       final settings = RssSettings()..wifiOnlyPrefetch = false;
-      final restored =
-          RssSettings.fromJson(settings.toJson(), RssSettings());
+      final restored = RssSettings.fromJson(settings.toJson(), RssSettings());
       expect(restored.wifiOnlyPrefetch, isFalse);
       expect(RssSettings.fromJson({}, RssSettings()).wifiOnlyPrefetch, isTrue);
     });
@@ -423,11 +444,19 @@ void main() {
     test('未配置凭据时在发请求前就抛错', () async {
       // 空白凭据直接报错，不会创建网络请求；测试环境无需可用的网络。
       await expectLater(
-        const PubrssClient(appKey: '', appSecret: '').fetchSources(),
+        const PubrssClient(
+          appKey: '',
+          appSecret: '',
+          baseUrl: 'https://example.test',
+        ).fetchSources(),
         throwsA(isA<PubrssException>()),
       );
       await expectLater(
-        const PubrssClient(appKey: '  ', appSecret: '\t').fetchSources(),
+        const PubrssClient(
+          appKey: '  ',
+          appSecret: '\t',
+          baseUrl: 'https://example.test',
+        ).fetchSources(),
         throwsA(isA<PubrssException>()),
       );
     });

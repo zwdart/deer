@@ -7,7 +7,8 @@ import '../../rss/pubrss_client.dart';
 import '../../state/rss_controller.dart';
 import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
-import '../dialogs/rss_dialogs.dart' show showCuratedIntroDialog, showFeedDetailsDialog;
+import '../dialogs/rss_dialogs.dart'
+    show showCuratedIntroDialog, showFeedDetailsDialog;
 import '../theme.dart';
 
 /// 「推荐」菜单：优先从服务端公共池随机拉一批 RSS/Atom 订阅源，离线时用本地精选兜底。
@@ -70,6 +71,7 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
       final result = await PubrssClient(
         appKey: settings.appKey,
         appSecret: settings.appSecret,
+        baseUrl: settings.pubrssBaseUrl,
       ).fetchSources();
       if (!mounted) return;
       setState(() {
@@ -96,9 +98,9 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
   }
 
   Set<String> get _categories => {
-        for (final f in _items)
-          if (f.category.isNotEmpty) f.category,
-      };
+    for (final f in _items)
+      if (f.category.isNotEmpty) f.category,
+  };
 
   List<RecommendedFeed> get _visible => _category == null
       ? _items
@@ -173,10 +175,7 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                           Expanded(
                             child: Text(
                               tr('rss.server_failed'),
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: c.muted,
-                              ),
+                              style: TextStyle(fontSize: 12.5, color: c.muted),
                             ),
                           ),
                           TextButton(
@@ -216,7 +215,8 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                               _FilterChip(
                                 label: tr(category),
                                 selected: _category == category,
-                                onTap: () => setState(() => _category = category),
+                                onTap: () =>
+                                    setState(() => _category = category),
                               ),
                             ],
                           ],
@@ -235,19 +235,16 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                       crossAxisSpacing: 12,
                       mainAxisSpacing: 12,
                     ),
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        final feed = _visible[index];
-                        return _RecommendCard(
-                          feed: feed,
-                          subscribed: _subscribed(rss, feed),
-                          busy: _busy.contains(feed.url),
-                          onSubscribe: () => _subscribe(rss, feed),
-                          onOpen: () => _openDetails(feed),
-                        );
-                      },
-                      childCount: _visible.length,
-                    ),
+                    delegate: SliverChildBuilderDelegate((context, index) {
+                      final feed = _visible[index];
+                      return _RecommendCard(
+                        feed: feed,
+                        subscribed: _subscribed(rss, feed),
+                        busy: _busy.contains(feed.url),
+                        onSubscribe: () => _subscribe(rss, feed),
+                        onOpen: () => _openDetails(feed),
+                      );
+                    }, childCount: _visible.length),
                   ),
                 ),
                 if (_visible.isEmpty)
@@ -404,11 +401,17 @@ class _RecommendCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   feed.description.isEmpty
-                      ? tr('rss.add_an_rss_or_atom_url_everything_stays_on_this_device')
+                      ? tr(
+                          'rss.add_an_rss_or_atom_url_everything_stays_on_this_device',
+                        )
                       : tr(feed.description),
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12.5, height: 1.45, color: c.muted),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.45,
+                    color: c.muted,
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
@@ -487,6 +490,9 @@ Future<void> showRecommendedFeedDialog(
     tags: feed.tags,
     language: feed.language,
     feedType: feed.feedType,
+    rssid: feed.rssid,
+    shareUrl: feed.shareUrl,
+    iconUrl: feed.iconUrl,
   );
 }
 

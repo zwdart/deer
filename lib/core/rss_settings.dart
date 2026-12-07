@@ -16,9 +16,22 @@ class RssSettings {
   int contentWidth;
   bool newestFirst;
   bool wifiOnlyPrefetch;
-  /// 公共源池接口凭据：在设置里统一填写，未设置时推荐页直接回退本地精选。
+
+  /// 公共源池接口配置：在设置里统一填写，未设置凭据时推荐页回退本地精选。
   String appKey;
   String appSecret;
+
+  /// 公共源池服务地址；默认官方域名，自建服务可在设置里修改。
+  String pubrssBaseUrl;
+
+  /// 二维码海报导出质量：standard / high / ultra。
+  String qrImageQuality;
+
+  double get qrImageScale => switch (qrImageQuality) {
+    'standard' => 1.0,
+    'ultra' => 2.0,
+    _ => 1.5,
+  };
 
   RssSettings({
     this.autoSync = false,
@@ -34,29 +47,35 @@ class RssSettings {
     this.wifiOnlyPrefetch = true,
     this.appKey = '',
     this.appSecret = '',
+    this.pubrssBaseUrl = 'https://www.dart.xin',
+    this.qrImageQuality = 'high',
   });
 
   Map<String, dynamic> toJson() => {
-        'autoSync': autoSync,
-        'syncIntervalMinutes': syncIntervalMinutes,
-        'autoBackup': autoBackup,
-        'keepDays': keepDays,
-        'markReadOnOpen': markReadOnOpen,
-        'showImages': showImages,
-        'fontSize': fontSize,
-        'lineHeight': lineHeight,
-        'contentWidth': contentWidth,
-        'newestFirst': newestFirst,
-        'wifiOnlyPrefetch': wifiOnlyPrefetch,
-        if (appKey.isNotEmpty) 'appKey': appKey,
-        if (appSecret.isNotEmpty) 'appSecret': appSecret,
-      };
+    'autoSync': autoSync,
+    'syncIntervalMinutes': syncIntervalMinutes,
+    'autoBackup': autoBackup,
+    'keepDays': keepDays,
+    'markReadOnOpen': markReadOnOpen,
+    'showImages': showImages,
+    'fontSize': fontSize,
+    'lineHeight': lineHeight,
+    'contentWidth': contentWidth,
+    'newestFirst': newestFirst,
+    'wifiOnlyPrefetch': wifiOnlyPrefetch,
+    if (appKey.isNotEmpty) 'appKey': appKey,
+    if (appSecret.isNotEmpty) 'appSecret': appSecret,
+    if (pubrssBaseUrl.isNotEmpty) 'pubrssBaseUrl': pubrssBaseUrl,
+    'qrImageQuality': qrImageQuality,
+  };
 
   factory RssSettings.fromJson(Map<String, dynamic> m, RssSettings d) =>
       RssSettings(
         autoSync: asBool(m['autoSync'], d.autoSync),
-        syncIntervalMinutes:
-            asInt(m['syncIntervalMinutes'], d.syncIntervalMinutes).clamp(1, 1440),
+        syncIntervalMinutes: asInt(
+          m['syncIntervalMinutes'],
+          d.syncIntervalMinutes,
+        ).clamp(1, 1440),
         autoBackup: asBool(m['autoBackup'], d.autoBackup),
         keepDays: asInt(m['keepDays'], d.keepDays),
         markReadOnOpen: asBool(m['markReadOnOpen'], d.markReadOnOpen),
@@ -65,10 +84,18 @@ class RssSettings {
         lineHeight: (m['lineHeight'] as num?)?.toDouble() ?? d.lineHeight,
         contentWidth: asInt(m['contentWidth'], d.contentWidth).clamp(480, 1000),
         newestFirst: asBool(m['newestFirst'], d.newestFirst),
-        wifiOnlyPrefetch:
-            asBool(m['wifiOnlyPrefetch'], d.wifiOnlyPrefetch),
+        wifiOnlyPrefetch: asBool(m['wifiOnlyPrefetch'], d.wifiOnlyPrefetch),
         appKey: asString(m['appKey']),
         appSecret: asString(m['appSecret']),
+        pubrssBaseUrl:
+            asString(m['pubrssBaseUrl'], d.pubrssBaseUrl).trim().isEmpty
+            ? d.pubrssBaseUrl
+            : asString(m['pubrssBaseUrl'], d.pubrssBaseUrl).trim(),
+        qrImageQuality: switch (asString(m['qrImageQuality'])) {
+          'standard' => 'standard',
+          'ultra' => 'ultra',
+          _ => d.qrImageQuality,
+        },
       );
 }
 
@@ -99,6 +126,8 @@ class RssSettingsStore {
     final stamp = lastBackupAt;
     if (stamp != null) data['lastBackupAt'] = stamp.toIso8601String();
     await writeAtomic(
-        path, utf8.encode(const JsonEncoder.withIndent('  ').convert(data)));
+      path,
+      utf8.encode(const JsonEncoder.withIndent('  ').convert(data)),
+    );
   }
 }

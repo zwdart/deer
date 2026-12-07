@@ -29,8 +29,8 @@ class RssController extends ChangeNotifier {
   final RssSettingsStore store;
 
   RssController(this.paths)
-      : db = RssDatabase(paths.rssDatabasePath),
-        store = RssSettingsStore(paths.rssSettingsPath);
+    : db = RssDatabase(paths.rssDatabasePath),
+      store = RssSettingsStore(paths.rssSettingsPath);
 
   RssSettings settings = RssSettings();
 
@@ -231,7 +231,8 @@ class RssController extends ChangeNotifier {
         return RssFilter(feedId: scopeFeedId);
       case RssScope.folder:
         return RssFilter(
-            feedIds: feedsForFolder(scopeFolderId).map((f) => f.id!).toList());
+          feedIds: feedsForFolder(scopeFolderId).map((f) => f.id!).toList(),
+        );
       case RssScope.search:
         return RssFilter(keyword: keyword);
     }
@@ -407,7 +408,9 @@ class RssController extends ChangeNotifier {
     final candidates = feeds
         .where((f) => f.syncEnabled && f.id != null)
         .where((f) => only == null || only.contains(f.id))
-        .where((f) => (_failures[f.id] ?? 0) < _failureBackoff || _cycle % 3 == 0)
+        .where(
+          (f) => (_failures[f.id] ?? 0) < _failureBackoff || _cycle % 3 == 0,
+        )
         .toList();
     if (candidates.isEmpty) return;
 
@@ -424,15 +427,17 @@ class RssController extends ChangeNotifier {
         i,
         (i + _syncBatchSize).clamp(0, candidates.length),
       );
-      await Future.wait(batch.map((source) async {
-        try {
-          await syncFeed(source);
-        } catch (e) {
-          debugPrint('rss sync ${source.url} failed: $e');
-        }
-        syncDone++;
-        notifyListeners();
-      }));
+      await Future.wait(
+        batch.map((source) async {
+          try {
+            await syncFeed(source);
+          } catch (e) {
+            debugPrint('rss sync ${source.url} failed: $e');
+          }
+          syncDone++;
+          notifyListeners();
+        }),
+      );
     }
 
     syncing = false;
@@ -556,7 +561,10 @@ class RssController extends ChangeNotifier {
     return created;
   }
 
-  Future<RssFolder?> createFolder(String name, {String description = ''}) async {
+  Future<RssFolder?> createFolder(
+    String name, {
+    String description = '',
+  }) async {
     final title = name.trim();
     if (title.isEmpty) return null;
     if (_folderNameTaken(title)) {
@@ -581,7 +589,8 @@ class RssController extends ChangeNotifier {
       return false;
     }
     await db.updateFolder(
-        RssFolder(id: id, name: title, description: description.trim()));
+      RssFolder(id: id, name: title, description: description.trim()),
+    );
     await loadFolders();
     notifyListeners();
     return true;
@@ -756,8 +765,7 @@ class RssController extends ChangeNotifier {
 
   Future<int> offlineImageSize() => RssOfflineImages.instance.diskSize();
 
-  void _scheduleOfflinePrefetch(
-      {Duration delay = const Duration(seconds: 2)}) {
+  void _scheduleOfflinePrefetch({Duration delay = const Duration(seconds: 2)}) {
     if (_disposed || !RssOfflineImages.instance.ready) return;
     _offlineTimer?.cancel();
     _offlineTimer = Timer(delay, () => unawaited(_runOfflinePrefetch()));
@@ -792,8 +800,9 @@ class RssController extends ChangeNotifier {
     if (RssOfflinePrefetcher.instance.running) return;
     try {
       final tasks = await _offlineTargets();
-      await RssOfflineImages.instance
-          .reconcile(tasks.map((t) => t.url).toSet());
+      await RssOfflineImages.instance.reconcile(
+        tasks.map((t) => t.url).toSet(),
+      );
       final missing = [
         for (final task in tasks)
           if (!RssOfflineImages.instance.contains(task.url)) task,
@@ -861,6 +870,15 @@ class RssController extends ChangeNotifier {
     if (!await dir.exists()) await dir.create(recursive: true);
     final file = File(p.join(dir.path, _safeName(filename)));
     await file.writeAsString(content);
+    return file.path;
+  }
+
+  /// 把二进制文件（如二维码 PNG）写到应用导出目录，返回展示给用户的路径。
+  Future<String> writeBinaryFile(String filename, Uint8List bytes) async {
+    final dir = Directory(paths.rssExportDir);
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final file = File(p.join(dir.path, _safeName(filename)));
+    await file.writeAsBytes(bytes);
     return file.path;
   }
 
@@ -944,7 +962,11 @@ class RssController extends ChangeNotifier {
   Future<String> backupNow() async {
     final dir = Directory(paths.rssBackupDir);
     if (!await dir.exists()) await dir.create(recursive: true);
-    final stamp = DateTime.now().toIso8601String().replaceAll(':', '-').split('.').first;
+    final stamp = DateTime.now()
+        .toIso8601String()
+        .replaceAll(':', '-')
+        .split('.')
+        .first;
     final members = <int, List<FeedSource>>{};
     for (final folder in folders) {
       members[folder.id!] = await db.folderSources(folder.id!);
@@ -952,10 +974,15 @@ class RssController extends ChangeNotifier {
     final file = File(p.join(dir.path, 'rss_$stamp.opml'));
     await file.writeAsString(RssExchange.exportOpml(feeds, folders, members));
 
-    final backups = (await dir.list().where((e) => e is File).toList())
-        .where((e) => p.basename(e.path).startsWith('rss_') && e.path.endsWith('.opml'))
-        .toList()
-      ..sort((a, b) => b.path.compareTo(a.path));
+    final backups =
+        (await dir.list().where((e) => e is File).toList())
+            .where(
+              (e) =>
+                  p.basename(e.path).startsWith('rss_') &&
+                  e.path.endsWith('.opml'),
+            )
+            .toList()
+          ..sort((a, b) => b.path.compareTo(a.path));
     for (final old in backups.skip(3)) {
       try {
         await File(old.path).delete();
