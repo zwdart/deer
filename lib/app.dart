@@ -13,6 +13,7 @@ import 'ui/navigation.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/theme.dart';
 import 'ui/widgets/desktop_chrome.dart';
+import 'ui/widgets/launch_intro.dart';
 
 class DeerApp extends StatefulWidget {
   final ChatController controller;
@@ -120,9 +121,15 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
             },
             builder: (context, child) {
               final content = child ?? const SizedBox.shrink();
-              if (!AppPlatform.isDesktop) return content;
               // 菜单栏放在 Navigator 之外，聊天、设置等路由入栈后窗口按钮仍然可用。
-              return DesktopChrome(onHome: _popToHome, child: content);
+              final shell = AppPlatform.isDesktop
+                  ? DesktopChrome(onHome: _popToHome, child: content)
+                  : content;
+              return LaunchIntro(
+                windowShown:
+                    AppPlatform.isDesktop ? widget.desktop.windowShown : null,
+                child: shell,
+              );
             },
             home: const HomeScreen(),
           );

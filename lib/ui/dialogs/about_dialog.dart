@@ -42,25 +42,13 @@ Future<void> showAboutDeerDialog(BuildContext context, {String version = ''}) {
                 children: [
                   Row(
                     children: [
-                      Container(
-                        width: 46,
-                        height: 46,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              c.accent,
-                              c.accent.withValues(alpha: 0.72),
-                            ],
-                          ),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(
-                          Icons.newspaper_rounded,
-                          size: 23,
-                          color: c.onAccent,
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Image.asset(
+                          'assets/icon.png',
+                          width: 46,
+                          height: 46,
+                          fit: BoxFit.cover,
                         ),
                       ),
                       const SizedBox(width: 14),

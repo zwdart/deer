@@ -72,19 +72,19 @@ void main() {
         ),
       ),
     );
-    expect(find.text('deer'), findsOneWidget);
+    expect(find.byKey(const Key('menu_brand_icon')), findsOneWidget);
 
     // 最大化会切换裁剪圆角；子树结构调整会让菜单栏的 Overlay 元素被重建，
     // 常驻的 OverlayEntry 就会「已属于另一个 Overlay」而崩掉。
     await sendWindowEvent('maximize');
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.text('deer'), findsOneWidget);
+    expect(find.byKey(const Key('menu_brand_icon')), findsOneWidget);
 
     await sendWindowEvent('unmaximize');
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.text('deer'), findsOneWidget);
+    expect(find.byKey(const Key('menu_brand_icon')), findsOneWidget);
   });
 
   testWidgets('标题栏双击最大化只在近距离内生效', (tester) async {
@@ -167,7 +167,7 @@ void main() {
     );
 
     expect(find.text('content'), findsOneWidget);
-    expect(find.text('deer'), findsOneWidget);
+    expect(find.byKey(const Key('menu_brand_icon')), findsOneWidget);
     expect(find.text(L10n.instance.tr('ui.tools')), findsOneWidget);
     // 设置与关于单独成一个弹出菜单，不再混在「工具」里。
     expect(find.text(L10n.instance.tr('settings.settings')), findsOneWidget);
@@ -189,6 +189,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsOneWidget);
     expect(find.text(L10n.instance.tr('about.feed_title')), findsOneWidget);
+    // 弹框头部展示真实应用图标，而不是占位图标。
+    expect(
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(Image),
+      ),
+      findsOneWidget,
+    );
     expect(home.settingsRequests.value, 0);
     // 底部「关闭」按钮已去掉，换成四个可配置的快捷入口。
     expect(

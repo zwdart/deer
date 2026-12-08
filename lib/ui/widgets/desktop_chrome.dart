@@ -94,12 +94,14 @@ class _DesktopMenuBar extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Text(
-                'deer',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: c.accent,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: Image.asset(
+                  'assets/icon.png',
+                  key: const Key('menu_brand_icon'),
+                  width: 18,
+                  height: 18,
+                  fit: BoxFit.cover,
                 ),
               ),
             ),
