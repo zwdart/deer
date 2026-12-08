@@ -9,6 +9,7 @@ import '../../state/chat_controller.dart';
 import '../../state/chats_view_model.dart';
 import '../../state/home_view_model.dart';
 import '../adaptive.dart';
+import '../dialogs/about_dialog.dart';
 import '../dialogs/dialogs.dart';
 import '../navigation.dart';
 import '../theme.dart';
@@ -22,6 +23,7 @@ import 'share_screen.dart';
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
+  /// 顺序与 HomeViewModel.tab* 一致：资讯（主功能）→ 推荐订阅 → 消息 → 文件共享。
   static const _pages = [
     RssScreen(),
     RecommendedFeedsScreen(),
@@ -33,10 +35,11 @@ class HomeScreen extends StatelessWidget {
         _NavItem(Icons.newspaper_outlined, Icons.newspaper,
             L10n.instance.tr('rss.news')),
         _NavItem(Icons.explore_outlined, Icons.explore,
-            L10n.instance.tr('rss.discover')),
-        _NavItem(Icons.forum_outlined, Icons.forum, L10n.instance.tr('chat.messages_2')),
+            L10n.instance.tr('rss.recommended')),
+        _NavItem(Icons.forum_outlined, Icons.forum,
+            L10n.instance.tr('chat.messages_2')),
         _NavItem(Icons.folder_shared_outlined, Icons.folder_shared,
-            L10n.instance.tr('share.share')),
+            L10n.instance.tr('share.file_sharing')),
       ];
 
   @override
@@ -56,7 +59,7 @@ class HomeScreen extends StatelessWidget {
               : _MobileShell(home: home, items: items, pages: _pages),
         );
         return _ToastHost(
-          child: _SettingsRouteHost(home: home, child: body),
+          child: _OverlayHost(home: home, child: body),
         );
       },
     );
@@ -200,7 +203,7 @@ class _SideRail extends StatelessWidget {
             _RailButton(
               item: items[i],
               selected: home.index == i,
-              badge: i == 0 ? chat.totalUnread : 0,
+              badge: i == HomeViewModel.tabChats ? chat.totalUnread : 0,
               onTap: () => home.select(i),
             ),
           const Spacer(),
@@ -210,9 +213,7 @@ class _SideRail extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    chat.localIps.isEmpty
-                        ? 'deer'
-                        : 'deer · ${chat.localIps.first}',
+                    chat.localIps.isEmpty ? '' : chat.localIps.first,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 10.5, color: c.faint),
@@ -324,22 +325,6 @@ class _ShortcutHost extends StatelessWidget {
               home.openSettings,
           const SingleActivator(LogicalKeyboardKey.comma, meta: true):
               home.openSettings,
-          const SingleActivator(LogicalKeyboardKey.digit1, control: true):
-              () => home.select(0),
-          const SingleActivator(LogicalKeyboardKey.digit1, meta: true):
-              () => home.select(0),
-          const SingleActivator(LogicalKeyboardKey.digit2, control: true):
-              () => home.select(1),
-          const SingleActivator(LogicalKeyboardKey.digit2, meta: true):
-              () => home.select(1),
-          const SingleActivator(LogicalKeyboardKey.digit3, control: true):
-              () => home.select(2),
-          const SingleActivator(LogicalKeyboardKey.digit3, meta: true):
-              () => home.select(2),
-          const SingleActivator(LogicalKeyboardKey.digit4, control: true):
-              () => home.select(3),
-          const SingleActivator(LogicalKeyboardKey.digit4, meta: true):
-              () => home.select(3),
           const SingleActivator(LogicalKeyboardKey.escape): chats.closeSearch,
         },
         child: child,
@@ -348,38 +333,50 @@ class _ShortcutHost extends StatelessWidget {
   }
 }
 
-/// 设置页改成员工页面后，托盘、快捷键这些拿不到 BuildContext 的入口统一发信号，由这里入栈。
-class _SettingsRouteHost extends StatefulWidget {
+/// 菜单、托盘、快捷键这些拿不到 BuildContext 的入口统一发信号，
+/// 由这里入栈设置页或弹出关于弹框，避免菜单在 Navigator 之外弹不出来。
+class _OverlayHost extends StatefulWidget {
   final HomeViewModel home;
   final Widget child;
 
-  const _SettingsRouteHost({required this.home, required this.child});
+  const _OverlayHost({required this.home, required this.child});
 
   @override
-  State<_SettingsRouteHost> createState() => _SettingsRouteHostState();
+  State<_OverlayHost> createState() => _OverlayHostState();
 }
 
-class _SettingsRouteHostState extends State<_SettingsRouteHost> {
-  bool _open = false;
+class _OverlayHostState extends State<_OverlayHost> {
+  bool _settingsOpen = false;
+  bool _aboutOpen = false;
 
   @override
   void initState() {
     super.initState();
-    widget.home.settingsRequests.addListener(_push);
+    widget.home.settingsRequests.addListener(_pushSettings);
+    widget.home.aboutRequests.addListener(_showAbout);
   }
 
   @override
   void dispose() {
-    widget.home.settingsRequests.removeListener(_push);
+    widget.home.settingsRequests.removeListener(_pushSettings);
+    widget.home.aboutRequests.removeListener(_showAbout);
     super.dispose();
   }
 
-  Future<void> _push() async {
-    if (_open || !mounted) return;
-    _open = true;
+  Future<void> _pushSettings() async {
+    if (_settingsOpen || !mounted) return;
+    _settingsOpen = true;
     await openSettingsScreen(context);
     if (!mounted) return;
-    _open = false;
+    _settingsOpen = false;
+  }
+
+  Future<void> _showAbout() async {
+    if (_aboutOpen || !mounted) return;
+    _aboutOpen = true;
+    await showDeerAboutDialog(context);
+    if (!mounted) return;
+    _aboutOpen = false;
   }
 
   @override

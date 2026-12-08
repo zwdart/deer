@@ -159,12 +159,13 @@ void main() {
 
     expect(find.text('content'), findsOneWidget);
     expect(find.text('deer'), findsOneWidget);
-    expect(find.text(L10n.instance.tr('ui.files')), findsOneWidget);
+    expect(find.text(L10n.instance.tr('ui.view')), findsOneWidget);
     if (!AppPlatform.isMacOS) {
       expect(find.byIcon(Icons.remove), findsOneWidget);
     }
 
-    await tester.tap(find.text(L10n.instance.tr('ui.files')));
+    // deer 子菜单只放设置；关于按钮和「查看」都在顶栏第一层。
+    await tester.tap(find.text('deer'));
     await tester.pumpAndSettle();
     final settingsLabel = L10n.instance.tr('settings.settings_ctrl');
     expect(find.text(settingsLabel), findsOneWidget);
@@ -173,5 +174,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(wentHome, isTrue);
     expect(home.settingsRequests.value, 1);
+
+    final aboutLabel = L10n.instance.tr('system.about_deer');
+    expect(find.text(aboutLabel), findsOneWidget);
+    wentHome = false;
+    await tester.tap(find.text(aboutLabel));
+    await tester.pumpAndSettle();
+    expect(wentHome, isTrue);
+    expect(home.aboutRequests.value, 1);
+
+    wentHome = false;
+    await tester.tap(find.text(L10n.instance.tr('ui.view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(L10n.instance.tr('rss.news')));
+    await tester.pumpAndSettle();
+    expect(wentHome, isTrue);
+    expect(home.index, HomeViewModel.tabNews);
+
+    wentHome = false;
+    await tester.tap(find.text(L10n.instance.tr('ui.view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(L10n.instance.tr('chat.messages_2')));
+    await tester.pumpAndSettle();
+    expect(wentHome, isTrue);
+    expect(home.index, HomeViewModel.tabChats);
   });
 }
