@@ -1,14 +1,23 @@
+import 'dart:io';
+
 import 'package:deer/services/update/update_models.dart';
 import 'package:deer/services/update/update_platform.dart';
 import 'package:deer/services/update/update_service.dart';
+import 'package:deer/state/update_view_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('AppVersion', () {
     test('compares semantic versions', () {
-      expect(AppVersion.parse('1.0.0').compareTo(AppVersion.parse('1.0.1')), -1);
+      expect(
+        AppVersion.parse('1.0.0').compareTo(AppVersion.parse('1.0.1')),
+        -1,
+      );
       expect(AppVersion.parse('1.2.0').compareTo(AppVersion.parse('1.1.9')), 1);
-      expect(AppVersion.parse('v1.2.3').compareTo(AppVersion.parse('1.2.3')), 0);
+      expect(
+        AppVersion.parse('v1.2.3').compareTo(AppVersion.parse('1.2.3')),
+        0,
+      );
     });
 
     test('compares build numbers only when both are present', () {
@@ -52,8 +61,7 @@ void main() {
         'assets': [
           {
             'name': 'deer-linux-x64.tar.gz',
-            'browser_download_url':
-                'https://example.com/deer-linux-x64.tar.gz',
+            'browser_download_url': 'https://example.com/deer-linux-x64.tar.gz',
             'size': 1234,
             'content_type': 'application/gzip',
           },
@@ -89,8 +97,10 @@ void main() {
       expect(release.version, '1.3.0');
       expect(release.build, 13);
       expect(release.htmlUrl, 'https://updates.example.com/deer/1.3.0');
-      expect(release.assets.first.url,
-          'https://updates.example.com/deer-windows-x64.zip');
+      expect(
+        release.assets.first.url,
+        'https://updates.example.com/deer-windows-x64.zip',
+      );
       expect(release.assets.first.size, 55);
     });
 
@@ -130,7 +140,10 @@ void main() {
         name: 'deer-windows-x64.zip',
         url: 'https://x/windows.zip',
       ),
-      const UpdateAsset(name: 'deer-linux-x64.tar.gz.sha256', url: 'https://x/sha'),
+      const UpdateAsset(
+        name: 'deer-linux-x64.tar.gz.sha256',
+        url: 'https://x/sha',
+      ),
     ];
 
     test('selects a distinct package for every platform', () {
@@ -211,6 +224,125 @@ void main() {
     });
   });
 
+  group('downloaded package reuse', () {
+    final asset = const UpdateAsset(
+      name: 'deer-1.1.0-linux-x64.tar.gz',
+      url: 'https://example.com/deer-1.1.0-linux-x64.tar.gz',
+      size: 12,
+    );
+
+    Future<Directory> tempDir() =>
+        Directory.systemTemp.createTemp('deer-update-test-');
+
+    UpdateCheckResult makeResult({String version = 'v1.1.0'}) {
+      final release = UpdateRelease(
+        version: version,
+        tagName: version,
+        name: 'deer $version',
+        notes: '',
+        htmlUrl: 'https://example.com',
+        assets: [asset],
+      );
+      return UpdateCheckResult(
+        localVersion: AppVersion.parse('1.0.0'),
+        remoteVersion: AppVersion.parse(version),
+        release: release,
+        asset: asset,
+        platform: UpdatePlatform.linux,
+      );
+    }
+
+    test('cache name is stable but differs by version and asset', () {
+      final first = UpdateService.cachedFileName('v1.1.0', asset);
+      expect(first, UpdateService.cachedFileName('v1.1.0', asset));
+      expect(first, isNot(UpdateService.cachedFileName('v1.2.0', asset)));
+      expect(
+        first,
+        isNot(
+          UpdateService.cachedFileName(
+            'v1.1.0',
+            const UpdateAsset(
+              name: 'deer-1.1.0-linux-x64.tar.gz',
+              url: 'https://mirror.example.com/deer.tar.gz',
+              size: 12,
+            ),
+          ),
+        ),
+      );
+      expect(first.endsWith('.tar.gz'), isTrue);
+    });
+
+    test(
+      'findCachedDownload accepts complete file and drops partial file',
+      () async {
+        final dir = await tempDir();
+        addTearDown(() => dir.delete(recursive: true));
+        final file = File(
+          '${dir.path}/${UpdateService.cachedFileName('v1.1.0', asset)}',
+        );
+
+        expect(
+          await UpdateService.findCachedDownload(
+            'v1.1.0',
+            asset,
+            directory: dir,
+          ),
+          isNull,
+        );
+
+        await file.writeAsBytes(List<int>.filled(12, 7));
+        expect(
+          (await UpdateService.findCachedDownload(
+            'v1.1.0',
+            asset,
+            directory: dir,
+          ))?.path,
+          file.path,
+        );
+
+        await file.writeAsBytes(List<int>.filled(5, 7));
+        expect(
+          await UpdateService.findCachedDownload(
+            'v1.1.0',
+            asset,
+            directory: dir,
+          ),
+          isNull,
+        );
+        expect(await file.exists(), isFalse);
+      },
+    );
+
+    test('check reuses cached package and skips download state', () async {
+      final dir = await tempDir();
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/cached.tar.gz');
+      final model = UpdateViewModel(
+        service: _FakeUpdateService(makeResult(), file),
+        platform: UpdatePlatform.linux,
+      );
+      addTearDown(model.dispose);
+
+      await model.check(localVersion: '1.0.0');
+
+      expect(model.status, UpdateStatus.downloaded);
+      expect(model.downloadedFile, file);
+    });
+
+    test('check without cache keeps available state', () async {
+      final model = UpdateViewModel(
+        service: _FakeUpdateService(makeResult(), null),
+        platform: UpdatePlatform.linux,
+      );
+      addTearDown(model.dispose);
+
+      await model.check(localVersion: '1.0.0');
+
+      expect(model.status, UpdateStatus.available);
+      expect(model.downloadedFile, isNull);
+    });
+  });
+
   test('update result compares local and remote versions', () {
     const release = UpdateRelease(
       version: '1.1.0',
@@ -231,4 +363,26 @@ void main() {
     expect(result.hasAsset, isFalse);
     expect(result.downloadUrl, 'https://example.com');
   });
+}
+
+class _FakeUpdateService extends UpdateService {
+  final UpdateCheckResult result;
+  final File? cached;
+
+  _FakeUpdateService(this.result, this.cached);
+
+  @override
+  Future<UpdateCheckResult> check({
+    required String localVersion,
+    String? localBuild,
+    UpdatePlatform? platform,
+    String? architecture,
+  }) async => result;
+
+  @override
+  Future<File?> findCached(
+    UpdateAsset asset, {
+    required String version,
+    Directory? directory,
+  }) async => cached;
 }

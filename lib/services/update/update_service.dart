@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -42,7 +43,10 @@ class UpdateService {
     final client = HttpClient()..connectionTimeout = timeout;
     try {
       final request = await client.getUrl(Uri.parse(feedUrl)).timeout(timeout);
-      request.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
+      request.headers.set(
+        HttpHeaders.acceptHeader,
+        'application/vnd.github+json',
+      );
       request.headers.set(HttpHeaders.userAgentHeader, userAgent);
       if (authorization != null && authorization!.isNotEmpty) {
         request.headers.set(HttpHeaders.authorizationHeader, authorization!);
@@ -50,9 +54,7 @@ class UpdateService {
       final response = await request.close().timeout(timeout);
       final body = await utf8.decoder.bind(response).join().timeout(timeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw UpdateException(
-          _httpError(response.statusCode, body),
-        );
+        throw UpdateException(_httpError(response.statusCode, body));
       }
       final decoded = jsonDecode(body);
       return UpdateFeedParser.parseRelease(decoded);
@@ -201,15 +203,61 @@ class UpdateService {
     return {value};
   }
 
+  /// 已下载安装包的稳定文件名：版本 + 资源身份决定，重复检测可命中同一文件。
+  static String cachedFileName(String version, UpdateAsset asset) {
+    final identity = '$version|${asset.name}|${asset.url}|${asset.size}';
+    final digest = sha256.convert(utf8.encode(identity)).toString();
+    final extension = _compoundExtension(_safeFileName(asset.name));
+    return '${digest.substring(0, 16)}$extension';
+  }
+
+  /// 查找当前版本已下载且完整的安装包；不完整文件会被清掉。
+  static Future<File?> findCachedDownload(
+    String version,
+    UpdateAsset asset, {
+    Directory? directory,
+  }) async {
+    final root = directory ?? await defaultDownloadDirectory();
+    final file = File(p.join(root.path, cachedFileName(version, asset)));
+    if (!await file.exists()) return null;
+    final length = await file.length();
+    if (asset.size > 0 && length != asset.size) {
+      try {
+        await file.delete();
+      } catch (_) {}
+      return null;
+    }
+    return file;
+  }
+
+  /// 实例入口，方便调用方替换或测试。
+  Future<File?> findCached(
+    UpdateAsset asset, {
+    required String version,
+    Directory? directory,
+  }) => findCachedDownload(version, asset, directory: directory);
+
   /// Saves an update package under the platform downloads directory.
+  ///
+  /// 下载先写入 `.part` 临时文件，完整后才改名为稳定缓存名，避免中断时
+  /// 留下看似可用的残缺包；同一版本重复下载会覆盖旧文件，不再产生副本。
   Future<File> download(
     UpdateAsset asset, {
+    String version = '',
     Directory? directory,
     UpdateProgress? onProgress,
   }) async {
     final targetDirectory = directory ?? await defaultDownloadDirectory();
     await targetDirectory.create(recursive: true);
-    final file = await _uniqueFile(targetDirectory, _safeFileName(asset.name));
+    final file = File(
+      p.join(targetDirectory.path, cachedFileName(version, asset)),
+    );
+    final tempFile = File('${file.path}.part');
+    if (await tempFile.exists()) {
+      try {
+        await tempFile.delete();
+      } catch (_) {}
+    }
 
     final client = HttpClient()
       ..connectionTimeout = timeout
@@ -217,22 +265,23 @@ class UpdateService {
     IOSink? sink;
     var completed = false;
     try {
-      final request = await client
-          .getUrl(_resolve(asset.url))
-          .timeout(timeout);
+      final request = await client.getUrl(_resolve(asset.url)).timeout(timeout);
       request.headers.set(HttpHeaders.userAgentHeader, userAgent);
       final response = await request.close().timeout(timeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw UpdateException('下载失败：HTTP ${response.statusCode}');
       }
-      final total = response.contentLength > 0 ? response.contentLength : asset.size;
-      sink = file.openWrite();
+      final total = response.contentLength > 0
+          ? response.contentLength
+          : asset.size;
+      sink = tempFile.openWrite();
       var received = 0;
       var lastNotified = 0;
       await for (final chunk in response) {
         sink.add(chunk);
         received += chunk.length;
-        final shouldNotify = onProgress != null &&
+        final shouldNotify =
+            onProgress != null &&
             (received - lastNotified >= 256 * 1024 ||
                 (total > 0 && received >= total));
         if (shouldNotify) {
@@ -243,6 +292,11 @@ class UpdateService {
       await sink.flush();
       await sink.close();
       sink = null;
+      if (asset.size > 0 && received != asset.size) {
+        throw const UpdateException('下载不完整，请重试');
+      }
+      if (await file.exists()) await file.delete();
+      await tempFile.rename(file.path);
       onProgress?.call(received, total);
       completed = true;
       return file;
@@ -259,7 +313,7 @@ class UpdateService {
       client.close(force: true);
       if (!completed) {
         try {
-          if (await file.exists()) await file.delete();
+          if (await tempFile.exists()) await tempFile.delete();
         } catch (_) {}
       }
     }
@@ -314,7 +368,9 @@ class UpdateService {
     }
     final result = await OpenFilex.open(file.path);
     if (result.type != ResultType.done) {
-      throw UpdateException(result.message.isEmpty ? '无法打开安装包' : result.message);
+      throw UpdateException(
+        result.message.isEmpty ? '无法打开安装包' : result.message,
+      );
     }
   }
 
@@ -333,18 +389,6 @@ class UpdateService {
       value = value.substring(0, 140 - ext.length) + ext;
     }
     return value;
-  }
-
-  static Future<File> _uniqueFile(Directory directory, String name) async {
-    final ext = _compoundExtension(name);
-    final base = ext.isEmpty ? name : name.substring(0, name.length - ext.length);
-    var file = File(p.join(directory.path, name));
-    var index = 1;
-    while (await file.exists()) {
-      file = File(p.join(directory.path, '$base ($index)$ext'));
-      index++;
-    }
-    return file;
   }
 
   static String _compoundExtension(String name) {

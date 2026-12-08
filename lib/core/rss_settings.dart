@@ -37,7 +37,7 @@ class RssSettings {
   String sponsorUrl;
   String discoverUrl;
 
-  static const defaultWebsiteUrl = 'https://dart.xin';
+  static const defaultWebsiteUrl = 'https://www.dart.xin';
   static const defaultHomepageUrl = 'https://github.com/zwdart/deer';
   static const defaultSponsorUrl = 'https://github.com/sponsors/zwdart';
   static const defaultDiscoverUrl = 'https://www.dart.xin/pubrss';

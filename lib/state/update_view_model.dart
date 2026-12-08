@@ -39,10 +39,10 @@ class UpdateViewModel extends ChangeNotifier {
     UpdateService? service,
     UpdatePlatform? platform,
     String? architecture,
-  })  : service = service ?? UpdateService(),
-        platform = platform ?? UpdatePlatform.current,
-        // ignore: prefer_initializing_formals
-        _architecture = architecture;
+  }) : service = service ?? UpdateService(),
+       platform = platform ?? UpdatePlatform.current,
+       // ignore: prefer_initializing_formals
+       _architecture = architecture;
 
   String get architecture => _architecture ?? platform.architecture;
 
@@ -61,7 +61,6 @@ class UpdateViewModel extends ChangeNotifier {
     status = UpdateStatus.checking;
     error = null;
     result = null;
-    downloadedFile = null;
     received = 0;
     total = 0;
     _notify();
@@ -83,13 +82,27 @@ class UpdateViewModel extends ChangeNotifier {
       );
       result = checked;
       if (!checked.hasUpdate) {
+        downloadedFile = null;
         status = UpdateStatus.upToDate;
       } else if (!checked.hasAsset) {
+        downloadedFile = null;
         status = UpdateStatus.noAsset;
       } else {
-        status = UpdateStatus.available;
+        // 同一版本的安装包若已完整下载，直接复用，不重复下载。
+        downloadedFile = await service.findCached(
+          checked.asset!,
+          version: checked.release.version,
+        );
+        if (downloadedFile != null) {
+          received = checked.asset!.size;
+          total = checked.asset!.size;
+          status = UpdateStatus.downloaded;
+        } else {
+          status = UpdateStatus.available;
+        }
       }
     } catch (e) {
+      downloadedFile = null;
       status = UpdateStatus.error;
       error = e is UpdateException ? e.message : e.toString();
     }
@@ -108,6 +121,7 @@ class UpdateViewModel extends ChangeNotifier {
       final directory = await UpdateService.defaultDownloadDirectory();
       downloadedFile = await service.download(
         asset,
+        version: result?.release.version ?? '',
         directory: directory,
         onProgress: (r, t) {
           received = r;

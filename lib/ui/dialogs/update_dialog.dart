@@ -102,14 +102,16 @@ class _UpdateDialog extends StatelessWidget {
   List<Widget> _subtitle(BuildContext context, UpdateViewModel model) {
     final colors = appColors(context);
     final text = switch (model.status) {
-      UpdateStatus.upToDate =>
-        trf('ui.current_version__arg_0', [model.localVersion]),
+      UpdateStatus.upToDate => trf('ui.current_version__arg_0', [
+        model.localVersion,
+      ]),
       UpdateStatus.available => _versionFlow(model),
       UpdateStatus.downloading =>
         model.total > 0 ? '${(model.progress * 100).round()}%' : '',
-      UpdateStatus.downloaded => model.downloadedFile == null
-          ? ''
-          : model.downloadedFile!.path.split(RegExp(r'[\\/]')).last,
+      UpdateStatus.downloaded =>
+        model.downloadedFile == null
+            ? ''
+            : model.downloadedFile!.path.split(RegExp(r'[\\/]')).last,
       UpdateStatus.error => (model.error ?? '').trim(),
       _ => '',
     };
@@ -263,11 +265,7 @@ class _UpdateDialog extends StatelessWidget {
               release.notes.trim().isEmpty
                   ? L10n.instance.tr('update.no_release_notes')
                   : release.notes.trim(),
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.5,
-                color: colors.text,
-              ),
+              style: TextStyle(fontSize: 12.5, height: 1.5, color: colors.text),
             ),
           ),
         ),
@@ -344,11 +342,7 @@ class _UpdateDialog extends StatelessWidget {
           ),
           child: SelectableText(
             model.downloadedFile?.path ?? '',
-            style: TextStyle(
-              fontSize: 11.5,
-              height: 1.4,
-              color: colors.muted,
-            ),
+            style: TextStyle(fontSize: 11.5, height: 1.4, color: colors.muted),
           ),
         ),
       ],
@@ -419,7 +413,10 @@ class _UpdateDialog extends StatelessWidget {
           () => _openBrowser(context, model),
         );
         secondary.add(
-          _plain(L10n.instance.tr('system.close'), () => Navigator.pop(context)),
+          _plain(
+            L10n.instance.tr('system.close'),
+            () => Navigator.pop(context),
+          ),
         );
       case UpdateStatus.available:
         primary = _primary(_downloadLabel(platform), model.download);
@@ -448,7 +445,10 @@ class _UpdateDialog extends StatelessWidget {
               : () => model.check(localVersion: model.localVersion),
         );
         secondary.add(
-          _plain(L10n.instance.tr('system.close'), () => Navigator.pop(context)),
+          _plain(
+            L10n.instance.tr('system.close'),
+            () => Navigator.pop(context),
+          ),
         );
     }
 
@@ -490,12 +490,22 @@ class _UpdateDialog extends StatelessWidget {
 
   Widget _more(BuildContext context, UpdateViewModel model) {
     final colors = appColors(context);
+    final platform = model.result?.platform ?? model.platform;
+    final desktop =
+        platform == UpdatePlatform.macOS ||
+        platform == UpdatePlatform.windows ||
+        platform == UpdatePlatform.linux;
     return PopupMenuButton<String>(
       icon: Icon(Icons.more_horiz, size: 20, color: colors.muted),
       tooltip: L10n.instance.tr('ui.more'),
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints(minWidth: 140),
       itemBuilder: (_) => [
+        if (desktop && model.status == UpdateStatus.downloaded)
+          PopupMenuItem(
+            value: 'reveal',
+            child: Text(L10n.instance.tr('ui.show_in_folder')),
+          ),
         PopupMenuItem(
           value: 'link',
           child: Text(L10n.instance.tr('ui.copy_link')),
@@ -506,13 +516,22 @@ class _UpdateDialog extends StatelessWidget {
         ),
       ],
       onSelected: (value) async {
+        if (value == 'reveal') {
+          final error = await model.revealDownloaded();
+          if (context.mounted && error != null) {
+            showAppSnack(context, L10n.instance.tr(error));
+          }
+          return;
+        }
         if (value == 'link') {
           final ok = await model.copyLink();
           if (context.mounted) {
             showAppSnack(
               context,
               L10n.instance.tr(
-                ok ? 'ui.download_link_copied' : 'ui.no_download_link_available',
+                ok
+                    ? 'ui.download_link_copied'
+                    : 'ui.no_download_link_available',
               ),
             );
           }
@@ -527,12 +546,7 @@ class _UpdateDialog extends StatelessWidget {
     BuildContext context,
     UpdateViewModel model,
   ) async {
-    final platform = model.result?.platform ?? model.platform;
-    final mobile = platform == UpdatePlatform.android ||
-        platform == UpdatePlatform.ios;
-    final error = mobile
-        ? await model.openDownloaded()
-        : await model.revealDownloaded();
+    final error = await model.openDownloaded();
     if (!context.mounted) return;
     if (error != null) {
       showAppSnack(context, L10n.instance.tr(error));
@@ -564,13 +578,13 @@ class _UpdateDialog extends StatelessWidget {
     return switch (model.status) {
       UpdateStatus.idle => L10n.instance.tr('update.version_update'),
       UpdateStatus.checking => L10n.instance.tr('update.checking_for_updates'),
-      UpdateStatus.upToDate =>
-        L10n.instance.tr("update.you're_up_to_date"),
-      UpdateStatus.noAsset ||
-      UpdateStatus.available =>
-        L10n.instance.tr('update.new_version_available'),
-      UpdateStatus.downloading =>
-        L10n.instance.tr('update.downloading_package'),
+      UpdateStatus.upToDate => L10n.instance.tr("update.you're_up_to_date"),
+      UpdateStatus.noAsset || UpdateStatus.available => L10n.instance.tr(
+        'update.new_version_available',
+      ),
+      UpdateStatus.downloading => L10n.instance.tr(
+        'update.downloading_package',
+      ),
       UpdateStatus.downloaded => L10n.instance.tr('ui.download_complete'),
       UpdateStatus.error => L10n.instance.tr('update.update_check_failed'),
     };
@@ -600,7 +614,7 @@ class _UpdateDialog extends StatelessWidget {
       UpdatePlatform.android => L10n.instance.tr('update.open_package'),
       UpdatePlatform.macOS ||
       UpdatePlatform.windows ||
-      UpdatePlatform.linux => L10n.instance.tr('ui.show_in_folder'),
+      UpdatePlatform.linux => L10n.instance.tr('update.open_package'),
     };
   }
 
