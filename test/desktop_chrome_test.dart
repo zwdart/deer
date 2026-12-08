@@ -168,7 +168,9 @@ void main() {
 
     expect(find.text('content'), findsOneWidget);
     expect(find.text('deer'), findsOneWidget);
-    expect(find.text(L10n.instance.tr('ui.files')), findsOneWidget);
+    expect(find.text(L10n.instance.tr('ui.tools')), findsOneWidget);
+    // 设置与关于单独成一个弹出菜单，不再混在「工具」里。
+    expect(find.text(L10n.instance.tr('settings.settings')), findsOneWidget);
     // 状态切换已移到侧栏头像，顶部菜单不再出现状态入口。
     expect(find.text(L10n.instance.tr('ui.status')), findsNothing);
     if (!AppPlatform.isMacOS) {
@@ -176,8 +178,13 @@ void main() {
     }
 
     // 关于 deer 打开独立弹框，而不是跳转设置页。
-    await tester.tap(find.text(L10n.instance.tr('system.help')));
+    await tester.tap(find.text(L10n.instance.tr('settings.settings')));
     await tester.pumpAndSettle();
+    // 顶部子菜单与其中「设置」项同名（不再带省略号），这里取展开项。
+    expect(
+      find.text(L10n.instance.tr('settings.settings')),
+      findsNWidgets(2),
+    );
     await tester.tap(find.text(L10n.instance.tr('system.about_deer')));
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsOneWidget);
@@ -200,12 +207,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
 
-    await tester.tap(find.text(L10n.instance.tr('ui.files')));
+    await tester.tap(find.text(L10n.instance.tr('settings.settings')));
     await tester.pumpAndSettle();
-    final settingsLabel = L10n.instance.tr('settings.settings');
-    expect(find.text(settingsLabel), findsOneWidget);
 
-    await tester.tap(find.text(settingsLabel));
+    await tester.tap(find.text(L10n.instance.tr('settings.settings')).last);
     await tester.pumpAndSettle();
     expect(wentHome, isTrue);
     expect(home.settingsRequests.value, 1);

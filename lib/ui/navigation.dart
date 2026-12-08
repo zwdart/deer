@@ -6,8 +6,11 @@ import '../state/chat_controller.dart';
 import '../state/chat_view_model.dart';
 import 'adaptive.dart';
 import 'screens/chat_screen.dart';
+import 'screens/comm_screen.dart';
+import 'screens/feeds_screen.dart';
 import 'screens/rss_reader_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/share_screen.dart';
 
 /// 全局 Navigator 入口：桌面菜单栏挂在 Navigator 之外的 Overlay 里，
 /// 菜单项触发的页面和弹框只能通过这个 key 找到主 Navigator。
@@ -32,9 +35,33 @@ Future<void> openSettingsScreen(BuildContext context) {
       .push<void>(adaptivePageRoute(const SettingsScreen()));
 }
 
+/// 「我的订阅」从「我的」页入栈，不再占用主导航。
+Future<void> openFeedsScreen(BuildContext context) {
+  return Navigator.of(context)
+      .push<void>(adaptivePageRoute(const FeedsScreen()));
+}
+
+/// 消息和设备发现从「更多」入口按需入栈，不再占主导航。
+Future<void> openCommScreen(BuildContext context) {
+  return Navigator.of(context)
+      .push<void>(adaptivePageRoute(const CommScreen()));
+}
+
+/// 文件共享从「更多」入口按需入栈，不再占主导航。
+Future<void> openShareScreen(BuildContext context) {
+  return Navigator.of(context)
+      .push<void>(adaptivePageRoute(const ShareScreen()));
+}
+
 /// 文章详情走微信读书式排版：正文列宽、字号由资讯设置控制。
 /// 是否标记已读由详情页自己按设置处理。
-Future<void> openRssReader(BuildContext context, RssArticle article) {
-  return Navigator.of(context)
-      .push<void>(adaptivePageRoute(RssReaderScreen(article: article)));
+/// [articles] 用于从收藏页进入时保持「上一篇/下一篇」列表与来源一致。
+Future<void> openRssReader(
+  BuildContext context,
+  RssArticle article, {
+  List<RssArticle>? articles,
+}) {
+  return Navigator.of(context).push<void>(
+    adaptivePageRoute(RssReaderScreen(article: article, articles: articles)),
+  );
 }

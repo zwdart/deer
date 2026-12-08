@@ -122,7 +122,7 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
     return Scaffold(
       appBar: DeerAppBar(
         title: Text(
-          tr('rss.recommended'),
+          tr('rss.discover'),
           style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
         ),
         actions: [

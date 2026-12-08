@@ -310,6 +310,16 @@ class RssController extends ChangeNotifier {
     );
   }
 
+  /// 收藏页专用：读取星标文章，不改变全局信息流 scope。
+  /// 收藏页是独立主入口，不能借用 articles/scope，否则切换 tab 会互相污染。
+  Future<List<RssArticle>> loadStarredArticles({int limit = 200}) {
+    return db.articles(
+      const RssFilter(starred: true),
+      limit: limit,
+      oldestFirst: !settings.newestFirst,
+    );
+  }
+
   void _advanceCursor(List<RssArticle> page) {
     hasMore = page.length >= pageSize;
     if (page.isEmpty) return;

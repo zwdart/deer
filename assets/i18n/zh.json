@@ -238,7 +238,7 @@
   "ui.no_files_to_send": "没有可发送的文件",
   "device.no_usable_lan_address_found": "没有找到可用的局域网地址。",
   "ui.light": "浅色",
-  "chat.messages_2": "消息",
+  "chat.messages_2": "聊天消息",
   "chat.mute_chat": "消息免打扰",
   "chat.message_unsent": "消息已撤回",
   "ui.dark": "深色",
@@ -915,7 +915,7 @@
   "ui.read_original": "阅读原文",
   "rss.or_pick_one_from_the_suggestions": "或从推荐列表选择",
   "rss.remove__arg_0__and_its_saved_articles": "移除「%s」及其本地文章？",
-  "rss.discover": "推荐",
+  "rss.discover": "发现",
   "rss.recommended": "推荐订阅",
   "rss.curated_feeds": "精选订阅源",
   "rss.subscribed": "已订阅",
@@ -1006,5 +1006,9 @@
   "rss.qr_saved": "二维码已保存",
   "rss.qr_saved_to_gallery": "二维码海报已保存到相册",
   "rss.rssid": "订阅源编号",
-  "ui.share": "分享"
+  "ui.share": "分享",
+  "rss.saved": "收藏",
+  "rss.my_feeds": "我的订阅",
+  "ui.mine": "我的",
+  "ui.tools": "工具"
 }

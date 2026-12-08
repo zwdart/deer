@@ -238,7 +238,7 @@
   "ui.no_files_to_send": "No files to send",
   "device.no_usable_lan_address_found": "No usable LAN address found.",
   "ui.light": "Light",
-  "chat.messages_2": "Messages",
+  "chat.messages_2": "Chat messages",
   "chat.mute_chat": "Mute chat",
   "chat.message_unsent": "Message unsent",
   "ui.dark": "Dark",
@@ -1006,5 +1006,9 @@
   "rss.qr_saved": "QR code saved",
   "rss.qr_saved_to_gallery": "QR poster saved to gallery",
   "rss.rssid": "Feed ID",
-  "ui.share": "Share"
+  "ui.share": "Share",
+  "rss.saved": "Favorites",
+  "rss.my_feeds": "My feeds",
+  "ui.mine": "Me",
+  "ui.tools": "Tools"
 }

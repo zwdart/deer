@@ -118,18 +118,8 @@ class _DesktopMenuBar extends StatelessWidget {
                         home.openChats();
                         chats.toggleSearch();
                       }),
-                      child: Text(L10n.instance.tr('chat.search_chats')),
+                      child: Text(L10n.instance.tr('chat.messages_2')),
                     ),
-                    MenuItemButton(
-                      onPressed: () => _jumpToHome(home.openSettings),
-                      child: Text(L10n.instance.tr('settings.settings')),
-                    ),
-                  ],
-                  child: Text(L10n.instance.tr('ui.files')),
-                ),
-                SubmenuButton(
-                  style: buttonStyle,
-                  menuChildren: [
                     MenuItemButton(
                       onPressed: () => _jumpToHome(home.openDevices),
                       child: Text(L10n.instance.tr('device.discover')),
@@ -139,30 +129,25 @@ class _DesktopMenuBar extends StatelessWidget {
                       child: Text(L10n.instance.tr('share.file_sharing')),
                     ),
                   ],
-                  child: Text(L10n.instance.tr('chat.chats')),
+                  child: Text(L10n.instance.tr('ui.tools')),
                 ),
+                // 设置与关于属于应用级入口，单独成组，不和消息/共享混在一起。
                 SubmenuButton(
                   style: buttonStyle,
                   menuChildren: [
+                    MenuItemButton(
+                      onPressed: () => _jumpToHome(home.openSettings),
+                      child: Text(L10n.instance.tr('settings.settings')),
+                    ),
                     MenuItemButton(
                       onPressed: () =>
                           showAboutDeerDialog(context, version: chat.version),
                       child: Text(L10n.instance.tr('system.about_deer')),
                     ),
                   ],
-                  child: Text(L10n.instance.tr('system.help')),
+                  child: Text(L10n.instance.tr('settings.settings')),
                 ),
               ],
-            ),
-            const Spacer(),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Text(
-                chat.ready
-                    ? L10n.instance.tr('device.lan_direct')
-                    : L10n.instance.tr('ui.starting'),
-                style: TextStyle(fontSize: 11, color: c.faint),
-              ),
             ),
           ],
         );

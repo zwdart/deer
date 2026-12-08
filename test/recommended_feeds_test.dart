@@ -3,11 +3,12 @@ import 'dart:io';
 import 'package:deer/core/paths.dart';
 import 'package:deer/core/rss_models.dart';
 import 'package:deer/core/rss_settings.dart';
+import 'package:deer/state/home_view_model.dart';
 import 'package:deer/state/rss_controller.dart';
 import 'package:deer/ui/dialogs/rss_dialogs.dart'
     show showPubrssCredentialsDialog;
+import 'package:deer/ui/screens/feeds_screen.dart';
 import 'package:deer/ui/screens/recommended_feeds_screen.dart';
-import 'package:deer/ui/screens/rss_screen.dart';
 import 'package:deer/ui/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -98,25 +99,35 @@ Finder _field(String label) => find.byWidgetPredicate(
   (w) => w is TextField && w.decoration?.labelText == label,
 );
 
-/// 以桌面尺寸挂载资讯页（信息流 + 订阅两套视图）。
-Future<void> _pumpScreenOnRss(WidgetTester tester, RssController rss) async {
-  tester.view.physicalSize = const Size(1280, 2600);
+/// 以桌面尺寸挂载独立的订阅源管理页。
+Future<HomeViewModel> _pumpFeedsScreen(
+  WidgetTester tester,
+  RssController rss, {
+  Size size = const Size(1280, 2600),
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
+  final home = HomeViewModel();
+  addTearDown(home.dispose);
   await tester.pumpWidget(
-    ChangeNotifierProvider<RssController>.value(
-      value: rss,
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<RssController>.value(value: rss),
+        ChangeNotifierProvider<HomeViewModel>.value(value: home),
+      ],
       child: MaterialApp(
         theme: buildAppTheme(
           brightness: Brightness.light,
           platform: TargetPlatform.linux,
         ),
-        home: const RssScreen(),
+        home: const FeedsScreen(),
       ),
     ),
   );
   await tester.pumpAndSettle();
+  return home;
 }
 
 void main() {
@@ -200,34 +211,29 @@ void main() {
     expect(_dialogText('订阅'), findsOneWidget);
   });
 
-  testWidgets('资讯页点订阅源卡片直接只看该源的信息流', (tester) async {
+  testWidgets('订阅源页点卡片回到资讯页只看该源的信息流', (tester) async {
     final rss = _FakeRssController(_testPaths());
     final feed = RssController.recommended[1];
     await rss.addFeed(feed.url, title: feed.name);
 
-    await _pumpScreenOnRss(tester, rss);
+    final home = await _pumpFeedsScreen(tester, rss);
 
-    // 切到「订阅」卡片视图，点击订阅源卡片。
-    await tester.tap(find.text('订阅'));
-    await tester.pumpAndSettle();
+    // 点击订阅源卡片：不弹详情，直接回到资讯页只看该源。
     await tester.tap(find.text(feed.name));
     await tester.pumpAndSettle();
 
-    // 和文件夹卡片一样：不弹详情，直接切到只看该源的信息流。
     expect(find.byType(Dialog), findsNothing);
     expect(rss.scope, RssScope.feed);
     expect(rss.scopeFeedId, rss.feeds.single.id);
-    expect(find.text('添加订阅源'), findsNothing);
+    expect(home.index, 0);
   });
 
-  testWidgets('点文件夹卡片同样切到信息流视图', (tester) async {
+  testWidgets('点文件夹卡片同样回到资讯页信息流', (tester) async {
     final rss = _FakeRssController(_testPaths());
     await rss.addFeed('https://a.example/feed', title: '源 A');
     rss.folders = [RssFolder(id: 1, name: '科技')];
 
-    await _pumpScreenOnRss(tester, rss);
-    await tester.tap(find.text('订阅'));
-    await tester.pumpAndSettle();
+    final home = await _pumpFeedsScreen(tester, rss);
     expect(find.text('添加订阅源'), findsOneWidget);
 
     await tester.tap(find.text('科技'));
@@ -235,8 +241,8 @@ void main() {
 
     expect(rss.scope, RssScope.folder);
     expect(rss.scopeFolderId, 1);
-    // 已经离开订阅卡片视图，开始看信息流。
-    expect(find.text('添加订阅源'), findsNothing);
+    // 回到资讯页看该文件夹的信息流。
+    expect(home.index, 0);
   });
 
   testWidgets('订阅源信息收进卡片菜单，点「订阅源详情」才弹出', (tester) async {
@@ -244,10 +250,8 @@ void main() {
     final feed = RssController.recommended[1];
     await rss.addFeed(feed.url, title: feed.name);
 
-    await _pumpScreenOnRss(tester, rss);
+    await _pumpFeedsScreen(tester, rss);
 
-    await tester.tap(find.text('订阅'));
-    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('订阅源操作'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('订阅源详情'));
@@ -263,10 +267,8 @@ void main() {
     await rss.addFeed(feed.url, title: feed.name);
     rss.folders = [RssFolder(id: 7, name: '科技')];
 
-    await _pumpScreenOnRss(tester, rss);
+    await _pumpFeedsScreen(tester, rss);
 
-    await tester.tap(find.text('订阅'));
-    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('订阅源操作'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('移到文件夹'));
@@ -286,10 +288,8 @@ void main() {
     final feed = RssController.recommended[1];
     await rss.addFeed(feed.url, title: feed.name);
 
-    await _pumpScreenOnRss(tester, rss);
+    await _pumpFeedsScreen(tester, rss);
 
-    await tester.tap(find.text('订阅'));
-    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('订阅源操作'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('订阅源详情'));
@@ -306,26 +306,8 @@ void main() {
     final feed = RssController.recommended[1];
     await rss.addFeed(feed.url, title: feed.name);
 
-    tester.view.physicalSize = const Size(360, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    await _pumpFeedsScreen(tester, rss, size: const Size(360, 800));
 
-    await tester.pumpWidget(
-      ChangeNotifierProvider<RssController>.value(
-        value: rss,
-        child: MaterialApp(
-          theme: buildAppTheme(
-            brightness: Brightness.light,
-            platform: TargetPlatform.linux,
-          ),
-          home: const RssScreen(),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('订阅'));
-    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('订阅源操作'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('订阅源详情'));
@@ -342,27 +324,9 @@ void main() {
     await rss.addFeed('https://b.example/feed', title: '源 B');
     rss.folders = [RssFolder(id: 1, name: '科技')];
 
-    tester.view.physicalSize = const Size(1280, 2600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(
-      ChangeNotifierProvider<RssController>.value(
-        value: rss,
-        child: MaterialApp(
-          theme: buildAppTheme(
-            brightness: Brightness.light,
-            platform: TargetPlatform.linux,
-          ),
-          home: const RssScreen(),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await _pumpFeedsScreen(tester, rss);
 
     // 添加入口只在列表磁贴里，不再有右下角 FAB。
-    await tester.tap(find.text('订阅'));
-    await tester.pumpAndSettle();
     expect(find.byType(FloatingActionButton), findsNothing);
     expect(find.text('添加订阅源'), findsOneWidget);
 
@@ -398,28 +362,10 @@ void main() {
   testWidgets('订阅列表为空时只保留列表内的添加入口', (tester) async {
     final rss = _FakeRssController(_testPaths());
 
-    tester.view.physicalSize = const Size(1280, 2600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(
-      ChangeNotifierProvider<RssController>.value(
-        value: rss,
-        child: MaterialApp(
-          theme: buildAppTheme(
-            brightness: Brightness.light,
-            platform: TargetPlatform.linux,
-          ),
-          home: const RssScreen(),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await _pumpFeedsScreen(tester, rss);
 
     expect(find.byType(FloatingActionButton), findsNothing);
 
-    await tester.tap(find.text('订阅'));
-    await tester.pumpAndSettle();
     expect(find.byType(FloatingActionButton), findsNothing);
     expect(find.text('添加订阅源'), findsOneWidget);
     expect(find.byTooltip('批量选择'), findsNothing);

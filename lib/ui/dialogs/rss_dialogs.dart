@@ -55,6 +55,9 @@ enum RssMoreAction {
   settings,
 }
 
+/// 订阅源管理页的「更多」：只保留备份/导入导出，不与资讯阅读工具混在一起。
+enum FeedLibraryAction { importOpml, importCsv, exportOpml, exportCsv, backup }
+
 /// 桌面用对话框、移动端用底部抽屉，承载资讯模块的二级表单。
 Future<T?> showRssSheet<T>({
   required BuildContext context,
@@ -142,7 +145,14 @@ Future<String?> showAddFeedSheet(
   final title = await showRssSheet<String>(
     context: context,
     title: tr('rss.add_a_feed'),
-    child: _AddFeedView(rss: rss),
+    child: _AddFeedView(
+      rss: rss,
+      // 扫码走独立的扫描页，先收起弹框，避免扫描页叠在弹框之上。
+      onScan: () {
+        Navigator.of(context).pop();
+        if (context.mounted) scanFeedFromQr(context);
+      },
+    ),
   );
   if (title != null && context.mounted) {
     showAppSnack(context, trf('ui.added__arg_0', [title]));
@@ -152,8 +162,9 @@ Future<String?> showAddFeedSheet(
 
 class _AddFeedView extends StatefulWidget {
   final RssController rss;
+  final VoidCallback onScan;
 
-  const _AddFeedView({required this.rss});
+  const _AddFeedView({required this.rss, required this.onScan});
 
   @override
   State<_AddFeedView> createState() => _AddFeedViewState();
@@ -253,6 +264,12 @@ class _AddFeedViewState extends State<_AddFeedView> {
                 )
               : const Icon(Icons.add),
           label: Text(_busy ? tr('ui.fetching') : tr('rss.add_and_subscribe')),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: _busy ? null : widget.onScan,
+          icon: const Icon(Icons.qr_code_scanner, size: 19),
+          label: Text(tr('rss.scan_feed_title')),
         ),
       ],
     );
@@ -1948,51 +1965,8 @@ Future<RssMoreAction?> showRssMoreMenu(
   final action = await showAdaptiveActionSheet<RssMoreAction>(
     context,
     title: tr('rss.news_tools'),
-    // 按「订阅管理 → 备份与导出 → 阅读整理 → 偏好设置」分组，
-    // 每项仍可一键直达；OPML / CSV 用不同图标区分格式，避免重复图标。
+    // 资讯页只保留阅读整理：订阅管理在「订阅源」页，备份导出也移过去了。
     actions: [
-      AdaptiveSheetAction(
-        value: RssMoreAction.newFolder,
-        label: tr('rss.new_folder'),
-        icon: Icons.create_new_folder_outlined,
-        section: tr('rss.tools_group_subscriptions'),
-      ),
-      AdaptiveSheetAction(
-        value: RssMoreAction.scanFeed,
-        label: tr('rss.scan_feed_title'),
-        icon: Icons.qr_code_scanner,
-        section: tr('rss.tools_group_subscriptions'),
-      ),
-      AdaptiveSheetAction(
-        value: RssMoreAction.importOpml,
-        label: tr('rss.import_opml'),
-        icon: Icons.rss_feed_outlined,
-        section: tr('rss.tools_group_subscriptions'),
-      ),
-      AdaptiveSheetAction(
-        value: RssMoreAction.importCsv,
-        label: tr('ui.import_csv'),
-        icon: Icons.table_chart_outlined,
-        section: tr('rss.tools_group_subscriptions'),
-      ),
-      AdaptiveSheetAction(
-        value: RssMoreAction.backup,
-        label: tr('rss.back_up_now'),
-        icon: Icons.backup_outlined,
-        section: tr('rss.tools_group_backup'),
-      ),
-      AdaptiveSheetAction(
-        value: RssMoreAction.exportOpml,
-        label: tr('rss.export_opml'),
-        icon: Icons.rss_feed_outlined,
-        section: tr('rss.tools_group_backup'),
-      ),
-      AdaptiveSheetAction(
-        value: RssMoreAction.exportCsv,
-        label: tr('ui.export_csv'),
-        icon: Icons.table_chart_outlined,
-        section: tr('rss.tools_group_backup'),
-      ),
       AdaptiveSheetAction(
         value: RssMoreAction.markAllRead,
         label: tr('ui.mark_everything_read'),
@@ -2059,6 +2033,74 @@ Future<RssMoreAction?> showRssMoreMenu(
       }
     case RssMoreAction.settings:
       break;
+  }
+  return action;
+}
+
+/// 订阅源页的备份/导入导出菜单，复用资讯工具已有的文件读写逻辑。
+Future<FeedLibraryAction?> showFeedLibraryMenu(
+  BuildContext context,
+  RssController rss,
+) async {
+  final action = await showAdaptiveActionSheet<FeedLibraryAction>(
+    context,
+    title: tr('rss.tools_group_backup'),
+    actions: [
+      AdaptiveSheetAction(
+        value: FeedLibraryAction.importOpml,
+        label: tr('rss.import_opml'),
+        icon: Icons.rss_feed_outlined,
+        section: tr('rss.tools_group_subscriptions'),
+      ),
+      AdaptiveSheetAction(
+        value: FeedLibraryAction.importCsv,
+        label: tr('ui.import_csv'),
+        icon: Icons.table_chart_outlined,
+        section: tr('rss.tools_group_subscriptions'),
+      ),
+      AdaptiveSheetAction(
+        value: FeedLibraryAction.backup,
+        label: tr('rss.back_up_now'),
+        icon: Icons.backup_outlined,
+        section: tr('rss.tools_group_backup'),
+      ),
+      AdaptiveSheetAction(
+        value: FeedLibraryAction.exportOpml,
+        label: tr('rss.export_opml'),
+        icon: Icons.rss_feed_outlined,
+        section: tr('rss.tools_group_backup'),
+      ),
+      AdaptiveSheetAction(
+        value: FeedLibraryAction.exportCsv,
+        label: tr('ui.export_csv'),
+        icon: Icons.table_chart_outlined,
+        section: tr('rss.tools_group_backup'),
+      ),
+    ],
+  );
+  if (action == null || !context.mounted) return action;
+  switch (action) {
+    case FeedLibraryAction.importOpml:
+      await _importFile(context, rss, false);
+    case FeedLibraryAction.importCsv:
+      await _importFile(context, rss, true);
+    case FeedLibraryAction.backup:
+      final path = await rss.backupNow();
+      if (context.mounted) {
+        await showFileReadyDialog(
+          context,
+          title: tr('ui.backup_done'),
+          path: path,
+        );
+      }
+    case FeedLibraryAction.exportOpml:
+      final opml = await rss.exportOpml();
+      if (!context.mounted) break;
+      await _exportFile(context, rss, opml, 'deer_rss.opml');
+    case FeedLibraryAction.exportCsv:
+      final csvText = await rss.exportCsv();
+      if (!context.mounted) break;
+      await _exportFile(context, rss, csvText, 'deer_rss.csv');
   }
   return action;
 }

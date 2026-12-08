@@ -34,8 +34,8 @@ class FeedAvatar extends StatelessWidget {
             : CachedNetworkImage(
                 imageUrl: feed.iconUrl,
                 cacheManager: ImageCacheService.instance.manager,
-                memCacheWidth:
-                    (size * MediaQuery.devicePixelRatioOf(context)).round(),
+                memCacheWidth: (size * MediaQuery.devicePixelRatioOf(context))
+                    .round(),
                 fit: BoxFit.cover,
                 placeholder: (_, _) => Container(color: c.panel),
                 errorWidget: (_, _, _) => const SizedBox.shrink(),
@@ -47,8 +47,10 @@ class FeedAvatar extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: avatarColor(feed.hostName.isEmpty ? feed.title : feed.hostName, c)
-            .withValues(alpha: 0.16),
+        color: avatarColor(
+          feed.hostName.isEmpty ? feed.title : feed.hostName,
+          c,
+        ).withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(size * 0.28),
         border: Border.all(color: c.border),
       ),
@@ -58,7 +60,10 @@ class FeedAvatar extends StatelessWidget {
         style: TextStyle(
           fontSize: size * 0.44,
           fontWeight: FontWeight.w700,
-          color: avatarColor(feed.hostName.isEmpty ? feed.title : feed.hostName, c),
+          color: avatarColor(
+            feed.hostName.isEmpty ? feed.title : feed.hostName,
+            c,
+          ),
         ),
       ),
     );
@@ -101,11 +106,7 @@ class DetailImage extends StatefulWidget {
   final String url;
   final double radius;
 
-  const DetailImage({
-    super.key,
-    required this.url,
-    this.radius = 12,
-  });
+  const DetailImage({super.key, required this.url, this.radius = 12});
 
   @override
   State<DetailImage> createState() => _DetailImageState();
@@ -170,8 +171,11 @@ class _DetailImageState extends State<DetailImage> {
                 height: 160,
                 color: c.panel,
                 alignment: Alignment.center,
-                child:
-                    Icon(Icons.broken_image_outlined, color: c.muted, size: 32),
+                child: Icon(
+                  Icons.broken_image_outlined,
+                  color: c.muted,
+                  size: 32,
+                ),
               ),
             )
           : CachedNetworkImage(
@@ -187,16 +191,21 @@ class _DetailImageState extends State<DetailImage> {
                 child: SizedBox(
                   width: 24,
                   height: 24,
-                  child:
-                      CircularProgressIndicator(strokeWidth: 2, color: c.accent),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: c.accent,
+                  ),
                 ),
               ),
               errorWidget: (_, _, _) => Container(
                 height: 160,
                 color: c.panel,
                 alignment: Alignment.center,
-                child:
-                    Icon(Icons.broken_image_outlined, color: c.muted, size: 32),
+                child: Icon(
+                  Icons.broken_image_outlined,
+                  color: c.muted,
+                  size: 32,
+                ),
               ),
             ),
     );
@@ -445,7 +454,10 @@ class SubscriptionCard extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(14, 14, 8, 12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: borderColor, width: selecting && selected ? 1.4 : 1),
+            border: Border.all(
+              color: borderColor,
+              width: selecting && selected ? 1.4 : 1,
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -483,7 +495,9 @@ class SubscriptionCard extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
                       child: Icon(
-                        selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                        selected
+                            ? Icons.check_circle
+                            : Icons.radio_button_unchecked,
                         size: 20,
                         color: selected ? c.accent : c.faint,
                       ),
@@ -677,18 +691,16 @@ class SyncPausedPill extends StatelessWidget {
   }
 }
 
-/// 顶部范围切换：全部 / 待读 / 收藏
+/// 顶部范围切换：全部 / 待读。收藏已拆到独立的「收藏」入口。
 class ScopeChips extends StatelessWidget {
   final RssScope scope;
   final int totalUnread;
-  final int starredTotal;
   final ValueChanged<RssScope> onChanged;
 
   const ScopeChips({
     super.key,
     required this.scope,
     required this.totalUnread,
-    required this.starredTotal,
     required this.onChanged,
   });
 
@@ -741,7 +753,6 @@ class ScopeChips extends StatelessWidget {
       children: [
         chip(RssScope.all, tr('ui.all'), 0),
         chip(RssScope.unread, tr('ui.to_read'), totalUnread),
-        chip(RssScope.starred, tr('rss.star'), starredTotal),
       ],
     );
   }
@@ -800,11 +811,17 @@ class SyncBanner extends StatelessWidget {
     if (rss.syncing) {
       label = rss.syncTarget == null
           ? tr('rss.syncing')
-          : trf('ui.arg_0___arg_1___arg_2_3',
-              [rss.syncTarget!, rss.syncDone, rss.syncTotal]);
+          : trf('ui.arg_0___arg_1___arg_2_3', [
+              rss.syncTarget!,
+              rss.syncDone,
+              rss.syncTotal,
+            ]);
     } else if (total > 0) {
-      label = trf('ui.arg_0___arg_1___arg_2_3',
-          [tr('rss.prefetching_images'), done, total]);
+      label = trf('ui.arg_0___arg_1___arg_2_3', [
+        tr('rss.prefetching_images'),
+        done,
+        total,
+      ]);
     } else {
       label = tr('rss.prefetching_images');
     }
@@ -848,7 +865,8 @@ class SyncBanner extends StatelessWidget {
 String feedTimeLabel(DateTime time) {
   final local = time.toLocal();
   final now = DateTime.now();
-  final hm = '${local.hour.toString().padLeft(2, '0')}:'
+  final hm =
+      '${local.hour.toString().padLeft(2, '0')}:'
       '${local.minute.toString().padLeft(2, '0')}';
   if (local.year == now.year) {
     return L10n.instance.english

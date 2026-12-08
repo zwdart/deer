@@ -14,19 +14,20 @@ import '../navigation.dart';
 import '../theme.dart';
 import '../widgets/avatar.dart';
 import '../widgets/common.dart';
-import 'comm_screen.dart';
+import 'profile_screen.dart';
 import 'recommended_feeds_screen.dart';
 import 'rss_screen.dart';
-import 'share_screen.dart';
+import 'starred_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
+  /// 主 tab 只放阅读相关页面；订阅管理、消息与设置都收在「我的」。
   static const _pages = [
     RssScreen(),
     RecommendedFeedsScreen(),
-    CommScreen(),
-    ShareScreen(),
+    StarredScreen(),
+    ProfileScreen(),
   ];
 
   static List<_NavItem> _items() => [
@@ -41,14 +42,14 @@ class HomeScreen extends StatelessWidget {
       L10n.instance.tr('rss.discover'),
     ),
     _NavItem(
-      Icons.forum_outlined,
-      Icons.forum,
-      L10n.instance.tr('chat.messages_2'),
+      Icons.star_border,
+      Icons.star,
+      L10n.instance.tr('rss.saved'),
     ),
     _NavItem(
-      Icons.folder_shared_outlined,
-      Icons.folder_shared,
-      L10n.instance.tr('share.share'),
+      Icons.person_outline,
+      Icons.person,
+      L10n.instance.tr('ui.mine'),
     ),
   ];
 
@@ -69,7 +70,7 @@ class HomeScreen extends StatelessWidget {
               : _MobileShell(home: home, items: items, pages: _pages),
         );
         return _ToastHost(
-          child: _SettingsRouteHost(home: home, child: body),
+          child: _ToolsRouteHost(home: home, child: body),
         );
       },
     );
@@ -287,38 +288,17 @@ class _SideRail extends StatelessWidget {
             _RailButton(
               item: items[i],
               selected: home.index == i,
-              badge: i == 0 ? chat.totalUnread : 0,
+              badge: i == 3 ? chat.totalUnread : 0,
               onTap: () => home.select(i),
             ),
           const Spacer(),
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 6, 8, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    chat.localIps.isEmpty
-                        ? 'deer'
-                        : 'deer · ${chat.localIps.first}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 10.5, color: c.faint),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  tooltip: L10n.instance.tr('settings.settings'),
-                  onPressed: home.openSettings,
-                  icon: const Icon(Icons.settings_outlined, size: 18),
-                  color: c.muted,
-                  visualDensity: VisualDensity.compact,
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size(30, 30),
-                    padding: EdgeInsets.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-              ],
+            padding: const EdgeInsets.fromLTRB(18, 6, 18, 12),
+            child: Text(
+              chat.localIps.isEmpty ? 'deer' : 'deer · ${chat.localIps.first}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10.5, color: c.faint),
             ),
           ),
         ],
@@ -434,38 +414,61 @@ class _ShortcutHost extends StatelessWidget {
   }
 }
 
-/// 设置页改成员工页面后，托盘、快捷键这些拿不到 BuildContext 的入口统一发信号，由这里入栈。
-class _SettingsRouteHost extends StatefulWidget {
+/// 托盘、菜单栏、快捷键这些拿不到 BuildContext 的入口统一发信号，
+/// 由这里入栈工具页，避免它们占用主导航。
+class _ToolsRouteHost extends StatefulWidget {
   final HomeViewModel home;
   final Widget child;
 
-  const _SettingsRouteHost({required this.home, required this.child});
+  const _ToolsRouteHost({required this.home, required this.child});
 
   @override
-  State<_SettingsRouteHost> createState() => _SettingsRouteHostState();
+  State<_ToolsRouteHost> createState() => _ToolsRouteHostState();
 }
 
-class _SettingsRouteHostState extends State<_SettingsRouteHost> {
-  bool _open = false;
+class _ToolsRouteHostState extends State<_ToolsRouteHost> {
+  bool _settingsOpen = false;
+  bool _commOpen = false;
+  bool _shareOpen = false;
 
   @override
   void initState() {
     super.initState();
-    widget.home.settingsRequests.addListener(_push);
+    widget.home.settingsRequests.addListener(_pushSettings);
+    widget.home.commRequests.addListener(_pushComm);
+    widget.home.shareRequests.addListener(_pushShare);
   }
 
   @override
   void dispose() {
-    widget.home.settingsRequests.removeListener(_push);
+    widget.home.settingsRequests.removeListener(_pushSettings);
+    widget.home.commRequests.removeListener(_pushComm);
+    widget.home.shareRequests.removeListener(_pushShare);
     super.dispose();
   }
 
-  Future<void> _push() async {
-    if (_open || !mounted) return;
-    _open = true;
+  Future<void> _pushSettings() async {
+    if (_settingsOpen || !mounted) return;
+    _settingsOpen = true;
     await openSettingsScreen(context);
     if (!mounted) return;
-    _open = false;
+    _settingsOpen = false;
+  }
+
+  Future<void> _pushComm() async {
+    if (_commOpen || !mounted) return;
+    _commOpen = true;
+    await openCommScreen(context);
+    if (!mounted) return;
+    _commOpen = false;
+  }
+
+  Future<void> _pushShare() async {
+    if (_shareOpen || !mounted) return;
+    _shareOpen = true;
+    await openShareScreen(context);
+    if (!mounted) return;
+    _shareOpen = false;
   }
 
   @override

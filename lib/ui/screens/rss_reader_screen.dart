@@ -17,7 +17,10 @@ import '../widgets/rss_html_body.dart';
 class RssReaderScreen extends StatefulWidget {
   final RssArticle article;
 
-  const RssReaderScreen({super.key, required this.article});
+  /// 从收藏页进入时带上当前列表，保持上一篇/下一篇的来源一致。
+  final List<RssArticle>? articles;
+
+  const RssReaderScreen({super.key, required this.article, this.articles});
 
   @override
   State<RssReaderScreen> createState() => _RssReaderScreenState();
@@ -86,25 +89,30 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
     });
   }
 
-  /// 当前文章在当前 scope 列表里的下标，-1 表示列表里已没有这条
+  /// 当前文章在当前列表里的下标，-1 表示列表里已没有这条
   /// （例如刚标为未读并从「待读」以外的范围进入）。
   int _indexInStream(RssController rss) {
     final id = widget.article.id;
     if (id == null) return -1;
-    for (var i = 0; i < rss.articles.length; i++) {
-      if (rss.articles[i].id == id) return i;
+    final articles = widget.articles ?? rss.articles;
+    for (var i = 0; i < articles.length; i++) {
+      if (articles[i].id == id) return i;
     }
     return -1;
   }
 
   void _gotoArticle(RssController rss, int index) {
-    if (index < 0 || index >= rss.articles.length || !context.mounted) return;
-    final next = rss.articles[index];
+    final articles = widget.articles ?? rss.articles;
+    if (index < 0 || index >= articles.length || !context.mounted) return;
+    final next = articles[index];
     if (next.id == null || next.id == widget.article.id) return;
     // 替换而不是压栈：连续翻多篇后按返回仍直接回到列表。
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(builder: (_) => RssReaderScreen(article: next)),
+      MaterialPageRoute(
+        builder: (_) =>
+            RssReaderScreen(article: next, articles: widget.articles),
+      ),
     );
   }
 
@@ -139,23 +147,23 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
     // 只订阅真正影响本页渲染的字段，不再 watch 整个 RssController。
     // 后台同步每抓完一个源都会 notifyListeners，全量 watch 会让详情页反复整页重建。
     final rss = context.read<RssController>();
-    final (fontSize, lineHeight, showImages, contentWidth) =
-        context.select<RssController, (int, double, bool, int)>(
-      (r) => (
-        r.settings.fontSize,
-        r.settings.lineHeight,
-        r.settings.showImages,
-        r.settings.contentWidth,
-      ),
-    );
+    final (fontSize, lineHeight, showImages, contentWidth) = context
+        .select<RssController, (int, double, bool, int)>(
+          (r) => (
+            r.settings.fontSize,
+            r.settings.lineHeight,
+            r.settings.showImages,
+            r.settings.contentWidth,
+          ),
+        );
     final c = appColors(context);
     final article = _full ?? widget.article;
     // feed 的标题 / 站点 / 收藏状态作为触发条件；对象本身用 read 取最新值。
-    final (_, feedSiteUrl, isStarred) =
-        context.select<RssController, (String, String, bool)>((r) {
-      final f = _feed(r);
-      return (f?.title ?? '', f?.siteUrl ?? '', _starred(r));
-    });
+    final (_, feedSiteUrl, isStarred) = context
+        .select<RssController, (String, String, bool)>((r) {
+          final f = _feed(r);
+          return (f?.title ?? '', f?.siteUrl ?? '', _starred(r));
+        });
     final feed = _feed(rss);
     final streamIndex = _indexInStream(rss);
     final hasPrev = streamIndex > 0;
@@ -170,19 +178,26 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
         titleWidget: feed == null
             ? Text(
                 tr('ui.article'),
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
               )
             : FeedLine(feed: feed, onTap: () => _openFeed(rss)),
         actions: [
           IconAction(
             icon: Icons.keyboard_arrow_up,
             tooltip: tr('rss.previous_article'),
-            onPressed: hasPrev ? () => _gotoArticle(rss, streamIndex - 1) : null,
+            onPressed: hasPrev
+                ? () => _gotoArticle(rss, streamIndex - 1)
+                : null,
           ),
           IconAction(
             icon: Icons.keyboard_arrow_down,
             tooltip: tr('rss.next_article'),
-            onPressed: hasNext ? () => _gotoArticle(rss, streamIndex + 1) : null,
+            onPressed: hasNext
+                ? () => _gotoArticle(rss, streamIndex + 1)
+                : null,
           ),
           IconAction(
             icon: isStarred ? Icons.star : Icons.star_border,
@@ -229,8 +244,10 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
               // 鼠标滚轮落在正文两侧的空白处同样能翻页。
               child: LayoutBuilder(
                 builder: (context, box) {
-                  final gutter =
-                      math.max(0.0, (box.maxWidth - contentWidth) / 2);
+                  final gutter = math.max(
+                    0.0,
+                    (box.maxWidth - contentWidth) / 2,
+                  );
                   return CustomScrollView(
                     controller: _scroller,
                     slivers: [
@@ -243,11 +260,17 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
                         ),
                       SliverPadding(
                         padding: EdgeInsets.fromLTRB(
-                            gutter + 20, 20, gutter + 20, 8),
+                          gutter + 20,
+                          20,
+                          gutter + 20,
+                          8,
+                        ),
                         sliver: SliverList.list(
                           children: [
                             Text(
-                              article.title.isEmpty ? tr('ui.untitled') : article.title,
+                              article.title.isEmpty
+                                  ? tr('ui.untitled')
+                                  : article.title,
                               style: TextStyle(
                                 fontSize: 23,
                                 height: 1.32,
@@ -264,7 +287,8 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
                       if (body.trim().isEmpty)
                         SliverPadding(
                           padding: EdgeInsets.symmetric(
-                              horizontal: gutter + 20),
+                            horizontal: gutter + 20,
+                          ),
                           sliver: SliverToBoxAdapter(
                             child: Text(
                               tr('ui.this_item_only_has_a_summary'),
@@ -286,15 +310,21 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
                           lineHeight: lineHeight,
                           showImages: showImages,
                           padding: EdgeInsets.symmetric(
-                              horizontal: gutter + 20),
+                            horizontal: gutter + 20,
+                          ),
                         ),
                       if (article.link.isNotEmpty)
                         SliverPadding(
                           padding: EdgeInsets.fromLTRB(
-                              gutter + 20, 6, gutter + 20, 28),
+                            gutter + 20,
+                            6,
+                            gutter + 20,
+                            28,
+                          ),
                           sliver: SliverToBoxAdapter(
                             child: OutlinedButton.icon(
-                              onPressed: () => openInBrowser(context, article.link),
+                              onPressed: () =>
+                                  openInBrowser(context, article.link),
                               icon: const Icon(Icons.open_in_new, size: 17),
                               label: Text(tr('ui.read_original')),
                             ),
@@ -345,17 +375,17 @@ class _MetaLine extends StatelessWidget {
               borderRadius: BorderRadius.circular(999),
               border: Border.all(color: c.border),
             ),
-            child: Text(
-              part,
-              style: TextStyle(fontSize: 11.5, color: c.muted),
-            ),
+            child: Text(part, style: TextStyle(fontSize: 11.5, color: c.muted)),
           ),
       ],
     );
   }
 }
 
-Future<void> _showTypographySheet(BuildContext context, RssController rss) async {
+Future<void> _showTypographySheet(
+  BuildContext context,
+  RssController rss,
+) async {
   await showRssSheet<void>(
     context: context,
     title: tr('ui.type_and_display'),
@@ -381,12 +411,18 @@ class _TypographyView extends StatelessWidget {
           children: [
             Row(
               children: [
-                Text(tr('ui.text_size'),
-                    style: TextStyle(
-                        fontSize: 13, color: appColors(context).muted)),
+                Text(
+                  tr('ui.text_size'),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: appColors(context).muted,
+                  ),
+                ),
                 const Spacer(),
-                Text('${settings.fontSize}',
-                    style: const TextStyle(fontSize: 13)),
+                Text(
+                  '${settings.fontSize}',
+                  style: const TextStyle(fontSize: 13),
+                ),
               ],
             ),
             Slider(
@@ -400,12 +436,18 @@ class _TypographyView extends StatelessWidget {
             ),
             Row(
               children: [
-                Text(tr('ui.line_height'),
-                    style: TextStyle(
-                        fontSize: 13, color: appColors(context).muted)),
+                Text(
+                  tr('ui.line_height'),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: appColors(context).muted,
+                  ),
+                ),
                 const Spacer(),
-                Text(settings.lineHeight.toStringAsFixed(2),
-                    style: const TextStyle(fontSize: 13)),
+                Text(
+                  settings.lineHeight.toStringAsFixed(2),
+                  style: const TextStyle(fontSize: 13),
+                ),
               ],
             ),
             Slider(
@@ -418,12 +460,18 @@ class _TypographyView extends StatelessWidget {
             ),
             Row(
               children: [
-                Text(tr('ui.column_width'),
-                    style: TextStyle(
-                        fontSize: 13, color: appColors(context).muted)),
+                Text(
+                  tr('ui.column_width'),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: appColors(context).muted,
+                  ),
+                ),
                 const Spacer(),
-                Text('${settings.contentWidth}',
-                    style: const TextStyle(fontSize: 13)),
+                Text(
+                  '${settings.contentWidth}',
+                  style: const TextStyle(fontSize: 13),
+                ),
               ],
             ),
             Slider(
@@ -444,8 +492,7 @@ class _TypographyView extends StatelessWidget {
             ),
             SwitchListTile(
               value: settings.markReadOnOpen,
-              onChanged: (value) =>
-                  rss.update((s) => s.markReadOnOpen = value),
+              onChanged: (value) => rss.update((s) => s.markReadOnOpen = value),
               title: Text(tr('ui.mark_read_on_open')),
               dense: true,
               contentPadding: EdgeInsets.zero,
