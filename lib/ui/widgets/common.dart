@@ -53,10 +53,7 @@ class EmptyState extends StatelessWidget {
                 style: TextStyle(fontSize: 13, color: c.muted, height: 1.4),
               ),
             ],
-            if (action != null) ...[
-              const SizedBox(height: 18),
-              action!,
-            ],
+            if (action != null) ...[const SizedBox(height: 18), action!],
           ],
         ),
       ),
@@ -68,6 +65,7 @@ class SectionCard extends StatelessWidget {
   final String? title;
   final String? subtitle;
   final Widget child;
+  final Widget? trailing;
   final EdgeInsetsGeometry padding;
 
   const SectionCard({
@@ -75,6 +73,7 @@ class SectionCard extends StatelessWidget {
     this.title,
     this.subtitle,
     required this.child,
+    this.trailing,
     this.padding = const EdgeInsets.all(16),
   });
 
@@ -96,13 +95,20 @@ class SectionCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (title != null) ...[
-              Text(
-                title!,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: c.text,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title!,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: c.text,
+                      ),
+                    ),
+                  ),
+                  ?trailing,
+                ],
               ),
               if (subtitle != null) ...[
                 const SizedBox(height: 3),
@@ -141,10 +147,7 @@ class InfoRow extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 13, color: c.muted),
-            ),
+            child: Text(label, style: TextStyle(fontSize: 13, color: c.muted)),
           ),
           if (trailing != null) ...[
             trailing!,

@@ -15,6 +15,8 @@ import '../../state/chat_controller.dart';
 import '../../state/rss_controller.dart';
 import '../../state/update_view_model.dart';
 import '../adaptive.dart';
+import '../dialogs/about_dialog.dart';
+import '../dialogs/about_links_dialog.dart';
 import '../dialogs/dialogs.dart';
 import '../dialogs/rss_dialogs.dart' show showPubrssCredentialsDialog;
 import '../dialogs/update_dialog.dart';
@@ -419,6 +421,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           SectionCard(
             key: _sectionKeys[7],
             title: L10n.instance.tr('system.about'),
+            trailing: IconButton(
+              onPressed: () => showAboutDeerDialog(context, version: c.version),
+              icon: Icon(Icons.info_outline, size: 18, color: colors.muted),
+              tooltip: L10n.instance.tr('system.about_deer'),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+              visualDensity: VisualDensity.compact,
+            ),
             child: Column(
               children: [
                 InfoRow(label: L10n.instance.tr('ui.apply'), value: 'deer'),
@@ -435,34 +445,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   value: 'zchat v1',
                 ),
                 const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          final update = context.read<UpdateViewModel>();
-                          update.reset();
-                          update.check(localVersion: c.version);
-                          showUpdateDialog(context, update);
-                        },
-                        icon: const Icon(Icons.system_update_alt, size: 17),
-                        label: Text(
-                          L10n.instance.tr('update.check_for_updates'),
-                        ),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final updateButton = OutlinedButton.icon(
+                      onPressed: () {
+                        final update = context.read<UpdateViewModel>();
+                        update.reset();
+                        update.check(localVersion: c.version);
+                        showUpdateDialog(context, update);
+                      },
+                      icon: const Icon(Icons.system_update_alt, size: 17),
+                      label: Text(L10n.instance.tr('update.check_for_updates')),
+                    );
+                    final projectButton = OutlinedButton.icon(
+                      onPressed: () => launchUrl(
+                        Uri.parse('https://github.com/zwdart/deer'),
+                        mode: LaunchMode.externalApplication,
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => launchUrl(
-                          Uri.parse('https://github.com/zwdart/deer'),
-                          mode: LaunchMode.externalApplication,
+                      icon: const Icon(Icons.public, size: 17),
+                      label: Text(L10n.instance.tr('ui.project_page')),
+                    );
+                    final linksButton = OutlinedButton.icon(
+                      onPressed: () => showAboutLinksDialog(context),
+                      icon: const Icon(Icons.link_rounded, size: 17),
+                      label: Text(L10n.instance.tr('about.links_edit')),
+                    );
+                    if (constraints.maxWidth < 400) {
+                      return Column(
+                        children: [updateButton, projectButton, linksButton],
+                      );
+                    }
+                    return Column(
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(child: updateButton),
+                            const SizedBox(width: 8),
+                            Expanded(child: projectButton),
+                          ],
                         ),
-                        icon: const Icon(Icons.public, size: 17),
-                        label: Text(L10n.instance.tr('ui.project_page')),
-                      ),
-                    ),
-                  ],
+                        const SizedBox(height: 8),
+                        linksButton,
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 6),
                 Text(
@@ -802,7 +828,9 @@ class ProfileCard extends StatelessWidget {
                           const SizedBox(height: 3),
                           Text(
                             profile.signature.isEmpty
-                                ? L10n.instance.tr('ui.tap_to_edit_your_profile')
+                                ? L10n.instance.tr(
+                                    'ui.tap_to_edit_your_profile',
+                                  )
                                 : profile.signature,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -836,8 +864,9 @@ class ProfileCard extends StatelessWidget {
                   alignmentOffset: const Offset(0, 34),
                   style: MenuStyle(
                     backgroundColor: WidgetStatePropertyAll(c.background),
-                    surfaceTintColor:
-                        const WidgetStatePropertyAll(Colors.transparent),
+                    surfaceTintColor: const WidgetStatePropertyAll(
+                      Colors.transparent,
+                    ),
                     elevation: const WidgetStatePropertyAll(0),
                     side: WidgetStatePropertyAll(BorderSide(color: c.border)),
                     padding: const WidgetStatePropertyAll(
@@ -869,10 +898,12 @@ class ProfileCard extends StatelessWidget {
                             TextStyle(fontSize: 13),
                           ),
                           // 默认 overlay 是灰色，会盖掉下面的强调色底色。
-                          overlayColor:
-                              const WidgetStatePropertyAll(Colors.transparent),
+                          overlayColor: const WidgetStatePropertyAll(
+                            Colors.transparent,
+                          ),
                           backgroundColor: WidgetStateProperty.resolveWith(
-                            (states) => states.contains(WidgetState.hovered) ||
+                            (states) =>
+                                states.contains(WidgetState.hovered) ||
                                     states.contains(WidgetState.focused)
                                 ? c.accent.withValues(alpha: 0.08)
                                 : Colors.transparent,
@@ -890,8 +921,7 @@ class ProfileCard extends StatelessWidget {
                     cursor: SystemMouseCursors.click,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: () =>
-                          menu.isOpen ? menu.close() : menu.open(),
+                      onTap: () => menu.isOpen ? menu.close() : menu.open(),
                       // 胶囊和文字等宽，不再像下拉框那样占满整行。
                       child: Container(
                         padding: const EdgeInsets.fromLTRB(10, 5, 5, 5),
@@ -1022,10 +1052,12 @@ class _EditProfileDialog extends StatefulWidget {
 }
 
 class _EditProfileDialogState extends State<_EditProfileDialog> {
-  late final TextEditingController _name =
-      TextEditingController(text: widget.name);
-  late final TextEditingController _signature =
-      TextEditingController(text: widget.signature);
+  late final TextEditingController _name = TextEditingController(
+    text: widget.name,
+  );
+  late final TextEditingController _signature = TextEditingController(
+    text: widget.signature,
+  );
 
   @override
   void dispose() {
@@ -1035,10 +1067,10 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
   }
 
   void _save() {
-    Navigator.pop(
-      context,
-      (name: _name.text.trim(), signature: _signature.text.trim()),
-    );
+    Navigator.pop(context, (
+      name: _name.text.trim(),
+      signature: _signature.text.trim(),
+    ));
   }
 
   @override
@@ -1254,34 +1286,50 @@ class _ChoiceRow extends StatelessWidget {
     final c = appColors(context);
     final labelWidget = Text(
       label,
-      style: TextStyle(fontSize: 13, color: c.muted),
+      style: TextStyle(
+        fontSize: 13.5,
+        fontWeight: FontWeight.w500,
+        color: c.text,
+      ),
     );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // 窄屏时标签和控件放不下一行，控件换到下一行右对齐，避免溢出。
-        if (constraints.maxWidth < 380) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // 窄屏时标签独占一行，控件换到下一行左对齐并限制在卡宽内，
+          // 不再缩小后贴右，移动端看起来更自然。
+          if (constraints.maxWidth < 400) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                labelWidget,
+                const SizedBox(height: 8),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: child,
+                  ),
+                ),
+              ],
+            );
+          }
+          return Row(
             children: [
               labelWidget,
-              const SizedBox(height: 6),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FittedBox(fit: BoxFit.scaleDown, child: child),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: child,
+                ),
               ),
             ],
           );
-        }
-        return Row(
-          children: [
-            labelWidget,
-            const SizedBox(width: 12),
-            Expanded(
-              child: Align(alignment: Alignment.centerRight, child: child),
-            ),
-          ],
-        );
-      },
+        },
+      ),
     );
   }
 }

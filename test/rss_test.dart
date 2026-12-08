@@ -436,7 +436,18 @@ void main() {
       final restored = RssSettings.fromJson(settings.toJson(), RssSettings());
       expect(restored.appKey, 'ak-test');
       expect(restored.appSecret, 'sk-test');
-      expect(RssSettings.fromJson({}, RssSettings()).appKey, isEmpty);
+      expect(RssSettings().appKey, RssSettings.defaultAppKey);
+      expect(RssSettings().appSecret, RssSettings.defaultAppSecret);
+      // 缺省沿用默认值，显式清空则保留空串（推荐页回退本地精选）。
+      final fallback = RssSettings.fromJson({}, RssSettings());
+      expect(fallback.appKey, RssSettings.defaultAppKey);
+      expect(fallback.appSecret, RssSettings.defaultAppSecret);
+      final cleared = RssSettings.fromJson({
+        'appKey': '',
+        'appSecret': '',
+      }, RssSettings());
+      expect(cleared.appKey, isEmpty);
+      expect(cleared.appSecret, isEmpty);
     });
   });
 
@@ -459,6 +470,38 @@ void main() {
         ).fetchSources(),
         throwsA(isA<PubrssException>()),
       );
+    });
+  });
+
+  group('RssSettings about links', () {
+    test('has defaults and empty stored values fall back', () {
+      final s = RssSettings();
+      expect(s.websiteUrl, RssSettings.defaultWebsiteUrl);
+      expect(s.homepageUrl, RssSettings.defaultHomepageUrl);
+      expect(s.sponsorUrl, RssSettings.defaultSponsorUrl);
+      expect(s.discoverUrl, RssSettings.defaultDiscoverUrl);
+
+      final loaded = RssSettings.fromJson({
+        'websiteUrl': '',
+        'homepageUrl': '  https://home.example  ',
+      }, RssSettings());
+      expect(loaded.websiteUrl, RssSettings.defaultWebsiteUrl);
+      expect(loaded.homepageUrl, 'https://home.example');
+      expect(loaded.sponsorUrl, RssSettings.defaultSponsorUrl);
+      expect(loaded.discoverUrl, RssSettings.defaultDiscoverUrl);
+    });
+
+    test('toJson persists all four links', () {
+      final s = RssSettings()
+        ..websiteUrl = 'https://a.test'
+        ..homepageUrl = 'https://b.test'
+        ..sponsorUrl = 'https://c.test'
+        ..discoverUrl = 'https://d.test';
+      final json = s.toJson();
+      expect(json['websiteUrl'], 'https://a.test');
+      expect(json['homepageUrl'], 'https://b.test');
+      expect(json['sponsorUrl'], 'https://c.test');
+      expect(json['discoverUrl'], 'https://d.test');
     });
   });
 }

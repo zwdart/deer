@@ -1,9 +1,13 @@
+import 'dart:io';
+
 import 'package:deer/core/i18n.dart';
 import 'package:deer/core/paths.dart';
 import 'package:deer/state/chat_controller.dart';
 import 'package:deer/state/chats_view_model.dart';
 import 'package:deer/state/home_view_model.dart';
+import 'package:deer/state/rss_controller.dart';
 import 'package:deer/ui/adaptive.dart';
+import 'package:deer/ui/navigation.dart';
 import 'package:deer/ui/theme.dart';
 import 'package:deer/ui/widgets/desktop_chrome.dart';
 import 'package:flutter/material.dart';
@@ -20,13 +24,12 @@ void main() {
   setUp(() {
     windowCalls.clear();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-      const MethodChannel('window_manager'),
-      (call) async {
-        windowCalls.add(call.method);
-        return call.method == 'isMaximized' ? false : null;
-      },
-    );
+        .setMockMethodCallHandler(const MethodChannel('window_manager'), (
+          call,
+        ) async {
+          windowCalls.add(call.method);
+          return call.method == 'isMaximized' ? false : null;
+        });
   });
 
   /// 模拟 window_manager 的窗口事件（最大化/还原等）。
@@ -34,10 +37,10 @@ void main() {
     const codec = StandardMethodCodec();
     await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .handlePlatformMessage(
-      'window_manager',
-      codec.encodeMethodCall(MethodCall('onEvent', {'eventName': event})),
-      (_) {},
-    );
+          'window_manager',
+          codec.encodeMethodCall(MethodCall('onEvent', {'eventName': event})),
+          (_) {},
+        );
   }
 
   testWidgets('最大化切换不会重建菜单 Overlay', (tester) async {
@@ -56,6 +59,7 @@ void main() {
           ChangeNotifierProvider<ChatsViewModel>.value(value: chats),
         ],
         child: MaterialApp(
+          navigatorKey: deerNavigatorKey,
           theme: buildAppTheme(
             brightness: Brightness.light,
             platform: TargetPlatform.linux,
@@ -99,6 +103,7 @@ void main() {
           ChangeNotifierProvider<ChatsViewModel>.value(value: chats),
         ],
         child: MaterialApp(
+          navigatorKey: deerNavigatorKey,
           theme: buildAppTheme(
             brightness: Brightness.light,
             platform: TargetPlatform.linux,
@@ -131,9 +136,11 @@ void main() {
     final controller = ChatController(AppPaths());
     final home = HomeViewModel();
     final chats = ChatsViewModel();
+    final rss = RssController(AppPaths()..dataDir = Directory.systemTemp.path);
     addTearDown(controller.dispose);
     addTearDown(home.dispose);
     addTearDown(chats.dispose);
+    addTearDown(rss.dispose);
 
     var wentHome = false;
     await tester.pumpWidget(
@@ -142,8 +149,10 @@ void main() {
           ChangeNotifierProvider<ChatController>.value(value: controller),
           ChangeNotifierProvider<HomeViewModel>.value(value: home),
           ChangeNotifierProvider<ChatsViewModel>.value(value: chats),
+          ChangeNotifierProvider<RssController>.value(value: rss),
         ],
         child: MaterialApp(
+          navigatorKey: deerNavigatorKey,
           theme: buildAppTheme(
             brightness: Brightness.light,
             platform: TargetPlatform.linux,
@@ -160,13 +169,40 @@ void main() {
     expect(find.text('content'), findsOneWidget);
     expect(find.text('deer'), findsOneWidget);
     expect(find.text(L10n.instance.tr('ui.files')), findsOneWidget);
+    // 状态切换已移到侧栏头像，顶部菜单不再出现状态入口。
+    expect(find.text(L10n.instance.tr('ui.status')), findsNothing);
     if (!AppPlatform.isMacOS) {
       expect(find.byIcon(Icons.remove), findsOneWidget);
     }
 
+    // 关于 deer 打开独立弹框，而不是跳转设置页。
+    await tester.tap(find.text(L10n.instance.tr('system.help')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(L10n.instance.tr('system.about_deer')));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.text(L10n.instance.tr('about.feed_title')), findsOneWidget);
+    expect(home.settingsRequests.value, 0);
+    // 底部「关闭」按钮已去掉，换成四个可配置的快捷入口。
+    expect(
+      find.widgetWithText(FilledButton, L10n.instance.tr('system.close')),
+      findsNothing,
+    );
+    for (final key in [
+      'about.link_website',
+      'about.link_homepage',
+      'about.link_sponsor',
+      'about.link_discover',
+    ]) {
+      expect(find.text(L10n.instance.tr(key)), findsOneWidget);
+    }
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+
     await tester.tap(find.text(L10n.instance.tr('ui.files')));
     await tester.pumpAndSettle();
-    final settingsLabel = L10n.instance.tr('settings.settings_ctrl');
+    final settingsLabel = L10n.instance.tr('settings.settings');
     expect(find.text(settingsLabel), findsOneWidget);
 
     await tester.tap(find.text(settingsLabel));

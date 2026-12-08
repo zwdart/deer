@@ -868,10 +868,7 @@ Future<Uint8List> _renderQrCard({
     data: url,
     version: QrVersions.auto,
     errorCorrectionLevel: QrErrorCorrectLevel.H,
-    eyeStyle: const QrEyeStyle(
-      eyeShape: QrEyeShape.square,
-      color: _qrInk,
-    ),
+    eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: _qrInk),
     dataModuleStyle: const QrDataModuleStyle(
       dataModuleShape: QrDataModuleShape.square,
       color: _qrInk,
@@ -948,11 +945,7 @@ Future<Uint8List> _renderQrCard({
     );
   }
 
-  void drawCircleImage(
-    ui.Image image,
-    Offset center,
-    double radius,
-  ) {
+  void drawCircleImage(ui.Image image, Offset center, double radius) {
     final side = image.width < image.height
         ? image.width.toDouble()
         : image.height.toDouble();
@@ -979,7 +972,10 @@ Future<Uint8List> _renderQrCard({
   const avatarLeft = 100.0;
 
   // 顶部品牌头像：优先订阅源图标，缺失时回退到白色字标。
-  final avatarCenter = Offset(avatarLeft + logoSize / 2, avatarTop + logoSize / 2);
+  final avatarCenter = Offset(
+    avatarLeft + logoSize / 2,
+    avatarTop + logoSize / 2,
+  );
   if (iconImage != null) {
     canvas.drawCircle(
       avatarCenter,
@@ -988,11 +984,7 @@ Future<Uint8List> _renderQrCard({
     );
     drawCircleImage(iconImage, avatarCenter, logoSize / 2);
   } else {
-    canvas.drawCircle(
-      avatarCenter,
-      logoSize / 2,
-      ui.Paint()..color = _qrInk,
-    );
+    canvas.drawCircle(avatarCenter, logoSize / 2, ui.Paint()..color = _qrInk);
     centeredText(
       avatarText,
       centerY: avatarCenter.dy,
@@ -1005,15 +997,20 @@ Future<Uint8List> _renderQrCard({
   }
 
   // 名称 + 应用 logo（直接画在文字右侧）。
-  final nameStyle = ui.ParagraphBuilder(
-    ui.ParagraphStyle(
-      fontSize: 40,
-      fontWeight: ui.FontWeight.w600,
-      textAlign: ui.TextAlign.left,
-    ),
-  )..pushStyle(
-    ui.TextStyle(color: _qrInk, fontSize: 40, fontWeight: ui.FontWeight.w600),
-  );
+  final nameStyle =
+      ui.ParagraphBuilder(
+        ui.ParagraphStyle(
+          fontSize: 40,
+          fontWeight: ui.FontWeight.w600,
+          textAlign: ui.TextAlign.left,
+        ),
+      )..pushStyle(
+        ui.TextStyle(
+          color: _qrInk,
+          fontSize: 40,
+          fontWeight: ui.FontWeight.w600,
+        ),
+      );
   nameStyle.addText(title);
   final nameParagraph = nameStyle.build()
     ..layout(const ui.ParagraphConstraints(width: width - 260));
@@ -1026,12 +1023,7 @@ Future<Uint8List> _renderQrCard({
       avatarTop + 14 + (nameParagraph.height - headerLogoSize) / 2;
   canvas.drawImageRect(
     deerLogo,
-    Rect.fromLTWH(
-      0,
-      0,
-      deerLogo.width.toDouble(),
-      deerLogo.height.toDouble(),
-    ),
+    Rect.fromLTWH(0, 0, deerLogo.width.toDouble(), deerLogo.height.toDouble()),
     Rect.fromLTWH(
       headerLogoLeft,
       headerLogoTop,
@@ -1063,11 +1055,7 @@ Future<Uint8List> _renderQrCard({
     ui.Paint()..color = Colors.white,
   );
   if (iconImage != null) {
-    drawCircleImage(
-      iconImage,
-      Offset(center, centerY),
-      centerLogoRadius,
-    );
+    drawCircleImage(iconImage, Offset(center, centerY), centerLogoRadius);
   } else {
     canvas.drawCircle(
       Offset(center, centerY),
@@ -1179,7 +1167,7 @@ Future<void> _saveQrImage(
   }
 }
 
-/// 展示订阅源分享二维码：白色海报式布局 + 底部复制/保存/分享按钮。
+/// 展示订阅源分享二维码：白色海报式布局 + 底部保存按钮。
 Future<void> showFeedQrDialog(
   BuildContext context, {
   required String name,
@@ -1195,10 +1183,7 @@ Future<void> showFeedQrDialog(
       width: size,
       height: size,
       alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        color: _qrInk,
-        shape: BoxShape.circle,
-      ),
+      decoration: const BoxDecoration(color: _qrInk, shape: BoxShape.circle),
       child: Text(
         avatarText,
         style: TextStyle(
@@ -1342,58 +1327,26 @@ Future<void> showFeedQrDialog(
                         borderRadius: BorderRadius.circular(6),
                         child: const Padding(
                           padding: EdgeInsets.all(4),
-                          child: Icon(
-                            Icons.copy,
-                            size: 13,
-                            color: _qrMuted,
-                          ),
+                          child: Icon(Icons.copy, size: 13, color: _qrMuted),
                         ),
                       ),
                     ],
                   ),
                 ],
                 const SizedBox(height: 18),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          await Clipboard.setData(ClipboardData(text: url));
-                          if (dialogContext.mounted) {
-                            showAppSnack(dialogContext, tr('ui.copied'));
-                          }
-                        },
-                        icon: const Icon(Icons.copy, size: 16),
-                        label: Text(tr('ui.copy')),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          Navigator.pop(dialogContext);
-                          await _saveQrImage(
-                            context,
-                            name: name,
-                            url: url,
-                            rssid: rssid,
-                            iconUrl: iconUrl,
-                          );
-                        },
-                        icon: const Icon(Icons.save_outlined, size: 16),
-                        label: Text(tr('ui.save')),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: () =>
-                            SharePlus.instance.share(ShareParams(text: url)),
-                        icon: const Icon(Icons.share_outlined, size: 16),
-                        label: Text(tr('ui.share')),
-                      ),
-                    ),
-                  ],
+                FilledButton.tonalIcon(
+                  onPressed: () async {
+                    Navigator.pop(dialogContext);
+                    await _saveQrImage(
+                      context,
+                      name: name,
+                      url: url,
+                      rssid: rssid,
+                      iconUrl: iconUrl,
+                    );
+                  },
+                  icon: const Icon(Icons.save_outlined, size: 16),
+                  label: Text(tr('ui.save')),
                 ),
               ],
             ),

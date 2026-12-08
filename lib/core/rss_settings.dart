@@ -17,15 +17,30 @@ class RssSettings {
   bool newestFirst;
   bool wifiOnlyPrefetch;
 
-  /// 公共源池接口配置：在设置里统一填写，未设置凭据时推荐页回退本地精选。
+  /// 公共源池接口配置：在设置里统一填写，清空凭据时推荐页回退本地精选。
   String appKey;
   String appSecret;
+
+  static const defaultAppKey = 'ak-zrss-JGjWn2f4xAKx6vaefygVZPyqkNGiXpGL';
+  static const defaultAppSecret =
+      'sk-zrss-ukXPiz45RviZBynGhhPaEH7pk2kYPAeC8HpFS46RbjsDUxRL';
 
   /// 公共源池服务地址；默认官方域名，自建服务可在设置里修改。
   String pubrssBaseUrl;
 
   /// 二维码海报导出质量：standard / high / ultra。
   String qrImageQuality;
+
+  /// 「关于 deer」弹框里四个快捷入口的地址，可在设置里修改。
+  String websiteUrl;
+  String homepageUrl;
+  String sponsorUrl;
+  String discoverUrl;
+
+  static const defaultWebsiteUrl = 'https://dart.xin';
+  static const defaultHomepageUrl = 'https://github.com/zwdart/deer';
+  static const defaultSponsorUrl = 'https://github.com/sponsors/zwdart';
+  static const defaultDiscoverUrl = 'https://www.dart.xin/pubrss';
 
   double get qrImageScale => switch (qrImageQuality) {
     'standard' => 1.0,
@@ -45,10 +60,14 @@ class RssSettings {
     this.contentWidth = 720,
     this.newestFirst = true,
     this.wifiOnlyPrefetch = true,
-    this.appKey = '',
-    this.appSecret = '',
+    this.appKey = defaultAppKey,
+    this.appSecret = defaultAppSecret,
     this.pubrssBaseUrl = 'https://www.dart.xin',
     this.qrImageQuality = 'high',
+    this.websiteUrl = defaultWebsiteUrl,
+    this.homepageUrl = defaultHomepageUrl,
+    this.sponsorUrl = defaultSponsorUrl,
+    this.discoverUrl = defaultDiscoverUrl,
   });
 
   Map<String, dynamic> toJson() => {
@@ -63,10 +82,14 @@ class RssSettings {
     'contentWidth': contentWidth,
     'newestFirst': newestFirst,
     'wifiOnlyPrefetch': wifiOnlyPrefetch,
-    if (appKey.isNotEmpty) 'appKey': appKey,
-    if (appSecret.isNotEmpty) 'appSecret': appSecret,
+    'appKey': appKey,
+    'appSecret': appSecret,
     if (pubrssBaseUrl.isNotEmpty) 'pubrssBaseUrl': pubrssBaseUrl,
     'qrImageQuality': qrImageQuality,
+    'websiteUrl': websiteUrl,
+    'homepageUrl': homepageUrl,
+    'sponsorUrl': sponsorUrl,
+    'discoverUrl': discoverUrl,
   };
 
   factory RssSettings.fromJson(Map<String, dynamic> m, RssSettings d) =>
@@ -85,8 +108,8 @@ class RssSettings {
         contentWidth: asInt(m['contentWidth'], d.contentWidth).clamp(480, 1000),
         newestFirst: asBool(m['newestFirst'], d.newestFirst),
         wifiOnlyPrefetch: asBool(m['wifiOnlyPrefetch'], d.wifiOnlyPrefetch),
-        appKey: asString(m['appKey']),
-        appSecret: asString(m['appSecret']),
+        appKey: asString(m['appKey'], d.appKey),
+        appSecret: asString(m['appSecret'], d.appSecret),
         pubrssBaseUrl:
             asString(m['pubrssBaseUrl'], d.pubrssBaseUrl).trim().isEmpty
             ? d.pubrssBaseUrl
@@ -96,7 +119,16 @@ class RssSettings {
           'ultra' => 'ultra',
           _ => d.qrImageQuality,
         },
+        websiteUrl: _link(m['websiteUrl'], d.websiteUrl),
+        homepageUrl: _link(m['homepageUrl'], d.homepageUrl),
+        sponsorUrl: _link(m['sponsorUrl'], d.sponsorUrl),
+        discoverUrl: _link(m['discoverUrl'], d.discoverUrl),
       );
+
+  static String _link(Object? value, String fallback) {
+    final text = asString(value).trim();
+    return text.isEmpty ? fallback : text;
+  }
 }
 
 class RssSettingsStore {

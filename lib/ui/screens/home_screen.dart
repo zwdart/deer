@@ -30,14 +30,27 @@ class HomeScreen extends StatelessWidget {
   ];
 
   static List<_NavItem> _items() => [
-        _NavItem(Icons.newspaper_outlined, Icons.newspaper,
-            L10n.instance.tr('rss.news')),
-        _NavItem(Icons.explore_outlined, Icons.explore,
-            L10n.instance.tr('rss.discover')),
-        _NavItem(Icons.forum_outlined, Icons.forum, L10n.instance.tr('chat.messages_2')),
-        _NavItem(Icons.folder_shared_outlined, Icons.folder_shared,
-            L10n.instance.tr('share.share')),
-      ];
+    _NavItem(
+      Icons.newspaper_outlined,
+      Icons.newspaper,
+      L10n.instance.tr('rss.news'),
+    ),
+    _NavItem(
+      Icons.explore_outlined,
+      Icons.explore,
+      L10n.instance.tr('rss.discover'),
+    ),
+    _NavItem(
+      Icons.forum_outlined,
+      Icons.forum,
+      L10n.instance.tr('chat.messages_2'),
+    ),
+    _NavItem(
+      Icons.folder_shared_outlined,
+      Icons.folder_shared,
+      L10n.instance.tr('share.share'),
+    ),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -128,15 +141,9 @@ class _DesktopShell extends StatelessWidget {
       body: Row(
         children: [
           _SideRail(home: home, items: items),
-          Container(
-            width: 1,
-            color: appColors(context).border,
-          ),
+          Container(width: 1, color: appColors(context).border),
           Expanded(
-            child: IndexedStack(
-              index: home.index,
-              children: HomeScreen._pages,
-            ),
+            child: IndexedStack(index: home.index, children: HomeScreen._pages),
           ),
         ],
       ),
@@ -161,38 +168,118 @@ class _SideRail extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
-            child: Row(
-              children: [
-                PeerAvatar(
-                  name: chat.profile.name,
-                  avatar: chat.profile.avatar,
-                  status: chat.profile.status,
-                  size: 38,
+            padding: const EdgeInsets.fromLTRB(12, 14, 12, 10),
+            // 点侧栏头像切换在线状态；顶部菜单不再放状态入口。
+            child: MenuAnchor(
+              consumeOutsideTap: true,
+              alignmentOffset: const Offset(0, 8),
+              style: MenuStyle(
+                backgroundColor: WidgetStatePropertyAll(c.background),
+                surfaceTintColor: const WidgetStatePropertyAll(
+                  Colors.transparent,
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        chat.profile.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        L10n.instance.tr(presenceLabelKey(chat.profile.status)),
-                        style: TextStyle(fontSize: 11, color: c.muted),
-                      ),
-                    ],
+                elevation: const WidgetStatePropertyAll(0),
+                side: WidgetStatePropertyAll(BorderSide(color: c.border)),
+                padding: const WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                ),
+                shape: WidgetStatePropertyAll(
+                  RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: c.border),
                   ),
                 ),
+              ),
+              menuChildren: [
+                for (final p in presenceOptions)
+                  MenuItemButton(
+                    onPressed: () => chat.setStatus(p),
+                    leadingIcon: StatusDot(status: p, size: 8),
+                    trailingIcon: p == chat.profile.status
+                        ? Icon(Icons.check, size: 15, color: c.accent)
+                        : null,
+                    style: ButtonStyle(
+                      minimumSize: const WidgetStatePropertyAll(Size(150, 34)),
+                      padding: const WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      textStyle: const WidgetStatePropertyAll(
+                        TextStyle(fontSize: 13),
+                      ),
+                      overlayColor: const WidgetStatePropertyAll(
+                        Colors.transparent,
+                      ),
+                      backgroundColor: WidgetStateProperty.resolveWith(
+                        (states) =>
+                            states.contains(WidgetState.hovered) ||
+                                states.contains(WidgetState.focused)
+                            ? c.accent.withValues(alpha: 0.08)
+                            : Colors.transparent,
+                      ),
+                      shape: WidgetStatePropertyAll(
+                        RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                      ),
+                    ),
+                    child: Text(L10n.instance.tr(presenceLabelKey(p))),
+                  ),
               ],
+              builder: (context, menu, _) => MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => menu.isOpen ? menu.close() : menu.open(),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 120),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: menu.isOpen
+                          ? c.accent.withValues(alpha: 0.08)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      children: [
+                        PeerAvatar(
+                          name: chat.profile.name,
+                          avatar: chat.profile.avatar,
+                          status: chat.profile.status,
+                          size: 38,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                chat.profile.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                L10n.instance.tr(
+                                  presenceLabelKey(chat.profile.status),
+                                ),
+                                style: TextStyle(fontSize: 11, color: c.muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.expand_more, size: 16, color: c.faint),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
           const Divider(),
@@ -285,8 +372,7 @@ class _RailButton extends StatelessWidget {
                   ),
                 ),
               ),
-              if (badge > 0)
-                UnreadBadge(count: badge, muted: false),
+              if (badge > 0) UnreadBadge(count: badge, muted: false),
             ],
           ),
         ),
@@ -324,22 +410,22 @@ class _ShortcutHost extends StatelessWidget {
               home.openSettings,
           const SingleActivator(LogicalKeyboardKey.comma, meta: true):
               home.openSettings,
-          const SingleActivator(LogicalKeyboardKey.digit1, control: true):
-              () => home.select(0),
-          const SingleActivator(LogicalKeyboardKey.digit1, meta: true):
-              () => home.select(0),
-          const SingleActivator(LogicalKeyboardKey.digit2, control: true):
-              () => home.select(1),
-          const SingleActivator(LogicalKeyboardKey.digit2, meta: true):
-              () => home.select(1),
-          const SingleActivator(LogicalKeyboardKey.digit3, control: true):
-              () => home.select(2),
-          const SingleActivator(LogicalKeyboardKey.digit3, meta: true):
-              () => home.select(2),
-          const SingleActivator(LogicalKeyboardKey.digit4, control: true):
-              () => home.select(3),
-          const SingleActivator(LogicalKeyboardKey.digit4, meta: true):
-              () => home.select(3),
+          const SingleActivator(LogicalKeyboardKey.digit1, control: true): () =>
+              home.select(0),
+          const SingleActivator(LogicalKeyboardKey.digit1, meta: true): () =>
+              home.select(0),
+          const SingleActivator(LogicalKeyboardKey.digit2, control: true): () =>
+              home.select(1),
+          const SingleActivator(LogicalKeyboardKey.digit2, meta: true): () =>
+              home.select(1),
+          const SingleActivator(LogicalKeyboardKey.digit3, control: true): () =>
+              home.select(2),
+          const SingleActivator(LogicalKeyboardKey.digit3, meta: true): () =>
+              home.select(2),
+          const SingleActivator(LogicalKeyboardKey.digit4, control: true): () =>
+              home.select(3),
+          const SingleActivator(LogicalKeyboardKey.digit4, meta: true): () =>
+              home.select(3),
           const SingleActivator(LogicalKeyboardKey.escape): chats.closeSearch,
         },
         child: child,

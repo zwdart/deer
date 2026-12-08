@@ -35,7 +35,6 @@ class DeerApp extends StatefulWidget {
 }
 
 class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
-  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   bool _foreground = true;
 
   @override
@@ -48,13 +47,13 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
   }
 
   void _openConversation(String convId) {
-    final context = _navigatorKey.currentContext;
+    final context = deerNavigatorKey.currentContext;
     if (context == null) return;
     openChatScreen(context, convId);
   }
 
   void _popToHome() {
-    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+    deerNavigatorKey.currentState?.popUntil((route) => route.isFirst);
   }
 
   void _syncKeepAwake() {
@@ -66,7 +65,8 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final visible = state == AppLifecycleState.resumed ||
+    final visible =
+        state == AppLifecycleState.resumed ||
         state == AppLifecycleState.inactive;
     _foreground = visible;
     _syncKeepAwake();
@@ -102,7 +102,7 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
           final parts = value.split('|');
           final appearance = parts.first;
           return MaterialApp(
-            navigatorKey: _navigatorKey,
+            navigatorKey: deerNavigatorKey,
             title: 'deer',
             debugShowCheckedModeBanner: false,
             theme: buildAppTheme(
@@ -122,10 +122,7 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
               final content = child ?? const SizedBox.shrink();
               if (!AppPlatform.isDesktop) return content;
               // 菜单栏放在 Navigator 之外，聊天、设置等路由入栈后窗口按钮仍然可用。
-              return DesktopChrome(
-                onHome: _popToHome,
-                child: content,
-              );
+              return DesktopChrome(onHome: _popToHome, child: content);
             },
             home: const HomeScreen(),
           );

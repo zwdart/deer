@@ -4,7 +4,8 @@ import 'package:deer/core/paths.dart';
 import 'package:deer/core/rss_models.dart';
 import 'package:deer/core/rss_settings.dart';
 import 'package:deer/state/rss_controller.dart';
-import 'package:deer/ui/dialogs/rss_dialogs.dart' show showPubrssCredentialsDialog;
+import 'package:deer/ui/dialogs/rss_dialogs.dart'
+    show showPubrssCredentialsDialog;
 import 'package:deer/ui/screens/recommended_feeds_screen.dart';
 import 'package:deer/ui/screens/rss_screen.dart';
 import 'package:deer/ui/theme.dart';
@@ -14,7 +15,12 @@ import 'package:provider/provider.dart';
 
 /// 不碰数据库的假控制器：订阅/退订只改内存列表并通知监听者。
 class _FakeRssController extends RssController {
-  _FakeRssController(super.paths);
+  _FakeRssController(super.paths) {
+    // 测试里不访问公共源池，显式清空凭据让推荐页走本地精选。
+    settings
+      ..appKey = ''
+      ..appSecret = '';
+  }
 
   int _nextId = 100;
   int? movedFolderId;
@@ -136,9 +142,7 @@ void main() {
     final card = find
         .ancestor(of: find.text(feed.name), matching: find.byType(InkWell))
         .first;
-    await tester.tap(
-      find.descendant(of: card, matching: find.text('订阅')),
-    );
+    await tester.tap(find.descendant(of: card, matching: find.text('订阅')));
     await tester.pumpAndSettle();
 
     expect(find.byType(Dialog), findsNothing);

@@ -4,13 +4,12 @@ import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../core/i18n.dart';
-import '../../core/models.dart';
 import '../../state/chat_controller.dart';
 import '../../state/chats_view_model.dart';
 import '../../state/home_view_model.dart';
 import '../adaptive.dart';
+import '../dialogs/about_dialog.dart';
 import '../theme.dart';
-import 'avatar.dart';
 
 /// 桌面端窗口外壳：顶部菜单栏常驻在所有页面之上。
 /// macOS 保留系统标题栏和红绿灯；Windows、Linux 的无边框窗口由菜单栏
@@ -21,11 +20,7 @@ class DesktopChrome extends StatefulWidget {
   /// 菜单里的导航入口先回首页再执行，避免压在聊天、设置等路由上。
   final VoidCallback onHome;
 
-  const DesktopChrome({
-    super.key,
-    required this.child,
-    required this.onHome,
-  });
+  const DesktopChrome({super.key, required this.child, required this.onHome});
 
   @override
   State<DesktopChrome> createState() => _DesktopChromeState();
@@ -123,11 +118,11 @@ class _DesktopMenuBar extends StatelessWidget {
                         home.openChats();
                         chats.toggleSearch();
                       }),
-                      child: Text(L10n.instance.tr('chat.search_chats_ctrl_f')),
+                      child: Text(L10n.instance.tr('chat.search_chats')),
                     ),
                     MenuItemButton(
                       onPressed: () => _jumpToHome(home.openSettings),
-                      child: Text(L10n.instance.tr('settings.settings_ctrl')),
+                      child: Text(L10n.instance.tr('settings.settings')),
                     ),
                   ],
                   child: Text(L10n.instance.tr('ui.files')),
@@ -149,25 +144,9 @@ class _DesktopMenuBar extends StatelessWidget {
                 SubmenuButton(
                   style: buttonStyle,
                   menuChildren: [
-                    for (final presence in presenceOptions)
-                      MenuItemButton(
-                        onPressed: () => chat.setStatus(presence),
-                        child: Row(
-                          children: [
-                            StatusDot(status: presence, size: 8),
-                            const SizedBox(width: 8),
-                            Text(L10n.instance.tr(presenceLabelKey(presence))),
-                          ],
-                        ),
-                      ),
-                  ],
-                  child: Text(L10n.instance.tr('ui.status')),
-                ),
-                SubmenuButton(
-                  style: buttonStyle,
-                  menuChildren: [
                     MenuItemButton(
-                      onPressed: () => _jumpToHome(home.openSettings),
+                      onPressed: () =>
+                          showAboutDeerDialog(context, version: chat.version),
                       child: Text(L10n.instance.tr('system.about_deer')),
                     ),
                   ],
@@ -485,8 +464,9 @@ class _WindowButtonState extends State<_WindowButton> {
           child: Icon(
             widget.icon,
             size: 15,
-            color:
-                _hover ? (widget.hoverIconColor ?? widget.color) : widget.color,
+            color: _hover
+                ? (widget.hoverIconColor ?? widget.color)
+                : widget.color,
           ),
         ),
       ),
