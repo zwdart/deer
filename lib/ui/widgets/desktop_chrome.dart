@@ -4,10 +4,13 @@ import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../core/i18n.dart';
+import '../../core/models.dart';
 import '../../state/chat_controller.dart';
+import '../../state/chats_view_model.dart';
 import '../../state/home_view_model.dart';
 import '../adaptive.dart';
 import '../theme.dart';
+import 'avatar.dart';
 
 /// 桌面端窗口外壳：顶部菜单栏常驻在所有页面之上。
 /// macOS 保留系统标题栏和红绿灯；Windows、Linux 的无边框窗口由菜单栏
@@ -81,6 +84,7 @@ class _DesktopMenuBar extends StatelessWidget {
         final c = appColors(context);
         final chat = context.watch<ChatController>();
         final home = context.read<HomeViewModel>();
+        final chats = context.read<ChatsViewModel>();
         // 菜单按钮默认最小高度 48，会把 34px 的标题栏撑破，这里收窄。
         final buttonStyle = ButtonStyle(
           minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
@@ -93,63 +97,83 @@ class _DesktopMenuBar extends StatelessWidget {
         );
         final content = Row(
           children: [
-            // 顶栏：设置、关于是直接可见的全局操作，页面跳转收在「查看」里。
-            // 搜索、状态、设备、共享都留在对应页面里，避免和侧栏入口重复。
             Padding(
-              padding: const EdgeInsets.only(left: 8),
-              child: MenuBar(
-                style: MenuStyle(
-                  backgroundColor: WidgetStatePropertyAll(c.sidebar),
-                  elevation: const WidgetStatePropertyAll(0),
-                  padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(
+                'deer',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: c.accent,
                 ),
-                children: [
-                  SubmenuButton(
-                    style: buttonStyle,
-                    menuChildren: [
-                      MenuItemButton(
-                        onPressed: () => _jumpToHome(home.openSettings),
-                        child: Text(L10n.instance.tr('settings.settings_ctrl')),
-                      ),
-                    ],
-                    child: const Text('deer'),
-                  ),
-                  // 关于放在顶栏第一层，直接可见、一键打开，不再藏进子菜单。
-                  MenuItemButton(
-                    style: buttonStyle,
-                    leadingIcon: Icon(Icons.info_outline, size: 14, color: c.muted),
-                    onPressed: () => _jumpToHome(home.openAbout),
-                    child: Text(L10n.instance.tr('system.about_deer')),
-                  ),
-                  SubmenuButton(
-                    style: buttonStyle,
-                    menuChildren: [
-                      MenuItemButton(
-                        onPressed: () =>
-                            _jumpToHome(() => home.select(HomeViewModel.tabNews)),
-                        child: Text(L10n.instance.tr('rss.news')),
-                      ),
-                      MenuItemButton(
-                        onPressed: () => _jumpToHome(
-                          () => home.select(HomeViewModel.tabRecommended),
-                        ),
-                        child: Text(L10n.instance.tr('rss.recommended')),
-                      ),
-                      MenuItemButton(
-                        onPressed: () =>
-                            _jumpToHome(() => home.select(HomeViewModel.tabChats)),
-                        child: Text(L10n.instance.tr('chat.messages_2')),
-                      ),
-                      MenuItemButton(
-                        onPressed: () =>
-                            _jumpToHome(() => home.select(HomeViewModel.tabShare)),
-                        child: Text(L10n.instance.tr('share.file_sharing')),
-                      ),
-                    ],
-                    child: Text(L10n.instance.tr('ui.view')),
-                  ),
-                ],
               ),
+            ),
+            MenuBar(
+              style: MenuStyle(
+                backgroundColor: WidgetStatePropertyAll(c.sidebar),
+                elevation: const WidgetStatePropertyAll(0),
+                padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+              ),
+              children: [
+                SubmenuButton(
+                  style: buttonStyle,
+                  menuChildren: [
+                    MenuItemButton(
+                      onPressed: () => _jumpToHome(() {
+                        home.openChats();
+                        chats.toggleSearch();
+                      }),
+                      child: Text(L10n.instance.tr('chat.search_chats_ctrl_f')),
+                    ),
+                    MenuItemButton(
+                      onPressed: () => _jumpToHome(home.openSettings),
+                      child: Text(L10n.instance.tr('settings.settings_ctrl')),
+                    ),
+                  ],
+                  child: Text(L10n.instance.tr('ui.files')),
+                ),
+                SubmenuButton(
+                  style: buttonStyle,
+                  menuChildren: [
+                    MenuItemButton(
+                      onPressed: () => _jumpToHome(home.openDevices),
+                      child: Text(L10n.instance.tr('device.discover')),
+                    ),
+                    MenuItemButton(
+                      onPressed: () => _jumpToHome(home.openShare),
+                      child: Text(L10n.instance.tr('share.file_sharing')),
+                    ),
+                  ],
+                  child: Text(L10n.instance.tr('chat.chats')),
+                ),
+                SubmenuButton(
+                  style: buttonStyle,
+                  menuChildren: [
+                    for (final presence in presenceOptions)
+                      MenuItemButton(
+                        onPressed: () => chat.setStatus(presence),
+                        child: Row(
+                          children: [
+                            StatusDot(status: presence, size: 8),
+                            const SizedBox(width: 8),
+                            Text(L10n.instance.tr(presenceLabelKey(presence))),
+                          ],
+                        ),
+                      ),
+                  ],
+                  child: Text(L10n.instance.tr('ui.status')),
+                ),
+                SubmenuButton(
+                  style: buttonStyle,
+                  menuChildren: [
+                    MenuItemButton(
+                      onPressed: () => _jumpToHome(home.openSettings),
+                      child: Text(L10n.instance.tr('system.about_deer')),
+                    ),
+                  ],
+                  child: Text(L10n.instance.tr('system.help')),
+                ),
+              ],
             ),
             const Spacer(),
             Padding(

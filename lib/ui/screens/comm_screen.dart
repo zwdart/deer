@@ -65,46 +65,39 @@ class _CommScreenState extends State<CommScreen> {
     return Scaffold(
       appBar: DeerAppBar(
         titleSpacing: 16,
-        // 桌面端侧栏已经常驻头像和连接信息，这里只留页面标题；
-        // 手机端没有侧栏，仍用头像 + 网络状态做页头。
-        title: AppPlatform.isDesktop
-            ? Text(
-                L10n.instance.tr('chat.messages_2'),
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-              )
-            : Row(
+        title: Row(
+          children: [
+            GestureDetector(
+              onTap: home.openSettings,
+              child: PeerAvatar(
+                name: c.profile.name,
+                avatar: c.profile.avatar,
+                status: c.profile.status,
+                size: 36,
+              ),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  GestureDetector(
-                    onTap: home.openSettings,
-                    child: PeerAvatar(
-                      name: c.profile.name,
-                      avatar: c.profile.avatar,
-                      status: c.profile.status,
-                      size: 36,
-                    ),
-                  ),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('deer'),
-                        Text(
-                          _networkLine(c),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w400,
-                            color: colors.muted,
-                          ),
-                        ),
-                      ],
+                  const Text('deer'),
+                  Text(
+                    _networkLine(c),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w400,
+                      color: colors.muted,
                     ),
                   ),
                 ],
               ),
+            ),
+          ],
+        ),
         actions: [
           if (_segment == 0) ...[
             IconAction(
@@ -115,13 +108,6 @@ class _CommScreenState extends State<CommScreen> {
               onPressed: vm.toggleSearch,
             ),
             _StatusMenu(controller: c),
-            // 桌面端不用悬浮按钮，新建群聊和搜索、状态放在一起。
-            if (AppPlatform.isDesktop)
-              IconAction(
-                icon: Icons.group_add_outlined,
-                tooltip: L10n.instance.tr('chat.new_group_3'),
-                onPressed: () => createGroupFlow(context, c),
-              ),
           ] else ...[
             IconAction(
               icon: Icons.add_link,
@@ -159,14 +145,12 @@ class _CommScreenState extends State<CommScreen> {
           ),
         ),
       ),
-      floatingActionButton: AppPlatform.isDesktop
-          ? null
-          : FloatingActionButton(
-              heroTag: 'comm-create-group',
-              tooltip: L10n.instance.tr('chat.new_group_3'),
-              onPressed: () => createGroupFlow(context, c),
-              child: const Icon(Icons.group_add_outlined),
-            ),
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'comm-create-group',
+        tooltip: L10n.instance.tr('chat.new_group_3'),
+        onPressed: () => createGroupFlow(context, c),
+        child: const Icon(Icons.group_add_outlined),
+      ),
       body: IndexedStack(
         index: _segment,
         children: const [ChatsScreen(), DiscoverScreen()],
