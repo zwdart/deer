@@ -83,7 +83,10 @@ void main() {
     expect(find.text('发现设备'), findsOneWidget);
     expect(find.text('文件共享'), findsOneWidget);
     expect(find.text('设置'), findsOneWidget);
-    expect(find.text('关于'), findsOneWidget);
+    expect(find.text('检查更新'), findsOneWidget);
+    // 关于移到右上角图标，版本号仍显示在检查更新磁贴里。
+    expect(find.byTooltip('关于 deer'), findsOneWidget);
+    expect(find.text('1.1.2'), findsOneWidget);
 
     await tester.tap(find.text('设置'));
     expect(home.settingsRequests.value, 1);
@@ -104,6 +107,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('生成'), findsOneWidget);
     expect(find.text('识别'), findsOneWidget);
+  });
+
+  testWidgets('右上角关于图标打开关于弹框', (tester) async {
+    await pumpScreen(tester);
+
+    await tester.tap(find.byTooltip('关于 deer'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('deer'), findsOneWidget);
   });
 
   testWidgets('「我的订阅」显示来源数量并可入栈管理页', (tester) async {

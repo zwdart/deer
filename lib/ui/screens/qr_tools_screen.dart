@@ -764,36 +764,62 @@ class _QrToolsScreenState extends State<QrToolsScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _copyText(result),
-                        icon: const Icon(Icons.copy, size: 17),
-                        label: Text(tr('ui.copy')),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final copy = OutlinedButton.icon(
+                      onPressed: () => _copyText(result),
+                      icon: const Icon(Icons.copy, size: 17),
+                      label: Text(tr('ui.copy')),
+                    );
+                    final share = OutlinedButton.icon(
+                      onPressed: () => SharePlus.instance.share(
+                        ShareParams(text: result),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => SharePlus.instance.share(
-                          ShareParams(text: result),
+                      icon: const Icon(Icons.share_outlined, size: 17),
+                      label: Text(tr('ui.share')),
+                    );
+                    const gap = SizedBox(width: 10);
+                    if (!_isLink(result)) {
+                      return Row(
+                        children: [
+                          Expanded(child: copy),
+                          gap,
+                          Expanded(child: share),
+                        ],
+                      );
+                    }
+                    final open = FilledButton.icon(
+                      onPressed: () => _openLink(result),
+                      icon: const Icon(Icons.open_in_new, size: 17),
+                      label: Text(tr('qr.open_link')),
+                    );
+                    // 窄屏三按钮并排会把“打开链接”挤到换行、行高不齐。
+                    if (constraints.maxWidth >= 420) {
+                      return Row(
+                        children: [
+                          Expanded(child: copy),
+                          gap,
+                          Expanded(child: share),
+                          gap,
+                          Expanded(child: open),
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        open,
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(child: copy),
+                            gap,
+                            Expanded(child: share),
+                          ],
                         ),
-                        icon: const Icon(Icons.share_outlined, size: 17),
-                        label: Text(tr('ui.share')),
-                      ),
-                    ),
-                    if (_isLink(result)) ...[
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: () => _openLink(result),
-                          icon: const Icon(Icons.open_in_new, size: 17),
-                          label: Text(tr('qr.open_link')),
-                        ),
-                      ),
-                    ],
-                  ],
+                      ],
+                    );
+                  },
                 ),
               ],
             ],

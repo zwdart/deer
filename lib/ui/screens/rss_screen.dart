@@ -66,8 +66,14 @@ class _RssScreenState extends State<RssScreen> {
 
   Future<void> _more(RssController rss) async {
     final action = await showRssMoreMenu(context, rss);
-    if (action == RssMoreAction.settings && mounted) {
-      openSettingsScreen(context);
+    if (!mounted) return;
+    switch (action) {
+      case RssMoreAction.settings:
+        openSettingsScreen(context);
+      case RssMoreAction.feeds:
+        openFeedsScreen(context);
+      default:
+        break;
     }
   }
 

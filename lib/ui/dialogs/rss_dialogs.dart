@@ -53,6 +53,7 @@ enum RssMoreAction {
   exportCsv,
   markAllRead,
   clearHistory,
+  feeds,
   backup,
   settings,
 }
@@ -2024,6 +2025,12 @@ Future<RssMoreAction?> showRssMoreMenu(
         section: tr('rss.tools_group_reading'),
       ),
       AdaptiveSheetAction(
+        value: RssMoreAction.feeds,
+        label: tr('rss.my_feeds'),
+        icon: Icons.rss_feed_outlined,
+        section: tr('rss.tools_group_subscriptions'),
+      ),
+      AdaptiveSheetAction(
         value: RssMoreAction.settings,
         label: tr('rss.news_settings'),
         icon: Icons.tune,
@@ -2066,6 +2073,8 @@ Future<RssMoreAction?> showRssMoreMenu(
       if (ok) await rss.markAllRead();
     case RssMoreAction.clearHistory:
       await _clearHistory(context, rss);
+    case RssMoreAction.feeds:
+      break;
     case RssMoreAction.backup:
       final path = await rss.backupNow();
       if (context.mounted) {

@@ -6,8 +6,10 @@ import '../../state/chat_controller.dart';
 import '../../state/home_view_model.dart';
 import '../../state/notes_controller.dart';
 import '../../state/rss_controller.dart';
+import '../../state/update_view_model.dart';
 import '../adaptive.dart';
 import '../dialogs/about_dialog.dart';
+import '../dialogs/update_dialog.dart';
 import '../navigation.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -33,6 +35,15 @@ class ProfileScreen extends StatelessWidget {
           tr('ui.mine'),
           style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
         ),
+        actions: [
+          IconAction(
+            icon: Icons.info_outline,
+            tooltip: tr('system.about_deer'),
+            onPressed: () =>
+                showAboutDeerDialog(context, version: chat.version),
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: _ConstrainedColumn(
         child: ListView(
@@ -105,13 +116,15 @@ class ProfileScreen extends StatelessWidget {
                   onTap: home.openSettings,
                 ),
                 _MenuTile(
-                  icon: Icons.info_outline,
-                  title: tr('system.about'),
+                  icon: Icons.system_update_alt,
+                  title: tr('update.check_for_updates'),
                   subtitle: chat.version.isEmpty ? null : chat.version,
-                  onTap: () => showAboutDeerDialog(
-                    context,
-                    version: chat.version,
-                  ),
+                  onTap: () {
+                    final update = context.read<UpdateViewModel>();
+                    update.reset();
+                    update.check(localVersion: chat.version);
+                    showUpdateDialog(context, update);
+                  },
                 ),
               ],
             ),
