@@ -23,6 +23,7 @@ class AppPaths {
   String get rssSettingsPath => p.join(dataDir, 'rss_settings.json');
   String get qrStylePath => p.join(dataDir, 'qr_style.json');
   String get notesPath => p.join(dataDir, 'notes.db');
+  String get fontsDir => p.join(dataDir, 'fonts');
   String get rssBackupDir => p.join(dataDir, 'rss_backups');
   /// 收藏/离线源图片。放在应用支持目录而不是系统临时目录，避免被系统清理。
   String get rssOfflineImagesDir => p.join(dataDir, 'rss_offline_images');

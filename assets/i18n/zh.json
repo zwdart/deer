@@ -346,6 +346,17 @@
   "ui.project_page": "项目主页",
   "ui.last_checked": "；上次检查：",
   "settings.language": "语言",
+  "settings.font": "字体",
+  "settings.font_system": "系统默认",
+  "settings.font_pick_title": "选择字体",
+  "settings.font_local": "本地字体",
+  "settings.font_import": "导入本地字体",
+  "settings.font_import_failed": "无法读取该字体文件",
+  "settings.font_unsupported": "仅支持 TTF/OTF 字体文件",
+  "settings.font_too_large": "字体文件过大，上限 30MB",
+  "settings.font_load_failed": "字体加载失败，请重新导入",
+  "settings.font_delete_confirm": "删除字体",
+  "settings.font_deleted": "已删除字体",
   "settings.interface_language_changes_apply_immediately": "界面语言，切换后立即生效",
   "ui.simplified_chinese": "简体中文",
   "ui.item": "」",
@@ -1090,5 +1101,7 @@
   "qr.hex_color": "色值",
   "qr.hex_invalid": "请输入 #RRGGBB 格式的颜色",
   "qr.color_low_contrast": "与背景对比度偏低，可能影响扫码识别",
-  "qr.custom_color": "自定义"
+  "qr.custom_color": "自定义",
+  "settings.font_importing": "正在导入...",
+  "settings.font_import_done": "字体已导入，可在上方列表选择"
 }

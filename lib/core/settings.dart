@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'fonts.dart';
 import 'helpers.dart';
 import 'models.dart';
 
@@ -22,6 +23,8 @@ int normalizeKeepAwakeMinutes(int minutes) =>
 class Settings {
   String appearance;
   String language;
+  String fontFamily;
+  List<CustomFont> customFonts;
   Presence status;
   bool notifications;
   bool autoDownloadImages;
@@ -42,6 +45,8 @@ class Settings {
   Settings({
     this.appearance = 'system',
     this.language = 'system',
+    this.fontFamily = systemFontChoice,
+    List<CustomFont>? customFonts,
     this.status = Presence.online,
     this.notifications = true,
     this.autoDownloadImages = true,
@@ -58,11 +63,14 @@ class Settings {
     this.notifyPreview = true,
     this.keepAwakeMode = KeepAwakeMode.smart,
     this.keepAwakeMinutes = 10,
-  });
+  }) : customFonts = customFonts ?? [];
 
   Map<String, dynamic> toJson() => {
         'appearance': appearance,
         if (language.isNotEmpty) 'language': language,
+        'fontFamily': fontFamily,
+        if (customFonts.isNotEmpty)
+          'customFonts': [for (final f in customFonts) f.toJson()],
         'status': presenceValue(status),
         'notifications': notifications,
         'autoDownloadImages': autoDownloadImages,
@@ -93,9 +101,20 @@ class Settings {
             : legacy
                 ? KeepAwakeMode.smart
                 : KeepAwakeMode.off;
+    final fonts = <CustomFont>[];
+    final rawFonts = m['customFonts'];
+    if (rawFonts is List) {
+      for (final raw in rawFonts) {
+        if (raw is! Map) continue;
+        final font = CustomFont.fromJson(Map<String, dynamic>.from(raw));
+        if (font.id.isNotEmpty && font.file.isNotEmpty) fonts.add(font);
+      }
+    }
     final s = Settings(
       appearance: asString(m['appearance'], defaults.appearance),
       language: asString(m['language'], defaults.language),
+      fontFamily: asString(m['fontFamily'], defaults.fontFamily),
+      customFonts: fonts,
       status: presenceFrom(m['status']),
       notifications: asBool(m['notifications'], defaults.notifications),
       autoDownloadImages:
@@ -120,6 +139,11 @@ class Settings {
     if (s.transferPort == 0) s.transferPort = 42225;
     if (s.sharePort == 0) s.sharePort = 42230;
     if (s.language.isEmpty) s.language = 'system';
+    // 旧版本可能保存过内置字体或已删除的自定义字体，统一回落到系统字体。
+    final customId = customFontIdOf(s.fontFamily);
+    final validCustom =
+        customId != null && s.customFonts.any((f) => f.id == customId);
+    if (!validCustom) s.fontFamily = systemFontChoice;
     if (s.status == Presence.offline) s.status = Presence.online;
     if (s.downloadDir.isEmpty) s.downloadDir = defaults.downloadDir;
     return s;

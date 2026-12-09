@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/fonts.dart';
 import '../core/models.dart';
 
 class AppColors {
@@ -64,14 +65,17 @@ class AppColors {
 
 AppColors appColors(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
-        ? AppColors.dark
-        : AppColors.light;
+    ? AppColors.dark
+    : AppColors.light;
 
 ThemeData buildAppTheme({
   required Brightness brightness,
   TargetPlatform? platform,
+  String fontFamily = systemFontChoice,
 }) {
   final c = brightness == Brightness.dark ? AppColors.dark : AppColors.light;
+  // 内置/用户字体都只有单一字重，缺字或粗体由系统兜底与合成。
+  final family = fontFamilyName(fontFamily);
   final scheme = ColorScheme(
     brightness: brightness,
     primary: c.accent,
@@ -89,12 +93,16 @@ ThemeData buildAppTheme({
     platform: platform,
     colorScheme: scheme,
     scaffoldBackgroundColor: c.background,
-    splashFactory: InkSparkle.splashFactory,
+    // 用稳定的 Ripple 水波纹，不用 InkSparkle：后者写死加载
+    // shaders/ink_sparkle.frag，而 Flutter 3.47 起该 shader 被注册为
+    // packages/material_ui/shaders/ink_sparkle.frag，会抛未捕获异常。
+    splashFactory: InkRipple.splashFactory,
   );
   return base.copyWith(
     textTheme: base.textTheme.apply(
       bodyColor: c.text,
       displayColor: c.text,
+      fontFamily: family,
     ),
     appBarTheme: AppBarTheme(
       backgroundColor: c.background,
@@ -106,6 +114,7 @@ ThemeData buildAppTheme({
         color: c.text,
         fontSize: 18,
         fontWeight: FontWeight.w600,
+        fontFamily: family,
       ),
     ),
     dividerTheme: DividerThemeData(color: c.border, thickness: 1, space: 1),
@@ -140,7 +149,7 @@ ThemeData buildAppTheme({
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: c.panel,
-      hintStyle: TextStyle(color: c.faint, fontSize: 14),
+      hintStyle: TextStyle(color: c.faint, fontSize: 14, fontFamily: family),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
@@ -163,7 +172,7 @@ ThemeData buildAppTheme({
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: c.text,
-      contentTextStyle: TextStyle(color: c.background),
+      contentTextStyle: TextStyle(color: c.background, fontFamily: family),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
     filledButtonTheme: FilledButtonThemeData(

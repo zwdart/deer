@@ -115,12 +115,14 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
           create: (_) => UpdateViewModel(),
         ),
       ],
-      child: Selector<ChatController, String>(
-        selector: (_, controller) =>
-            '${controller.settings.appearance}|${controller.settings.language}',
+      child: Selector<ChatController, (String, String, String)>(
+        selector: (_, controller) => (
+          controller.settings.appearance,
+          controller.settings.language,
+          controller.settings.fontFamily,
+        ),
         builder: (context, value, _) {
-          final parts = value.split('|');
-          final appearance = parts.first;
+          final (appearance, _, fontFamily) = value;
           return MaterialApp(
             navigatorKey: deerNavigatorKey,
             title: 'deer',
@@ -128,10 +130,12 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
             theme: buildAppTheme(
               brightness: Brightness.light,
               platform: AppPlatform.targetPlatform,
+              fontFamily: fontFamily,
             ),
             darkTheme: buildAppTheme(
               brightness: Brightness.dark,
               platform: AppPlatform.targetPlatform,
+              fontFamily: fontFamily,
             ),
             themeMode: switch (appearance) {
               'light' => ThemeMode.light,

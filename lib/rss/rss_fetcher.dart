@@ -25,11 +25,9 @@ class FeedResponse {
       const FeedResponse._(notModified: true);
 
   factory FeedResponse.of(String body, {String? etag, String? contentType}) =>
-      FeedResponse._(
-          body: body, etag: etag, contentType: contentType);
+      FeedResponse._(body: body, etag: etag, contentType: contentType);
 
-  factory FeedResponse.failed(String error) =>
-      FeedResponse._(error: error);
+  factory FeedResponse.failed(String error) => FeedResponse._(error: error);
 }
 
 /// 直接抓取用户自己添加的 RSS 源，不经过任何中间服务器。
@@ -48,15 +46,26 @@ class RssFetcher {
   // 保证所有桌面平台行为一致。详见 README 注释：cacert.pem 取自
   // https://curl.se/ca/cacert.pem，118 个根证书、约 196KB。
   static SecurityContext? _trust;
+  static bool _trustAttempted = false;
+
   static Future<SecurityContext> _loadTrust() async {
-    if (_trust != null) return _trust!;
-    final bytes = await rootBundle.load('assets/cacert.pem');
-    // 完全替换系统信任库 —— 只信我们包里的 CA，避免 Windows CryptoAPI 上
-    // 某些老机器缺中间证书 / 信任过期的情况。
-    final ctx = SecurityContext()
-      ..setTrustedCertificatesBytes(bytes.buffer.asUint8List());
-    _trust = ctx;
-    return ctx;
+    final cached = _trust;
+    if (cached != null) return cached;
+    // 只尝试一次：资产缺失时回退系统信任库，避免每个源同步都重复抛异常。
+    if (_trustAttempted) return SecurityContext.defaultContext;
+    _trustAttempted = true;
+    try {
+      final bytes = await rootBundle.load('assets/cacert.pem');
+      // 完全替换系统信任库 —— 只信我们包里的 CA，避免 Windows CryptoAPI 上
+      // 某些老机器缺中间证书 / 信任过期的情况。
+      final ctx = SecurityContext()
+        ..setTrustedCertificatesBytes(bytes.buffer.asUint8List());
+      _trust = ctx;
+      return ctx;
+    } catch (_) {
+      // 打包/缓存异常导致资产缺失时不能让全部源同步失败，退回系统 CA。
+      return SecurityContext.defaultContext;
+    }
   }
 
   static Future<FeedResponse> fetch(
@@ -68,15 +77,22 @@ class RssFetcher {
     if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
       return FeedResponse.failed('不支持的地址');
     }
-    final context = await _loadTrust();
-    final client = IOClient(HttpClient(context: context)..userAgent = userAgent);
+    // 只有 https 需要证书信任策略；http 源（含局域网地址）直接走默认
+    // HttpClient，避免资产问题波及明文源。
+    final context = uri.isScheme('https') ? await _loadTrust() : null;
+    final client = IOClient(
+      (context == null ? HttpClient() : HttpClient(context: context))
+        ..userAgent = userAgent,
+    );
     try {
       final request = http.Request('GET', uri)
         ..followRedirects = true
         ..maxRedirects = 5
         ..headers['Accept'] =
             'application/rss+xml, application/atom+xml, application/xml+xml, application/xml, text/xml, application/json;q=0.9, */*;q=0.8';
-      if (etag != null && etag.isNotEmpty) request.headers['If-None-Match'] = etag;
+      if (etag != null && etag.isNotEmpty) {
+        request.headers['If-None-Match'] = etag;
+      }
       if (ifModifiedSince != null) {
         request.headers['If-Modified-Since'] = formatHttpDate(ifModifiedSince);
       }
@@ -155,24 +171,35 @@ class RssFetcher {
 
   static String? _charsetFromHeader(String? contentType) {
     if (contentType == null) return null;
-    final match =
-        RegExp(r'charset\s*=\s*"?([^"\s;]+)"?', caseSensitive: false)
-            .firstMatch(contentType);
+    final match = RegExp(
+      r'charset\s*=\s*"?([^"\s;]+)"?',
+      caseSensitive: false,
+    ).firstMatch(contentType);
     return match?.group(1)?.toLowerCase().trim();
   }
 
   static String? _charsetFromXml(Uint8List bytes) {
     final preview = String.fromCharCodes(bytes.take(256));
-    final match =
-        RegExp(r'''encoding\s*=\s*["']([^"']+)["']''').firstMatch(preview);
+    final match = RegExp(r'''encoding\s*=\s*["']([^"']+)["']''')
+        .firstMatch(preview);
     return match?.group(1)?.toLowerCase().trim();
   }
 }
 
 const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _months = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ];
 
 /// If-Modified-Since 要求 RFC 1123，SQLite 的时间戳直接塞进去永远不会命中 304。

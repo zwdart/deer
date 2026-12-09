@@ -9,6 +9,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/database.dart';
+import '../core/fonts.dart';
 import '../core/helpers.dart';
 import '../core/i18n.dart';
 import '../core/image_utils.dart';
@@ -21,11 +22,13 @@ import '../net/peer_node.dart';
 import '../net/share_server.dart';
 import '../net/transfer_client.dart';
 import '../net/transfer_server.dart';
+import '../services/font_library.dart';
 import '../services/mobile_bridge.dart';
 import '../services/notification_service.dart';
 
 class ChatController extends ChangeNotifier {
   final AppPaths paths;
+  late final FontLibrary fontLibrary = FontLibrary(paths);
 
   late Settings settings;
   late Profile profile;
@@ -96,7 +99,8 @@ class ChatController extends ChangeNotifier {
 
     settingsStore = SettingsStore(paths.settingsPath);
     final deviceName = await MobileBridge.deviceLabel();
-    final defaultName = (deviceName != null &&
+    final defaultName =
+        (deviceName != null &&
             deviceName.trim().isNotEmpty &&
             deviceName.trim().toLowerCase() != 'localhost')
         ? deviceName.trim()
@@ -104,6 +108,7 @@ class ChatController extends ChangeNotifier {
     final defaults = Settings(downloadDir: paths.downloadDir);
     settings = await settingsStore.load(defaults);
     L10n.instance.language = settings.language;
+    await _activateCustomFont();
 
     stateStore = StateStore(paths.statePath);
     final fallback = Profile(
@@ -155,7 +160,10 @@ class ChatController extends ChangeNotifier {
     try {
       await transfer!.start(settings.transferPort);
     } catch (e) {
-      _setToast(L10n.instance.tr('ui.file_transfer_service_is_not_running') + e.toString());
+      _setToast(
+        L10n.instance.tr('ui.file_transfer_service_is_not_running') +
+            e.toString(),
+      );
     }
 
     share = ShareServer(paths.httpTransfersPath);
@@ -245,7 +253,10 @@ class ChatController extends ChangeNotifier {
       try {
         await transfer!.start(settings.transferPort);
       } catch (e) {
-        _setToast(L10n.instance.tr('ui.file_transfer_service_is_not_running') + e.toString());
+        _setToast(
+          L10n.instance.tr('ui.file_transfer_service_is_not_running') +
+              e.toString(),
+        );
       }
     }
     await _startNode();
@@ -317,12 +328,14 @@ class ChatController extends ChangeNotifier {
   Future<void> _saveStateNow() async {
     if (_disposed) return;
     try {
-      await stateStore.save(AppState(
-        profile: profile,
-        conversations: convs.values.toList(),
-        peers: peers,
-        outbox: outbox,
-      ));
+      await stateStore.save(
+        AppState(
+          profile: profile,
+          conversations: convs.values.toList(),
+          peers: peers,
+          outbox: outbox,
+        ),
+      );
     } catch (_) {}
   }
 
@@ -394,11 +407,14 @@ class ChatController extends ChangeNotifier {
           ? existing.name
           : incoming.name,
       signature: incoming.signature,
-      avatar:
-          incoming.avatar.isEmpty && existing != null ? existing.avatar : incoming.avatar,
+      avatar: incoming.avatar.isEmpty && existing != null
+          ? existing.avatar
+          : incoming.avatar,
       status: incoming.status,
       ip: incoming.ip.isEmpty && existing != null ? existing.ip : incoming.ip,
-      port: incoming.port == 0 && existing != null ? existing.port : incoming.port,
+      port: incoming.port == 0 && existing != null
+          ? existing.port
+          : incoming.port,
       transferPort: incoming.transferPort == 0 && existing != null
           ? existing.transferPort
           : incoming.transferPort,
@@ -455,16 +471,13 @@ class ChatController extends ChangeNotifier {
       final aa = presenceAvailable(a.status);
       final bb = presenceAvailable(b.status);
       if (aa != bb) return aa ? -1 : 1;
-      return a.displayName
-          .toLowerCase()
-          .compareTo(b.displayName.toLowerCase());
+      return a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
     });
     return list;
   }
 
-  int get totalUnread => convs.values
-      .where((c) => !c.muted)
-      .fold(0, (sum, c) => sum + c.unread);
+  int get totalUnread =>
+      convs.values.where((c) => !c.muted).fold(0, (sum, c) => sum + c.unread);
 
   Conversation ensureDirect(Peer peer) {
     var c = convs[peer.id];
@@ -776,11 +789,7 @@ class ChatController extends ChangeNotifier {
     final body = settings.notifyPreview
         ? L10n.instance.tr(m.preview)
         : L10n.instance.tr('chat.new_message');
-    NotificationService.instance.show(
-      convId: c.id,
-      title: title,
-      body: body,
-    );
+    NotificationService.instance.show(convId: c.id, title: title, body: body);
   }
 
   // ---------------------------------------------------------------------
@@ -899,8 +908,7 @@ class ChatController extends ChangeNotifier {
     if (on) {
       final now = DateTime.now();
       final last = _lastTypingAt;
-      if (last != null &&
-          now.difference(last) < const Duration(seconds: 2)) {
+      if (last != null && now.difference(last) < const Duration(seconds: 2)) {
         return;
       }
       _lastTypingAt = now;
@@ -953,7 +961,11 @@ class ChatController extends ChangeNotifier {
     for (final m in msgs[convId] ?? const <Message>[]) {
       if (m.id != messageId || !m.mine) continue;
       if (DateTime.now().difference(m.sentAt) > const Duration(minutes: 2)) {
-        _setToast(L10n.instance.tr('chat.messages_older_than_2_minutes_cannot_be_unsent'));
+        _setToast(
+          L10n.instance.tr(
+            'chat.messages_older_than_2_minutes_cannot_be_unsent',
+          ),
+        );
         return;
       }
       m.recalled = true;
@@ -1072,7 +1084,12 @@ class ChatController extends ChangeNotifier {
     final c = g.conversation()..updatedAt = now;
     convs[c.id] = c;
     msgs[c.id] = [];
-    appendSystem(c, L10n.instance.tr('chat.you_created_group') + title + L10n.instance.tr('ui.item'));
+    appendSystem(
+      c,
+      L10n.instance.tr('chat.you_created_group') +
+          title +
+          L10n.instance.tr('ui.item'),
+    );
     sendGroupAction(g, groupInvite, '');
     _scheduleStateSave();
     openConversation(c.id);
@@ -1080,13 +1097,13 @@ class ChatController extends ChangeNotifier {
   }
 
   Group groupForConv(Conversation c) => Group(
-        id: c.id,
-        name: conversationTitle(c),
-        owner: c.owner,
-        members: List<String>.from(c.members),
-        createdAt: c.createdAt,
-        updatedAt: c.updatedAt,
-      );
+    id: c.id,
+    name: conversationTitle(c),
+    owner: c.owner,
+    members: List<String>.from(c.members),
+    createdAt: c.createdAt,
+    updatedAt: c.updatedAt,
+  );
 
   void sendGroupAction(Group g, String action, String intro) {
     final f = newFrame(profile.id, typeGroup, {
@@ -1126,7 +1143,10 @@ class ChatController extends ChangeNotifier {
           db.deleteConversation(g.id).then((_) => refreshDbStats());
           _scheduleStateSave();
           _setToast(
-              L10n.instance.tr('chat.group_2') + c.title + L10n.instance.tr('ui.was_dissolved'));
+            L10n.instance.tr('chat.group_2') +
+                c.title +
+                L10n.instance.tr('ui.was_dissolved'),
+          );
           _bump();
         }
         break;
@@ -1170,7 +1190,11 @@ class ChatController extends ChangeNotifier {
       convs[g.id] = c;
       msgs[g.id] = [];
       appendSystem(
-          c, L10n.instance.tr('chat.you_joined_group') + conversationTitle(c) + L10n.instance.tr('ui.item'));
+        c,
+        L10n.instance.tr('chat.you_joined_group') +
+            conversationTitle(c) +
+            L10n.instance.tr('ui.item'),
+      );
     } else {
       if (!g.hasMember(profile.id)) {
         forgetMessageFiles(msgs[g.id] ?? const []);
@@ -1179,7 +1203,10 @@ class ChatController extends ChangeNotifier {
         if (activeConvId == g.id) activeConvId = '';
         db.deleteConversation(g.id).then((_) => refreshDbStats());
         _setToast(
-            L10n.instance.tr('chat.you_were_removed_from_group') + c.title + L10n.instance.tr('ui.item'));
+          L10n.instance.tr('chat.you_were_removed_from_group') +
+              c.title +
+              L10n.instance.tr('ui.item'),
+        );
         _scheduleStateSave();
         _bump();
         return;
@@ -1197,7 +1224,10 @@ class ChatController extends ChangeNotifier {
     c.members.remove(from);
     if (c.members.length == before) return;
     c.updatedAt = DateTime.now();
-    appendSystem(c, peerName(from) + L10n.instance.tr('chat.left_group_fragment'));
+    appendSystem(
+      c,
+      peerName(from) + L10n.instance.tr('chat.left_group_fragment'),
+    );
     _scheduleStateSave();
     _bump();
   }
@@ -1215,7 +1245,12 @@ class ChatController extends ChangeNotifier {
     if (c == null || title.isEmpty || title == c.title) return;
     c.title = title;
     c.updatedAt = DateTime.now();
-    appendSystem(c, L10n.instance.tr('chat.group_renamed_to') + title + L10n.instance.tr('ui.item'));
+    appendSystem(
+      c,
+      L10n.instance.tr('chat.group_renamed_to') +
+          title +
+          L10n.instance.tr('ui.item'),
+    );
     sendGroupAction(groupForConv(c), groupUpdate, '');
     _scheduleStateSave();
     _bump();
@@ -1233,7 +1268,12 @@ class ChatController extends ChangeNotifier {
     }
     if (added == 0) return;
     c.updatedAt = DateTime.now();
-    appendSystem(c, L10n.instance.tr('chat.added_fragment') + added.toString() + L10n.instance.tr('chat.members_fragment'));
+    appendSystem(
+      c,
+      L10n.instance.tr('chat.added_fragment') +
+          added.toString() +
+          L10n.instance.tr('chat.members_fragment'),
+    );
     sendGroupAction(groupForConv(c), groupUpdate, '');
     _scheduleStateSave();
     _bump();
@@ -1244,7 +1284,10 @@ class ChatController extends ChangeNotifier {
     if (c == null || id == profile.id) return;
     c.members.remove(id);
     c.updatedAt = DateTime.now();
-    appendSystem(c, peerName(id) + L10n.instance.tr('chat.was_removed_fragment'));
+    appendSystem(
+      c,
+      peerName(id) + L10n.instance.tr('chat.was_removed_fragment'),
+    );
     sendGroupAction(groupForConv(c), groupUpdate, '');
     _scheduleStateSave();
     _bump();
@@ -1265,7 +1308,11 @@ class ChatController extends ChangeNotifier {
     if (activeConvId == c.id) activeConvId = '';
     db.deleteConversation(c.id).then((_) => refreshDbStats());
     _scheduleStateSave();
-    _setToast(L10n.instance.tr('chat.you_left_group') + c.title + L10n.instance.tr('ui.item'));
+    _setToast(
+      L10n.instance.tr('chat.you_left_group') +
+          c.title +
+          L10n.instance.tr('ui.item'),
+    );
     _bump();
   }
 
@@ -1284,7 +1331,11 @@ class ChatController extends ChangeNotifier {
     if (activeConvId == c.id) activeConvId = '';
     db.deleteConversation(c.id).then((_) => refreshDbStats());
     _scheduleStateSave();
-    _setToast(L10n.instance.tr('chat.group_2') + c.title + L10n.instance.tr('ui.was_dissolved'));
+    _setToast(
+      L10n.instance.tr('chat.group_2') +
+          c.title +
+          L10n.instance.tr('ui.was_dissolved'),
+    );
     _bump();
   }
 
@@ -1315,11 +1366,13 @@ class ChatController extends ChangeNotifier {
       if (peer != null) {
         out.add(peer);
       } else {
-        out.add(Peer(
-          id: id,
-          name: L10n.instance.tr('chat.unknown_member'),
-          status: Presence.offline,
-        ));
+        out.add(
+          Peer(
+            id: id,
+            name: L10n.instance.tr('chat.unknown_member'),
+            status: Presence.offline,
+          ),
+        );
       }
     }
     return out;
@@ -1363,7 +1416,9 @@ class ChatController extends ChangeNotifier {
       _setToast(L10n.instance.tr('share.file_sharing_is_on'));
       return true;
     } catch (e) {
-      _setToast(L10n.instance.tr('share.could_not_start_file_sharing') + e.toString());
+      _setToast(
+        L10n.instance.tr('share.could_not_start_file_sharing') + e.toString(),
+      );
       return false;
     }
   }
@@ -1392,7 +1447,9 @@ class ChatController extends ChangeNotifier {
       await s.start(settings.sharePort);
     } catch (e) {
       shareExplicit = false;
-      _setToast(L10n.instance.tr('share.could_not_start_file_sharing') + e.toString());
+      _setToast(
+        L10n.instance.tr('share.could_not_start_file_sharing') + e.toString(),
+      );
       return;
     }
     shareExplicit = true;
@@ -1450,7 +1507,11 @@ class ChatController extends ChangeNotifier {
     final tcpReady = await ensureTransfer();
     final httpReady = await ensureShareServer();
     if (!tcpReady && !httpReady) {
-      _setToast(L10n.instance.tr('ui.file_transfer_service_is_not_running_cannot_send_file'));
+      _setToast(
+        L10n.instance.tr(
+          'ui.file_transfer_service_is_not_running_cannot_send_file',
+        ),
+      );
       return 0;
     }
     var added = 0;
@@ -1562,7 +1623,8 @@ class ChatController extends ChangeNotifier {
       _bump();
       return;
     }
-    final resumed = st.error.isNotEmpty || (st.lastSent > 0 && sent < st.lastSent);
+    final resumed =
+        st.error.isNotEmpty || (st.lastSent > 0 && sent < st.lastSent);
     if (st.lastAt.millisecondsSinceEpoch == 0 || resumed) {
       st.lastAt = now;
       st.lastSent = sent;
@@ -1626,7 +1688,8 @@ class ChatController extends ChangeNotifier {
   }
 
   void _downloadError(String convId, String msgId, String message) {
-    final st = downloads[msgId] ?? DownloadState(convId: convId, messageId: msgId);
+    final st =
+        downloads[msgId] ?? DownloadState(convId: convId, messageId: msgId);
     st.working = false;
     st.error = message;
     st.updatedAt = DateTime.now();
@@ -1635,7 +1698,8 @@ class ChatController extends ChangeNotifier {
   }
 
   void _downloadProgress(String convId, String msgId, int done, int total) {
-    final st = downloads[msgId] ?? DownloadState(convId: convId, messageId: msgId);
+    final st =
+        downloads[msgId] ?? DownloadState(convId: convId, messageId: msgId);
     st.working = true;
     st.error = '';
     st.total = total;
@@ -1725,7 +1789,9 @@ class ChatController extends ChangeNotifier {
     _downloadError(
       convId,
       msgId,
-      L10n.instance.tr('ui.cannot_download_sender_is_offline_or_does_not_support_file_transfer'),
+      L10n.instance.tr(
+        'ui.cannot_download_sender_is_offline_or_does_not_support_file_transfer',
+      ),
     );
   }
 
@@ -1790,7 +1856,9 @@ class ChatController extends ChangeNotifier {
         try {
           final uri = Uri.parse(fallback);
           final host = peer(m.senderId).ip;
-          final url = host.isEmpty ? fallback : uri.replace(host: host).toString();
+          final url = host.isEmpty
+              ? fallback
+              : uri.replace(host: host).toString();
           await _downloadHttp(convId, msgId, m, url, dest, imageOnly);
           return;
         } catch (_) {}
@@ -1836,7 +1904,8 @@ class ChatController extends ChangeNotifier {
         try {
           await partFile.delete();
         } catch (_) {}
-      } else if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable) {
+      } else if (response.statusCode ==
+          HttpStatus.requestedRangeNotSatisfiable) {
         if (want > 0 && offset == want) {
           await _completeTransfer(convId, msgId, part, dest, offset, imageOnly);
           return;
@@ -1903,7 +1972,9 @@ class ChatController extends ChangeNotifier {
 
   String _downloadErrorText(Object error) {
     if (error is TransferError) {
-      return _transferErrorText(error.code.isEmpty ? error.message : error.code);
+      return _transferErrorText(
+        error.code.isEmpty ? error.message : error.code,
+      );
     }
     final text = error.toString().replaceFirst('Bad state: ', '');
     if (text.contains('HTTP 404') || text.contains('HTTP 410')) {
@@ -2033,6 +2104,62 @@ class ChatController extends ChangeNotifier {
     _bump();
   }
 
+  Future<void> setFontFamily(String fontFamily) async {
+    final customId = customFontIdOf(fontFamily);
+    if (customId != null) {
+      final font = customFont(customId);
+      if (font == null) throw StateError('missing font $customId');
+      await fontLibrary.register(font);
+    }
+    settings.fontFamily = fontFamily;
+    await saveSettings();
+    _bump();
+  }
+
+  CustomFont? customFont(String id) {
+    for (final font in settings.customFonts) {
+      if (font.id == id) return font;
+    }
+    return null;
+  }
+
+  /// 后台导入：只把字体加入列表，不切换当前字体（用户之后自行选择）。
+  Future<CustomFont> importFont(String sourcePath, String fileName) async {
+    final font = await fontLibrary.importFont(
+      sourcePath: sourcePath,
+      fileName: fileName,
+    );
+    settings.customFonts.add(font);
+    await saveSettings();
+    _bump();
+    return font;
+  }
+
+  Future<void> removeFont(String id) async {
+    final font = customFont(id);
+    if (font == null) return;
+    settings.customFonts.removeWhere((f) => f.id == id);
+    if (customFontIdOf(settings.fontFamily) == id) {
+      settings.fontFamily = systemFontChoice;
+    }
+    await saveSettings();
+    await fontLibrary.delete(font);
+    _bump();
+  }
+
+  Future<void> _activateCustomFont() async {
+    final id = customFontIdOf(settings.fontFamily);
+    if (id == null) return;
+    try {
+      final font = customFont(id);
+      if (font == null) throw StateError('missing font $id');
+      await fontLibrary.register(font);
+    } catch (_) {
+      settings.fontFamily = systemFontChoice;
+      await saveSettings();
+    }
+  }
+
   Future<void> setNotifications(bool value) async {
     settings.notifications = value;
     await saveSettings();
@@ -2110,7 +2237,9 @@ class ChatController extends ChangeNotifier {
       await refreshDbStats();
       _setToast(L10n.instance.tr('ui.database_compacted'));
     } catch (e) {
-      _setToast(L10n.instance.tr('ui.could_not_compact_database') + e.toString());
+      _setToast(
+        L10n.instance.tr('ui.could_not_compact_database') + e.toString(),
+      );
     }
   }
 
@@ -2137,7 +2266,9 @@ class ChatController extends ChangeNotifier {
         await share!.start(port);
         shareExplicit = wasExplicit;
       } catch (e) {
-        _setToast(L10n.instance.tr('share.could_not_start_file_sharing') + e.toString());
+        _setToast(
+          L10n.instance.tr('share.could_not_start_file_sharing') + e.toString(),
+        );
       }
     }
     await saveSettings();
@@ -2194,19 +2325,11 @@ class ChatController extends ChangeNotifier {
     final token = m.file?.token;
     if (token != null && token.isNotEmpty) {
       final peer = peers[m.senderId];
-      return {
-        'kind': 'tcp',
-        'token': token,
-        'addr': peer?.transferAddr ?? '',
-      };
+      return {'kind': 'tcp', 'token': token, 'addr': peer?.transferAddr ?? ''};
     }
     final shareToken = shareTokenFromUrl(m.file?.url ?? '');
     if (shareToken != null) {
-      return {
-        'kind': 'http',
-        'token': shareToken,
-        'url': m.file?.url ?? '',
-      };
+      return {'kind': 'http', 'token': shareToken, 'url': m.file?.url ?? ''};
     }
     return null;
   }

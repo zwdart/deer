@@ -346,6 +346,17 @@
   "ui.project_page": "Project page",
   "ui.last_checked": "; last checked:",
   "settings.language": "Language",
+  "settings.font": "Font",
+  "settings.font_system": "System default",
+  "settings.font_pick_title": "Choose font",
+  "settings.font_local": "Local font",
+  "settings.font_import": "Import local font",
+  "settings.font_import_failed": "Could not read this font file",
+  "settings.font_unsupported": "Only TTF/OTF font files are supported",
+  "settings.font_too_large": "Font file is too large (30MB max)",
+  "settings.font_load_failed": "Could not load this font, import it again",
+  "settings.font_delete_confirm": "Delete font",
+  "settings.font_deleted": "Font deleted",
   "settings.interface_language_changes_apply_immediately": "Interface language; changes apply immediately",
   "ui.simplified_chinese": "Simplified Chinese",
   "ui.item": "\"",
@@ -1090,5 +1101,7 @@
   "qr.hex_color": "Hex",
   "qr.hex_invalid": "Use a color like #RRGGBB",
   "qr.color_low_contrast": "Low contrast with the background may affect scanning",
-  "qr.custom_color": "Custom"
+  "qr.custom_color": "Custom",
+  "settings.font_importing": "Importing...",
+  "settings.font_import_done": "Font imported. Select it from the list above."
 }

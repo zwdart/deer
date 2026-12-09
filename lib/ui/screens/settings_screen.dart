@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/fonts.dart';
 import '../../core/helpers.dart';
 import '../../core/i18n.dart';
 import '../../core/image_cache.dart';
@@ -19,6 +20,7 @@ import '../adaptive.dart';
 import '../dialogs/about_dialog.dart';
 import '../dialogs/about_links_dialog.dart';
 import '../dialogs/dialogs.dart';
+import '../dialogs/font_dialog.dart';
 import '../dialogs/rss_dialogs.dart' show showPubrssCredentialsDialog;
 import '../dialogs/update_dialog.dart';
 import '../theme.dart';
@@ -142,6 +144,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                     selected: c.settings.language,
                     onChanged: c.setLanguage,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _ChoiceRow(
+                  label: L10n.instance.tr('settings.font'),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => showFontDialog(context),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _fontChoiceLabel(c),
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: colors.muted,
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right,
+                            size: 18,
+                            color: colors.muted,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
                 const Divider(height: 24),
@@ -1287,6 +1320,20 @@ class _NewsSection extends StatelessWidget {
       ),
     );
   }
+}
+
+String _fontChoiceLabel(ChatController c) {
+  final choice = c.settings.fontFamily;
+  if (choice == systemFontChoice) {
+    return L10n.instance.tr('settings.font_system');
+  }
+  final id = customFontIdOf(choice);
+  if (id != null) {
+    for (final font in c.settings.customFonts) {
+      if (font.id == id) return font.name;
+    }
+  }
+  return L10n.instance.tr('settings.font_system');
 }
 
 class _ChoiceRow extends StatelessWidget {
