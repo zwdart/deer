@@ -52,6 +52,17 @@ class ProfileScreen extends StatelessWidget {
             _MenuGroup(
               children: [
                 _MenuTile(
+                  icon: Icons.qr_code_2,
+                  title: tr('qr.title'),
+                  subtitle: tr('qr.tile_subtitle'),
+                  onTap: () => openQrToolsScreen(context),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            _MenuGroup(
+              children: [
+                _MenuTile(
                   icon: Icons.forum_outlined,
                   title: tr('chat.messages_2'),
                   trailing: chat.totalUnread > 0

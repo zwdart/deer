@@ -56,11 +56,12 @@ void main() {
     ]) {
       expect(find.text(L10n.instance.tr(key)), findsOneWidget);
     }
-    // 底部没有文字关闭按钮，右上角保留图标关闭。
+    // 底部与右上角都没有关闭按钮，靠点遮罩或返回键关闭。
     expect(
       find.widgetWithText(FilledButton, L10n.instance.tr('system.close')),
       findsNothing,
     );
+    expect(find.byIcon(Icons.close_rounded), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

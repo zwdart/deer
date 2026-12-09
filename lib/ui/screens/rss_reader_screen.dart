@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
 import '../../core/rss_models.dart';
+import '../../services/keep_awake_service.dart';
 import '../../state/rss_controller.dart';
 import '../adaptive.dart';
 import '../dialogs/rss_dialogs.dart';
@@ -40,12 +41,15 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
   void initState() {
     super.initState();
     _rss = context.read<RssController>();
+    // 长文阅读时用户可能长时间不触碰屏幕，阅读页保持常亮。
+    KeepAwakeService.instance.holdLease('rss_reader');
     _scroller.addListener(_onScroll);
     _load();
   }
 
   @override
   void dispose() {
+    KeepAwakeService.instance.releaseLease('rss_reader');
     _scroller
       ..removeListener(_onScroll)
       ..dispose();
@@ -116,6 +120,60 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
     );
   }
 
+  /// 手机端的「更多」：把不适合放在标题栏的翻页与排版合并进同一张菜单。
+  /// 返回文章动作以便和桌面端共用后续的退出判断。
+  Future<RssArticleAction?> _showReaderMenu(
+    BuildContext context,
+    RssController rss,
+    RssArticle article,
+    int streamIndex,
+  ) async {
+    final articles = widget.articles ?? rss.articles;
+    final hasPrev = streamIndex > 0;
+    final hasNext =
+        streamIndex >= 0 && streamIndex + 1 < articles.length;
+    final choice = await showAdaptiveActionSheet<Object>(
+      context,
+      title: article.title,
+      actions: [
+        if (hasPrev)
+          AdaptiveSheetAction(
+            value: _ReaderMenuAction.previous,
+            label: tr('rss.previous_article'),
+            icon: Icons.keyboard_arrow_up,
+            section: tr('ui.article'),
+          ),
+        if (hasNext)
+          AdaptiveSheetAction(
+            value: _ReaderMenuAction.next,
+            label: tr('rss.next_article'),
+            icon: Icons.keyboard_arrow_down,
+          ),
+        AdaptiveSheetAction(
+          value: _ReaderMenuAction.typography,
+          label: tr('ui.type_and_display'),
+          icon: Icons.text_format,
+        ),
+        ...articleMenuActions(article),
+      ],
+    );
+    if (choice == null || !context.mounted) return null;
+    switch (choice) {
+      case _ReaderMenuAction.previous:
+        _gotoArticle(rss, streamIndex - 1);
+        return null;
+      case _ReaderMenuAction.next:
+        _gotoArticle(rss, streamIndex + 1);
+        return null;
+      case _ReaderMenuAction.typography:
+        if (context.mounted) await _showTypographySheet(context, rss);
+        return null;
+      case RssArticleAction action:
+        return runArticleAction(context, rss, article, action);
+    }
+    return null;
+  }
+
   Future<void> _openFeed(RssController rss) async {
     final feed = _feed(rss);
     if (feed?.id == null) return;
@@ -168,6 +226,8 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
     final streamIndex = _indexInStream(rss);
     final hasPrev = streamIndex > 0;
     final hasNext = streamIndex >= 0 && streamIndex + 1 < rss.articles.length;
+    // 按可用宽度而不是设备类型收纳：手机和窄窗口都只有收藏+更多。
+    final compact = MediaQuery.sizeOf(context).width < 600;
     // 正文可能是几十万字符，只取一次，避免 build 里重复 trim 复制大字符串。
     final body = _body(article);
     final imageUrl = article.imageUrl;
@@ -185,37 +245,43 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
               )
             : FeedLine(feed: feed, onTap: () => _openFeed(rss)),
         actions: [
-          IconAction(
-            icon: Icons.keyboard_arrow_up,
-            tooltip: tr('rss.previous_article'),
-            onPressed: hasPrev
-                ? () => _gotoArticle(rss, streamIndex - 1)
-                : null,
-          ),
-          IconAction(
-            icon: Icons.keyboard_arrow_down,
-            tooltip: tr('rss.next_article'),
-            onPressed: hasNext
-                ? () => _gotoArticle(rss, streamIndex + 1)
-                : null,
-          ),
+          // 手机端标题空间有限：只留收藏和更多，翻页/排版收进底部菜单。
+          if (!compact) ...[
+            IconAction(
+              icon: Icons.keyboard_arrow_up,
+              tooltip: tr('rss.previous_article'),
+              onPressed: hasPrev
+                  ? () => _gotoArticle(rss, streamIndex - 1)
+                  : null,
+            ),
+            IconAction(
+              icon: Icons.keyboard_arrow_down,
+              tooltip: tr('rss.next_article'),
+              onPressed: hasNext
+                  ? () => _gotoArticle(rss, streamIndex + 1)
+                  : null,
+            ),
+          ],
           IconAction(
             icon: isStarred ? Icons.star : Icons.star_border,
             tooltip: isStarred ? tr('rss.unstar') : tr('rss.star'),
             color: isStarred ? c.accent : null,
             onPressed: () => rss.toggleStar(article),
           ),
-          IconAction(
-            icon: Icons.text_format,
-            tooltip: tr('ui.type_and_display'),
-            onPressed: () => _showTypographySheet(context, rss),
-          ),
+          if (!compact)
+            IconAction(
+              icon: Icons.text_format,
+              tooltip: tr('ui.type_and_display'),
+              onPressed: () => _showTypographySheet(context, rss),
+            ),
           IconAction(
             icon: Icons.more_horiz,
             tooltip: tr('ui.more'),
             onPressed: () async {
               final wasRead = article.isRead;
-              final action = await showArticleMenu(context, rss, article);
+              final action = compact
+                  ? await _showReaderMenu(context, rss, article, streamIndex)
+                  : await showArticleMenu(context, rss, article);
               if (!context.mounted) return;
               // 删除后留着没意义；从已读改回未读也应退回列表。
               // 但把未读标为已读是正常阅读动作，不该打断当前页。
@@ -503,3 +569,6 @@ class _TypographyView extends StatelessWidget {
     );
   }
 }
+
+/// 「更多」菜单里只属于详情页的条目。
+enum _ReaderMenuAction { previous, next, typography }

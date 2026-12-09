@@ -9,6 +9,7 @@ import '../../state/chats_view_model.dart';
 import '../../state/home_view_model.dart';
 import '../adaptive.dart';
 import '../dialogs/about_dialog.dart';
+import '../navigation.dart';
 import '../theme.dart';
 
 /// 桌面端窗口外壳：顶部菜单栏常驻在所有页面之上。
@@ -129,6 +130,13 @@ class _DesktopMenuBar extends StatelessWidget {
                     MenuItemButton(
                       onPressed: () => _jumpToHome(home.openShare),
                       child: Text(L10n.instance.tr('share.file_sharing')),
+                    ),
+                    MenuItemButton(
+                      onPressed: () {
+                        final nav = deerNavigatorKey.currentContext;
+                        if (nav != null) openQrToolsScreen(nav);
+                      },
+                      child: Text(L10n.instance.tr('qr.title')),
                     ),
                   ],
                   child: Text(L10n.instance.tr('ui.tools')),

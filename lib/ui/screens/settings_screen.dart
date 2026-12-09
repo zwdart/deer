@@ -11,6 +11,7 @@ import '../../core/helpers.dart';
 import '../../core/i18n.dart';
 import '../../core/image_cache.dart';
 import '../../core/models.dart';
+import '../../core/settings.dart';
 import '../../state/chat_controller.dart';
 import '../../state/rss_controller.dart';
 import '../../state/update_view_model.dart';
@@ -36,6 +37,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final List<_SettingsTab> _tabs = const [
     _SettingsTab('ui.profile', Icons.person_outline, Icons.person),
     _SettingsTab('ui.appearance', Icons.palette_outlined, Icons.palette),
+    _SettingsTab('system.about', Icons.info_outline, Icons.info),
     _SettingsTab(
       'chat.messages_2',
       Icons.chat_bubble_outline,
@@ -49,7 +51,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _SettingsTab('network.network', Icons.lan_outlined, Icons.lan),
     _SettingsTab('ui.data', Icons.storage_outlined, Icons.storage),
     _SettingsTab('rss.news', Icons.newspaper_outlined, Icons.newspaper),
-    _SettingsTab('system.about', Icons.info_outline, Icons.info),
   ];
   late final List<GlobalKey> _sectionKeys = List.generate(
     _tabs.length,
@@ -152,20 +153,120 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   value: c.settings.haptics,
                   onChanged: c.setHaptics,
                 ),
-                _SwitchRow(
+                _ChoiceRow(
                   label: L10n.instance.tr('ui.keep_the_screen_awake'),
-                  subtitle: L10n.instance.tr(
-                    'settings.prevent_the_screen_from_sleeping_while_the_app_is_in_use',
+                  subtitle: L10n.instance.tr('settings.keep_awake_hint'),
+                  child: AdaptiveSegmentedControl(
+                    segments: [
+                      AdaptiveSegment(
+                        KeepAwakeMode.off.name,
+                        L10n.instance.tr('settings.keep_awake_off'),
+                      ),
+                      AdaptiveSegment(
+                        KeepAwakeMode.smart.name,
+                        L10n.instance.tr('settings.keep_awake_smart'),
+                      ),
+                      AdaptiveSegment(
+                        KeepAwakeMode.always.name,
+                        L10n.instance.tr('settings.keep_awake_always'),
+                      ),
+                    ],
+                    selected: c.settings.keepAwakeMode.name,
+                    onChanged: (v) => c.setKeepAwakeMode(
+                      KeepAwakeMode.values.byName(v),
+                    ),
                   ),
-                  value: c.settings.keepAwake,
-                  onChanged: c.setKeepAwake,
                 ),
+                if (c.settings.keepAwakeMode == KeepAwakeMode.smart)
+                  _ChoiceRow(
+                    label: L10n.instance.tr('settings.keep_awake_idle_for'),
+                    child: AdaptiveSegmentedControl(
+                      segments: [
+                        for (final m in keepAwakeMinuteOptions)
+                          AdaptiveSegment('$m', trf('ui.arg_0__min', [m])),
+                      ],
+                      selected: '${c.settings.keepAwakeMinutes}',
+                      onChanged: (v) => c.setKeepAwakeMinutes(int.parse(v)),
+                    ),
+                  ),
               ],
             ),
           ),
           const SizedBox(height: 14),
           SectionCard(
             key: _sectionKeys[2],
+            title: L10n.instance.tr('system.about'),
+            trailing: IconButton(
+              onPressed: () => showAboutDeerDialog(context, version: c.version),
+              icon: Icon(Icons.info_outline, size: 18, color: colors.muted),
+              tooltip: L10n.instance.tr('system.about_deer'),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+              visualDensity: VisualDensity.compact,
+            ),
+            child: Column(
+              children: [
+                InfoRow(label: L10n.instance.tr('ui.apply'), value: 'deer'),
+                InfoRow(
+                  label: L10n.instance.tr('ui.version'),
+                  value: c.version,
+                ),
+                InfoRow(
+                  label: L10n.instance.tr('ui.identity_id'),
+                  value: c.profile.id,
+                ),
+                InfoRow(
+                  label: L10n.instance.tr('ui.protocol_version'),
+                  value: 'zchat v1',
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _AboutIconButton(
+                      icon: Icons.system_update_alt,
+                      tooltip: L10n.instance.tr('update.check_for_updates'),
+                      onTap: () {
+                        final update = context.read<UpdateViewModel>();
+                        update.reset();
+                        update.check(localVersion: c.version);
+                        showUpdateDialog(context, update);
+                      },
+                    ),
+                    const SizedBox(width: 18),
+                    _AboutIconButton(
+                      icon: Icons.public,
+                      tooltip: L10n.instance.tr('ui.project_page'),
+                      onTap: () => launchUrl(
+                        Uri.parse('https://github.com/zwdart/deer'),
+                        mode: LaunchMode.externalApplication,
+                      ),
+                    ),
+                    const SizedBox(width: 18),
+                    _AboutIconButton(
+                      icon: Icons.link_rounded,
+                      tooltip: L10n.instance.tr('about.links_edit'),
+                      onTap: () => showAboutLinksDialog(context),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  L10n.instance.tr(
+                    'chat.messages_and_files_travel_only_between_devices_on_your_lan_never_through_a_server',
+                  ),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: colors.muted,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          SectionCard(
+            key: _sectionKeys[3],
             title: L10n.instance.tr('chat.messages_2'),
             child: Column(
               children: [
@@ -208,7 +309,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           if (AppPlatform.isDesktop) ...[
             const SizedBox(height: 14),
             SectionCard(
-              key: _sectionKeys[3],
+              key: _sectionKeys[4],
               title: L10n.instance.tr('ui.desktop'),
               child: Column(
                 children: [
@@ -266,7 +367,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
           const SizedBox(height: 14),
           SectionCard(
-            key: _sectionKeys[4],
+            key: _sectionKeys[5],
             title: L10n.instance.tr('network.network'),
             child: Column(
               children: [
@@ -349,7 +450,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 14),
           SectionCard(
-            key: _sectionKeys[5],
+            key: _sectionKeys[6],
             title: L10n.instance.tr('ui.data'),
             child: Column(
               children: [
@@ -416,94 +517,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          _NewsSection(key: _sectionKeys[6]),
-          const SizedBox(height: 14),
-          SectionCard(
-            key: _sectionKeys[7],
-            title: L10n.instance.tr('system.about'),
-            trailing: IconButton(
-              onPressed: () => showAboutDeerDialog(context, version: c.version),
-              icon: Icon(Icons.info_outline, size: 18, color: colors.muted),
-              tooltip: L10n.instance.tr('system.about_deer'),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-              visualDensity: VisualDensity.compact,
-            ),
-            child: Column(
-              children: [
-                InfoRow(label: L10n.instance.tr('ui.apply'), value: 'deer'),
-                InfoRow(
-                  label: L10n.instance.tr('ui.version'),
-                  value: c.version,
-                ),
-                InfoRow(
-                  label: L10n.instance.tr('ui.identity_id'),
-                  value: c.profile.id,
-                ),
-                InfoRow(
-                  label: L10n.instance.tr('ui.protocol_version'),
-                  value: 'zchat v1',
-                ),
-                const SizedBox(height: 6),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final updateButton = OutlinedButton.icon(
-                      onPressed: () {
-                        final update = context.read<UpdateViewModel>();
-                        update.reset();
-                        update.check(localVersion: c.version);
-                        showUpdateDialog(context, update);
-                      },
-                      icon: const Icon(Icons.system_update_alt, size: 17),
-                      label: Text(L10n.instance.tr('update.check_for_updates')),
-                    );
-                    final projectButton = OutlinedButton.icon(
-                      onPressed: () => launchUrl(
-                        Uri.parse('https://github.com/zwdart/deer'),
-                        mode: LaunchMode.externalApplication,
-                      ),
-                      icon: const Icon(Icons.public, size: 17),
-                      label: Text(L10n.instance.tr('ui.project_page')),
-                    );
-                    final linksButton = OutlinedButton.icon(
-                      onPressed: () => showAboutLinksDialog(context),
-                      icon: const Icon(Icons.link_rounded, size: 17),
-                      label: Text(L10n.instance.tr('about.links_edit')),
-                    );
-                    if (constraints.maxWidth < 400) {
-                      return Column(
-                        children: [updateButton, projectButton, linksButton],
-                      );
-                    }
-                    return Column(
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(child: updateButton),
-                            const SizedBox(width: 8),
-                            Expanded(child: projectButton),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        linksButton,
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  L10n.instance.tr(
-                    'chat.messages_and_files_travel_only_between_devices_on_your_lan_never_through_a_server',
-                  ),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: colors.muted,
-                    height: 1.45,
-                  ),
-                ),
-              ],
-            ),
-          ),
+          _NewsSection(key: _sectionKeys[7]),
         ],
       ),
     );
@@ -1277,20 +1291,33 @@ class _NewsSection extends StatelessWidget {
 
 class _ChoiceRow extends StatelessWidget {
   final String label;
+  final String? subtitle;
   final Widget child;
 
-  const _ChoiceRow({required this.label, required this.child});
+  const _ChoiceRow({required this.label, required this.child, this.subtitle});
 
   @override
   Widget build(BuildContext context) {
     final c = appColors(context);
-    final labelWidget = Text(
-      label,
-      style: TextStyle(
-        fontSize: 13.5,
-        fontWeight: FontWeight.w500,
-        color: c.text,
-      ),
+    final labelWidget = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w500,
+            color: c.text,
+          ),
+        ),
+        if (subtitle != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            subtitle!,
+            style: TextStyle(fontSize: 12, color: c.muted, height: 1.35),
+          ),
+        ],
+      ],
     );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -1317,7 +1344,7 @@ class _ChoiceRow extends StatelessWidget {
           }
           return Row(
             children: [
-              labelWidget,
+              Expanded(child: labelWidget),
               const SizedBox(width: 12),
               Expanded(
                 child: FittedBox(
@@ -1455,6 +1482,40 @@ class _ImageCacheRowState extends State<_ImageCacheRow> {
       trailing: TextButton(
         onPressed: _clear,
         child: Text(L10n.instance.tr('image.clear_cache')),
+      ),
+    );
+  }
+}
+
+/// 关于卡片底部的圆形图标按钮，提示文案放在 Tooltip 里。
+class _AboutIconButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _AboutIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: c.background,
+        shape: CircleBorder(side: BorderSide(color: c.border)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: Icon(icon, size: 19, color: c.muted),
+          ),
+        ),
       ),
     );
   }

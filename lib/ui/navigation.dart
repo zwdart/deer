@@ -8,6 +8,7 @@ import 'adaptive.dart';
 import 'screens/chat_screen.dart';
 import 'screens/comm_screen.dart';
 import 'screens/feeds_screen.dart';
+import 'screens/qr_tools_screen.dart';
 import 'screens/rss_reader_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/share_screen.dart';
@@ -51,6 +52,12 @@ Future<void> openCommScreen(BuildContext context) {
 Future<void> openShareScreen(BuildContext context) {
   return Navigator.of(context)
       .push<void>(adaptivePageRoute(const ShareScreen()));
+}
+
+/// 二维码工具从「我的」独立进入：生成与识别不再依附文件共享页。
+Future<void> openQrToolsScreen(BuildContext context) {
+  return Navigator.of(context)
+      .push<void>(adaptivePageRoute(const QrToolsScreen()));
 }
 
 /// 文章详情走微信读书式排版：正文列宽、字号由资讯设置控制。

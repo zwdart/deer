@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'services/desktop_service.dart';
@@ -44,6 +45,7 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     widget.controller.onOpenConversation = _openConversation;
     widget.controller.addListener(_syncKeepAwake);
+    HardwareKeyboard.instance.addHandler(_onKeyEvent);
     _syncKeepAwake();
   }
 
@@ -57,19 +59,31 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
     deerNavigatorKey.currentState?.popUntil((route) => route.isFirst);
   }
 
+  bool _onKeyEvent(KeyEvent event) {
+    KeepAwakeService.instance.touch();
+    return false;
+  }
+
+  void _onPointerActivity() {
+    KeepAwakeService.instance.touch();
+  }
+
   void _syncKeepAwake() {
-    KeepAwakeService.instance.sync(
-      enabled: widget.controller.settings.keepAwake,
+    final settings = widget.controller.settings;
+    KeepAwakeService.instance.configure(
+      mode: settings.keepAwakeMode,
+      idleMinutes: settings.keepAwakeMinutes,
       foreground: _foreground,
+      busy: widget.controller.transferActive,
     );
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final visible =
-        state == AppLifecycleState.resumed ||
-        state == AppLifecycleState.inactive;
-    _foreground = visible;
+    // 只有真正在前台才保持常亮；失焦/切后台都按空闲处理。
+    final foreground = state == AppLifecycleState.resumed;
+    final visible = foreground || state == AppLifecycleState.inactive;
+    _foreground = foreground;
     _syncKeepAwake();
     widget.controller.setAppVisible(visible);
   }
@@ -78,6 +92,7 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_syncKeepAwake);
+    HardwareKeyboard.instance.removeHandler(_onKeyEvent);
     KeepAwakeService.instance.release();
     widget.controller.onOpenConversation = null;
     widget.desktop.dispose();
@@ -125,10 +140,17 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
               final shell = AppPlatform.isDesktop
                   ? DesktopChrome(onHome: _popToHome, child: content)
                   : content;
-              return LaunchIntro(
-                windowShown:
-                    AppPlatform.isDesktop ? widget.desktop.windowShown : null,
-                child: shell,
+              // 只在真实输入（点击/滚动/按键）时续期，鼠标悬停不算。
+              return Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (_) => _onPointerActivity(),
+                onPointerSignal: (_) => _onPointerActivity(),
+                child: LaunchIntro(
+                  windowShown: AppPlatform.isDesktop
+                      ? widget.desktop.windowShown
+                      : null,
+                  child: shell,
+                ),
               );
             },
             home: const HomeScreen(),

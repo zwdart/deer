@@ -73,20 +73,6 @@ Future<void> showAboutDeerDialog(BuildContext context, {String version = ''}) {
                           ],
                         ),
                       ),
-                      IconButton(
-                        tooltip: tr('system.close'),
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: Icon(
-                          Icons.close_rounded,
-                          size: 18,
-                          color: c.faint,
-                        ),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 28,
-                          height: 28,
-                        ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 22),

@@ -2051,11 +2051,22 @@ class ChatController extends ChangeNotifier {
     await saveSettings();
   }
 
-  Future<void> setKeepAwake(bool value) async {
-    settings.keepAwake = value;
+  Future<void> setKeepAwakeMode(KeepAwakeMode mode) async {
+    settings.keepAwakeMode = mode;
     await saveSettings();
     _bump();
   }
+
+  Future<void> setKeepAwakeMinutes(int minutes) async {
+    settings.keepAwakeMinutes = normalizeKeepAwakeMinutes(minutes);
+    await saveSettings();
+    _bump();
+  }
+
+  /// 有文件正在收发时即使空闲也保持常亮。
+  bool get transferActive =>
+      sends.values.any((s) => s.working) ||
+      downloads.values.any((d) => d.working);
 
   Future<void> setNotifyPreview(bool value) async {
     settings.notifyPreview = value;

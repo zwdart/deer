@@ -31,8 +31,13 @@ RssArticle _longArticle() => RssArticle(
       ).join(),
     );
 
-Future<void> _pumpReader(WidgetTester tester, RssArticle article) async {
-  tester.view.physicalSize = const Size(1400, 1000);
+Future<void> _pumpReader(
+  WidgetTester tester,
+  RssArticle article, {
+  Size size = const Size(1400, 1000),
+  TargetPlatform platform = TargetPlatform.linux,
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
@@ -45,7 +50,7 @@ Future<void> _pumpReader(WidgetTester tester, RssArticle article) async {
       child: MaterialApp(
         theme: buildAppTheme(
           brightness: Brightness.light,
-          platform: TargetPlatform.linux,
+          platform: platform,
         ),
         home: RssReaderScreen(article: article),
       ),
@@ -85,5 +90,25 @@ void main() {
     // 默认列宽 720：左边缘 = (1400-720)/2 + 20 内边距。
     expect(tester.getTopLeft(title).dx, closeTo(360, 0.5));
     expect(tester.getSize(title).width, closeTo(680, 0.5));
+  });
+
+  testWidgets('手机端顶部只留收藏与更多，翻页排版收进菜单', (tester) async {
+    await _pumpReader(
+      tester,
+      _longArticle(),
+      size: const Size(390, 844),
+      platform: TargetPlatform.android,
+    );
+
+    expect(find.byIcon(Icons.star_border), findsOneWidget);
+    expect(find.byIcon(Icons.more_horiz), findsOneWidget);
+    expect(find.byIcon(Icons.keyboard_arrow_up), findsNothing);
+    expect(find.byIcon(Icons.keyboard_arrow_down), findsNothing);
+    expect(find.byIcon(Icons.text_format), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.pumpAndSettle();
+    // 菜单里仍能找到排版与翻页入口（只有一篇文章时翻页项隐藏）。
+    expect(find.text('字号与显示'), findsOneWidget);
   });
 }

@@ -21,9 +21,9 @@ class RssSettings {
   String appKey;
   String appSecret;
 
-  static const defaultAppKey = 'ak-zrss-JGjWn2f4xAKx6vaefygVZPyqkNGiXpGL';
+  static const defaultAppKey = 'ak-zrss-Vsru4XzEy3NgVK5PknayjUP7n2pxwWSk';
   static const defaultAppSecret =
-      'sk-zrss-ukXPiz45RviZBynGhhPaEH7pk2kYPAeC8HpFS46RbjsDUxRL';
+      'sk-zrss-dnxMmF8QVZjraRWJAZrYyrCyxetb9U6VgtEUBvaQ57oHP9hr';
 
   /// 公共源池服务地址；默认官方域名，自建服务可在设置里修改。
   String pubrssBaseUrl;

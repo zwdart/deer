@@ -21,6 +21,7 @@ class AppPaths {
   String get databasePath => p.join(dataDir, 'deer.db');
   String get rssDatabasePath => p.join(dataDir, 'deer_rss.db');
   String get rssSettingsPath => p.join(dataDir, 'rss_settings.json');
+  String get qrStylePath => p.join(dataDir, 'qr_style.json');
   String get rssBackupDir => p.join(dataDir, 'rss_backups');
   /// 收藏/离线源图片。放在应用支持目录而不是系统临时目录，避免被系统清理。
   String get rssOfflineImagesDir => p.join(dataDir, 'rss_offline_images');

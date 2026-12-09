@@ -742,6 +742,47 @@ class _MoveToFolderView extends StatelessWidget {
 
 // ==================== 文章 ====================
 
+/// 文章操作项：菜单与详情页的其他入口共用同一份定义。
+List<AdaptiveSheetAction<RssArticleAction>> articleMenuActions(
+  RssArticle article,
+) {
+  return [
+    AdaptiveSheetAction(
+      value: RssArticleAction.star,
+      label: article.isStarred ? tr('rss.unstar') : tr('rss.star'),
+      icon: article.isStarred ? Icons.star : Icons.star_border,
+    ),
+    AdaptiveSheetAction(
+      value: RssArticleAction.unread,
+      label: article.isRead ? tr('ui.mark_unread') : tr('ui.mark_read'),
+      icon: article.isRead
+          ? Icons.mark_email_unread_outlined
+          : Icons.done_all,
+    ),
+    AdaptiveSheetAction(
+      value: RssArticleAction.copy,
+      label: tr('ui.copy_link'),
+      icon: Icons.copy,
+    ),
+    AdaptiveSheetAction(
+      value: RssArticleAction.share,
+      label: tr('share.share_2'),
+      icon: Icons.share_outlined,
+    ),
+    AdaptiveSheetAction(
+      value: RssArticleAction.original,
+      label: tr('ui.open_in_browser_2'),
+      icon: Icons.open_in_new,
+    ),
+    AdaptiveSheetAction(
+      value: RssArticleAction.delete,
+      label: tr('ui.delete'),
+      icon: Icons.delete_outline,
+      destructive: true,
+    ),
+  ];
+}
+
 /// 返回执行过的动作，详情页可据此决定是否退出。
 Future<RssArticleAction?> showArticleMenu(
   BuildContext context,
@@ -751,43 +792,19 @@ Future<RssArticleAction?> showArticleMenu(
   final action = await showAdaptiveActionSheet<RssArticleAction>(
     context,
     title: article.title,
-    actions: [
-      AdaptiveSheetAction(
-        value: RssArticleAction.star,
-        label: article.isStarred ? tr('rss.unstar') : tr('rss.star'),
-        icon: article.isStarred ? Icons.star : Icons.star_border,
-      ),
-      AdaptiveSheetAction(
-        value: RssArticleAction.unread,
-        label: article.isRead ? tr('ui.mark_unread') : tr('ui.mark_read'),
-        icon: article.isRead
-            ? Icons.mark_email_unread_outlined
-            : Icons.done_all,
-      ),
-      AdaptiveSheetAction(
-        value: RssArticleAction.copy,
-        label: tr('ui.copy_link'),
-        icon: Icons.copy,
-      ),
-      AdaptiveSheetAction(
-        value: RssArticleAction.share,
-        label: tr('share.share_2'),
-        icon: Icons.share_outlined,
-      ),
-      AdaptiveSheetAction(
-        value: RssArticleAction.original,
-        label: tr('ui.open_in_browser_2'),
-        icon: Icons.open_in_new,
-      ),
-      AdaptiveSheetAction(
-        value: RssArticleAction.delete,
-        label: tr('ui.delete'),
-        icon: Icons.delete_outline,
-        destructive: true,
-      ),
-    ],
+    actions: articleMenuActions(article),
   );
-  if (action == null) return null;
+  if (action == null || !context.mounted) return action;
+  return runArticleAction(context, rss, article, action);
+}
+
+/// 执行单个文章操作；菜单的副作用集中在这里，便于其他入口复用。
+Future<RssArticleAction?> runArticleAction(
+  BuildContext context,
+  RssController rss,
+  RssArticle article,
+  RssArticleAction action,
+) async {
   if (!context.mounted) return action;
   switch (action) {
     case RssArticleAction.star:

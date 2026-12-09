@@ -11,7 +11,6 @@ import '../../core/i18n.dart';
 import '../../state/chat_controller.dart';
 import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
-import '../qr_image_pick.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'qr_scanner_screen.dart';
@@ -324,47 +323,6 @@ class ShareScreen extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 12),
-          SectionCard(
-            title: L10n.instance.tr('device.receive_files_from_other_devices'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  L10n.instance.tr('share.scan_the_qr_code_shown_on_another_device_to_download_files_from_their_sharing_page'),
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.45,
-                    color: colors.muted,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                _CompactActions(
-                  children: [
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: () => _scan(context, c),
-                        icon: const Icon(Icons.qr_code_scanner, size: 18),
-                        label: Text(L10n.instance.tr('ui.scan')),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _scanFromImage(context, c),
-                        icon: const Icon(Icons.image_outlined, size: 18),
-                        label: Text(
-                          L10n.instance.tr('share.scan_from_image'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );
@@ -376,17 +334,6 @@ class ShareScreen extends StatelessWidget {
       MaterialPageRoute<String>(builder: (_) => const QrScannerScreen()),
     );
     if (!context.mounted) return;
-    await _handleScanned(context, c, value);
-  }
-
-  /// 从本地图片识别二维码：不依赖相机，桌面端同样可用。
-  Future<void> _scanFromImage(BuildContext context, ChatController c) async {
-    final value = await pickQrImageFromDevice(context);
-    if (!context.mounted || value == null) return;
-    if (value.trim().isEmpty) {
-      showAppSnack(context, L10n.instance.tr('share.no_qr_found'));
-      return;
-    }
     await _handleScanned(context, c, value);
   }
 

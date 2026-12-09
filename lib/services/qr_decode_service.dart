@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:charset/charset.dart';
 import 'package:image/image.dart' as img;
 import 'package:zxing2/qrcode.dart';
 
@@ -117,13 +119,41 @@ class QrDecodeService {
     ]) {
       try {
         final bitmap = BinaryBitmap(binarizer(source));
-        final text = QRCodeReader().decode(bitmap).text.trim();
+        final text = _textOf(QRCodeReader().decode(bitmap)).trim();
         if (text.isNotEmpty) return text;
       } catch (_) {
         // 换一种二值化算法再试。
       }
     }
     return null;
+  }
+
+  /// zxing2 0.2.4 把字节段存成有符号 Int8List，交给 Utf8Codec 后大于 0x7F
+  /// 的字节会被当成非法序列，中文等非 ASCII 内容全变成 U+FFFD。
+  /// 这里用原始字节重新解码：优先 UTF-8，怀疑是 GBK 时再试 GBK。
+  static String _textOf(Result result) {
+    final segments = result.resultMetadata[ResultMetadataType.byteSegments];
+    if (segments is! List || segments.isEmpty) return result.text;
+    final bytes = <int>[];
+    for (final segment in segments) {
+      if (segment is! Int8List) continue;
+      for (final byte in segment) {
+        bytes.add(byte & 0xFF);
+      }
+    }
+    if (bytes.isEmpty) return result.text;
+    try {
+      return utf8.decode(bytes);
+    } on FormatException {
+      // 不是 UTF-8，继续按 GBK 尝试。
+    }
+    if (result.text.contains('\uFFFD')) {
+      try {
+        final gbkText = const GbkCodec(allowMalformed: true).decode(bytes);
+        if (!gbkText.contains('\uFFFD')) return gbkText;
+      } catch (_) {}
+    }
+    return result.text;
   }
 }
 

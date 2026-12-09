@@ -211,7 +211,9 @@ void main() {
     ]) {
       expect(find.text(L10n.instance.tr(key)), findsOneWidget);
     }
-    await tester.tap(find.byIcon(Icons.close_rounded));
+    // 右上角不再提供关闭按钮，用返回弹栈关闭弹框。
+    expect(find.byIcon(Icons.close_rounded), findsNothing);
+    deerNavigatorKey.currentState!.pop();
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
 

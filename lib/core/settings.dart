@@ -4,6 +4,21 @@ import 'dart:io';
 import 'helpers.dart';
 import 'models.dart';
 
+enum KeepAwakeMode { off, smart, always }
+
+const List<int> keepAwakeMinuteOptions = [1, 5, 10, 30];
+
+KeepAwakeMode keepAwakeModeFrom(Object? value, KeepAwakeMode fallback) {
+  final name = asString(value);
+  for (final mode in KeepAwakeMode.values) {
+    if (mode.name == name) return mode;
+  }
+  return fallback;
+}
+
+int normalizeKeepAwakeMinutes(int minutes) =>
+    keepAwakeMinuteOptions.contains(minutes) ? minutes : 10;
+
 class Settings {
   String appearance;
   String language;
@@ -21,7 +36,8 @@ class Settings {
   bool shareOnStart;
   bool haptics;
   bool notifyPreview;
-  bool keepAwake;
+  KeepAwakeMode keepAwakeMode;
+  int keepAwakeMinutes;
 
   Settings({
     this.appearance = 'system',
@@ -40,7 +56,8 @@ class Settings {
     this.shareOnStart = false,
     this.haptics = true,
     this.notifyPreview = true,
-    this.keepAwake = true,
+    this.keepAwakeMode = KeepAwakeMode.smart,
+    this.keepAwakeMinutes = 10,
   });
 
   Map<String, dynamic> toJson() => {
@@ -60,10 +77,22 @@ class Settings {
         'shareOnStart': shareOnStart,
         'haptics': haptics,
         'notifyPreview': notifyPreview,
-        'keepAwake': keepAwake,
+        'keepAwakeMode': keepAwakeMode.name,
+        'keepAwakeMinutes': keepAwakeMinutes,
       };
 
   factory Settings.fromJson(Map<String, dynamic> m, Settings defaults) {
+    // 旧版本只有布尔开关：true 迁移为智能常亮，false 迁移为关闭。
+    final legacy = m.containsKey('keepAwake')
+        ? asBool(m['keepAwake'], defaults.keepAwakeMode != KeepAwakeMode.off)
+        : null;
+    final mode = m.containsKey('keepAwakeMode')
+        ? keepAwakeModeFrom(m['keepAwakeMode'], defaults.keepAwakeMode)
+        : legacy == null
+            ? defaults.keepAwakeMode
+            : legacy
+                ? KeepAwakeMode.smart
+                : KeepAwakeMode.off;
     final s = Settings(
       appearance: asString(m['appearance'], defaults.appearance),
       language: asString(m['language'], defaults.language),
@@ -82,7 +111,10 @@ class Settings {
       shareOnStart: asBool(m['shareOnStart'], defaults.shareOnStart),
       haptics: asBool(m['haptics'], defaults.haptics),
       notifyPreview: asBool(m['notifyPreview'], defaults.notifyPreview),
-      keepAwake: asBool(m['keepAwake'], defaults.keepAwake),
+      keepAwakeMode: mode,
+      keepAwakeMinutes: normalizeKeepAwakeMinutes(
+        asInt(m['keepAwakeMinutes'], defaults.keepAwakeMinutes),
+      ),
     );
     if (s.port == 0) s.port = 42224;
     if (s.transferPort == 0) s.transferPort = 42225;
