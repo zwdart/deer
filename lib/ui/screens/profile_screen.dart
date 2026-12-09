@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/i18n.dart';
 import '../../state/chat_controller.dart';
 import '../../state/home_view_model.dart';
+import '../../state/notes_controller.dart';
 import '../../state/rss_controller.dart';
 import '../adaptive.dart';
 import '../dialogs/about_dialog.dart';
@@ -21,6 +22,7 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final chat = context.watch<ChatController>();
     final rss = context.watch<RssController>();
+    final notes = context.watch<NotesController>();
     final home = context.read<HomeViewModel>();
     final c = appColors(context);
 
@@ -51,6 +53,12 @@ class ProfileScreen extends StatelessWidget {
             const SizedBox(height: 14),
             _MenuGroup(
               children: [
+                _MenuTile(
+                  icon: Icons.sticky_note_2_outlined,
+                  title: tr('notes.title'),
+                  subtitle: trf('notes.arg_0__notes', [notes.count]),
+                  onTap: () => openNotesScreen(context),
+                ),
                 _MenuTile(
                   icon: Icons.qr_code_2,
                   title: tr('qr.title'),

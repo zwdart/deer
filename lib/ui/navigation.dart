@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
+import '../core/notes.dart';
 import '../core/rss_models.dart';
 import '../state/chat_controller.dart';
 import '../state/chat_view_model.dart';
@@ -8,6 +9,8 @@ import 'adaptive.dart';
 import 'screens/chat_screen.dart';
 import 'screens/comm_screen.dart';
 import 'screens/feeds_screen.dart';
+import 'screens/note_editor_screen.dart';
+import 'screens/notes_screen.dart';
 import 'screens/qr_tools_screen.dart';
 import 'screens/rss_reader_screen.dart';
 import 'screens/settings_screen.dart';
@@ -58,6 +61,23 @@ Future<void> openShareScreen(BuildContext context) {
 Future<void> openQrToolsScreen(BuildContext context) {
   return Navigator.of(context)
       .push<void>(adaptivePageRoute(const QrToolsScreen()));
+}
+
+/// 本地笔记本列表。
+Future<void> openNotesScreen(BuildContext context) {
+  return Navigator.of(context)
+      .push<void>(adaptivePageRoute(const NotesScreen()));
+}
+
+/// 笔记编辑：传 [note] 编辑已有内容，传 [draft] 从文章带入标题与来源。
+Future<void> openNoteEditor(
+  BuildContext context, {
+  Note? note,
+  NoteDraft? draft,
+}) {
+  return Navigator.of(context).push<void>(
+    adaptivePageRoute(NoteEditorScreen(note: note, draft: draft)),
+  );
 }
 
 /// 文章详情走微信读书式排版：正文列宽、字号由资讯设置控制。

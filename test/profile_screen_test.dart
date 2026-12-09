@@ -7,6 +7,7 @@ import 'package:deer/core/rss_models.dart';
 import 'package:deer/core/settings.dart';
 import 'package:deer/state/chat_controller.dart';
 import 'package:deer/state/home_view_model.dart';
+import 'package:deer/state/notes_controller.dart';
 import 'package:deer/state/rss_controller.dart';
 import 'package:deer/ui/screens/profile_screen.dart';
 import 'package:deer/ui/theme.dart';
@@ -44,9 +45,11 @@ void main() {
       FeedSource(id: 10, title: '少数派', url: 'https://sspai.com/feed'),
       FeedSource(id: 20, title: '阮一峰', url: 'https://ruanyifeng.com/feed'),
     ];
+    final notes = NotesController(_testPaths());
     addTearDown(chat.dispose);
     addTearDown(home.dispose);
     addTearDown(rss.dispose);
+    addTearDown(notes.dispose);
 
     await tester.pumpWidget(
       MultiProvider(
@@ -54,6 +57,7 @@ void main() {
           ChangeNotifierProvider<ChatController>.value(value: chat),
           ChangeNotifierProvider<HomeViewModel>.value(value: home),
           ChangeNotifierProvider<RssController>.value(value: rss),
+          ChangeNotifierProvider<NotesController>.value(value: notes),
         ],
         child: MaterialApp(
           theme: buildAppTheme(
@@ -74,6 +78,7 @@ void main() {
     expect(find.text('我的'), findsOneWidget);
     expect(find.text('我的订阅'), findsOneWidget);
     expect(find.text('近聊快传'), findsOneWidget);
+    expect(find.text('记事本'), findsOneWidget);
     expect(find.text('二维码工具'), findsOneWidget);
     expect(find.text('发现设备'), findsOneWidget);
     expect(find.text('文件共享'), findsOneWidget);

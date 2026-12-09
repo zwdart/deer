@@ -17,10 +17,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/i18n.dart';
 import '../../core/image_cache.dart';
+import '../../core/notes.dart';
 import '../../core/rss_models.dart';
 import '../../rss/pubrss_client.dart';
 import '../../state/rss_controller.dart';
 import '../adaptive.dart';
+import '../screens/note_editor_screen.dart';
 import '../screens/pubrss_share_screen.dart';
 import '../screens/qr_scanner_screen.dart';
 import '../theme.dart';
@@ -40,7 +42,7 @@ enum RssFeedAction {
 
 enum RssFolderAction { rename, members, delete }
 
-enum RssArticleAction { star, unread, original, copy, share, delete }
+enum RssArticleAction { star, unread, note, original, copy, share, delete }
 
 enum RssMoreAction {
   newFolder,
@@ -760,6 +762,11 @@ List<AdaptiveSheetAction<RssArticleAction>> articleMenuActions(
           : Icons.done_all,
     ),
     AdaptiveSheetAction(
+      value: RssArticleAction.note,
+      label: tr('notes.write_note'),
+      icon: Icons.edit_note,
+    ),
+    AdaptiveSheetAction(
       value: RssArticleAction.copy,
       label: tr('ui.copy_link'),
       icon: Icons.copy,
@@ -811,6 +818,26 @@ Future<RssArticleAction?> runArticleAction(
       await rss.toggleStar(article);
     case RssArticleAction.unread:
       await rss.setRead(article, read: !article.isRead);
+    case RssArticleAction.note:
+      String feedTitle = '';
+      for (final feed in rss.feeds) {
+        if (feed.id == article.feedId) {
+          feedTitle = feed.title;
+          break;
+        }
+      }
+      await Navigator.of(context).push<void>(
+        adaptivePageRoute(
+          NoteEditorScreen(
+            draft: NoteDraft(
+              title: article.title,
+              sourceTitle: feedTitle,
+              sourceUrl: article.link,
+              sourceId: article.id?.toString() ?? '',
+            ),
+          ),
+        ),
+      );
     case RssArticleAction.copy:
       await Clipboard.setData(
         ClipboardData(

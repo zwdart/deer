@@ -7,6 +7,7 @@ import 'services/keep_awake_service.dart';
 import 'state/chat_controller.dart';
 import 'state/chats_view_model.dart';
 import 'state/home_view_model.dart';
+import 'state/notes_controller.dart';
 import 'state/rss_controller.dart';
 import 'state/update_view_model.dart';
 import 'ui/adaptive.dart';
@@ -107,6 +108,9 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
         ChangeNotifierProvider<RssController>.value(value: widget.rss),
         ChangeNotifierProvider<HomeViewModel>.value(value: widget.home),
         ChangeNotifierProvider<ChatsViewModel>.value(value: widget.chats),
+        ChangeNotifierProvider<NotesController>(
+          create: (_) => NotesController(widget.controller.paths)..init(),
+        ),
         ChangeNotifierProvider<UpdateViewModel>(
           create: (_) => UpdateViewModel(),
         ),
