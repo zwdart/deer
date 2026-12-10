@@ -173,7 +173,18 @@ jobs:
           cache: true
 
       - name: Build iOS
-        run: flutter build ios --release --no-codesign
+        # 与 Android/桌面端对齐：混淆符号并把调试信息抽离到包外，减小二进制体积。
+        run: |
+          flutter build ios --release --no-codesign \
+            --obfuscate \
+            --split-debug-info=build/debug-info/ios
+
+      - name: Upload iOS debug info
+        uses: actions/upload-artifact@v4
+        with:
+          name: deer-ios-debug-info
+          path: build/debug-info/ios
+          if-no-files-found: warn
 
       - name: Package app
         run: |

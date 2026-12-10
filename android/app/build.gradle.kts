@@ -63,6 +63,15 @@ android {
             }
         }
     }
+
+    packagingOptions {
+        jniLibs {
+            // 让 .so 在 APK 内以 DEFLATE 压缩存储，而不是默认的 STORED 页对齐。
+            // 代价：安装时需解压、安装后占用更多内部存储；换来安装包体积显著下降。
+            // 功能不变，仅影响安装/存储体积。
+            useLegacyPackaging = true
+        }
+    }
 }
 
 kotlin {

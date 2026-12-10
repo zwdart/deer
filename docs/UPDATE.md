@@ -12,7 +12,7 @@
   - 复制下载链接；
   - 在系统浏览器中打开下载页面。
 - 下载完成后可直接打开安装包；iOS 会打开系统分享面板。
-- 所有界面文案支持中英文（`assets/en.tsv`）。
+- 所有界面文案支持中英文（`assets/i18n/en.json`、`assets/i18n/zh.json`）。
 - 默认数据源：`https://api.github.com/repos/zwdart/deer/releases/latest`。
 
 ## 2. 代码结构
