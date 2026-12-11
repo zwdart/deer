@@ -238,7 +238,7 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
   String get _poolListUrl {
     final settings = context.read<RssController>().settings;
     final origin = settings.pubrssBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
-    return '$origin/pubrss/list';
+    return '$origin/pubrss';
   }
 
   @override

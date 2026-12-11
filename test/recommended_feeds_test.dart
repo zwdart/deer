@@ -417,7 +417,7 @@ void main() {
     // 末尾展示网页版完整列表链接，可选中复制。
     expect(_dialogText('网页版完整列表'), findsOneWidget);
     expect(
-      _dialogText('${rss.settings.pubrssBaseUrl}/pubrss/list'),
+      _dialogText('${rss.settings.pubrssBaseUrl}/pubrss'),
       findsOneWidget,
     );
     expect(find.byIcon(Icons.content_copy), findsWidgets);
@@ -448,7 +448,7 @@ void main() {
                 onPressed: () => showCuratedIntroDialog(
                   context,
                   title: '精选订阅源',
-                  listUrl: '${rss.settings.pubrssBaseUrl}/pubrss/list',
+                  listUrl: '${rss.settings.pubrssBaseUrl}/pubrss',
                 ),
                 child: const Text('open'),
               ),

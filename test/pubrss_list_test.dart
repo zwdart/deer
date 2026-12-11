@@ -40,7 +40,7 @@ void main() {
     const key = 'ak-test';
     const secret = 'sk-test';
 
-    test('路径 /list、q 与分页参数、签名为 list 末段', () async {
+    test('路径 /pubrss、q 与分页参数、签名为 pubrss 末段', () async {
       Uri? captured;
       Map<String, String>? headers;
       final client = MockClient((request) async {
@@ -82,7 +82,7 @@ void main() {
         httpClient: client,
       ).fetchSources(search: '虎嗅', page: 2, size: 60);
 
-      expect(captured!.path, '/open/v1/pubrss-sources/list');
+      expect(captured!.path, '/open/v1/pubrss');
       expect(captured!.queryParameters['q'], '虎嗅');
       expect(captured!.queryParameters['page'], '2');
       expect(captured!.queryParameters['size'], '60');
@@ -91,10 +91,10 @@ void main() {
       expect(result.page, 2);
       expect(result.totalPages, 3);
 
-      // 复算签名：payload = GET + list + key + ts + secret + nonce
+      // 复算签名：payload = GET + pubrss + key + ts + secret + nonce
       final ts = headers!['X-Timestamp']!;
       final nonce = headers!['X-Nonce']!;
-      final payload = 'GETlist$key$ts$secret$nonce';
+      final payload = 'GETpubrss$key$ts$secret$nonce';
       final expected = Hmac(sha256, utf8.encode(secret))
           .convert(utf8.encode(payload))
           .toString();

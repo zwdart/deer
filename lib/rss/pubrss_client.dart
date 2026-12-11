@@ -9,11 +9,11 @@ import '../core/rss_models.dart';
 
 /// 公共 RSS 源接口客户端。
 ///
-/// 对接 `GET /open/v1/pubrss-sources/list`，HMAC-SHA256 签名，返回管理员维护的公共 RSS 源。
-/// 支持 `search` 关键词，对名称、RSS 地址与站点域名模糊匹配。
+/// 对接 `GET /open/v1/pubrss`，HMAC-SHA256 签名，返回管理员维护的公共 RSS 源。
+/// 支持 `q` 关键词，对名称、RSS 地址与站点域名模糊匹配。
 /// 服务地址与凭据都由用户在设置里填写，代码里不保留环境相关的硬编码域名。
 class PubrssClient {
-  static const String _path = '/open/v1/pubrss-sources/list';
+  static const String _path = '/open/v1/pubrss';
 
   /// 服务端按「路径最后一段」校验签名（query 不参与）。
   /// 从 [_path] 自动提取，改路径时签名不会漏改。
@@ -165,7 +165,7 @@ class PubrssClient {
     if (key.isEmpty || secret.isEmpty) {
       throw PubrssException('pubrss AppKey/AppSecret 未配置');
     }
-    // q 是文档主参数（search 为等价别名）；page/size 走稳定排序分页。
+    // q 是文档主参数；page/size 走稳定排序分页。
     final keyword = search?.trim() ?? '';
     final query = <String, String>{
       'page': page.clamp(1, 1 << 30).toString(),
