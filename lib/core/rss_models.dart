@@ -131,10 +131,17 @@ class RecommendedFeed {
   String get host => urlHost(url).isEmpty ? url : urlHost(url);
 
   /// 服务端接口 `items[]` → RecommendedFeed
+  ///
+  /// 随机接口给 `url`，分页目录给 `feed_url`（见 pubrss-pagination-api.md），
+  /// 两个字段都兼容，缺一不可，否则分页结果会因 url 为空被客户端过滤掉。
   factory RecommendedFeed.fromJson(Map<String, dynamic> json) {
+    final url = (json['feed_url'] as String?)?.trim();
     return RecommendedFeed(
       (json['title'] as String? ?? '').trim(),
-      (json['url'] as String? ?? '').trim(),
+      (url != null && url.isNotEmpty
+              ? url
+              : json['url'] as String? ?? '')
+          .trim(),
       category: (json['category'] as String? ?? '').trim(),
       description: (json['description'] as String? ?? '').trim(),
       siteUrl: (json['site_url'] as String? ?? '').trim(),

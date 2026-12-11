@@ -169,7 +169,9 @@ void main() {
     expect(find.text('content'), findsOneWidget);
     expect(find.byKey(const Key('menu_brand_icon')), findsOneWidget);
     expect(find.text(L10n.instance.tr('ui.tools')), findsOneWidget);
-    // 设置与关于单独成一个弹出菜单，不再混在「工具」里。
+    // 「关于」常驻标题栏右上角，不藏在任何子菜单里。
+    expect(find.byKey(const Key('menu_about_button')), findsOneWidget);
+    // 设置是一次点击直达的普通按钮，不再有同名子菜单。
     expect(find.text(L10n.instance.tr('settings.settings')), findsOneWidget);
     // 状态切换已移到侧栏头像，顶部菜单不再出现状态入口。
     expect(find.text(L10n.instance.tr('ui.status')), findsNothing);
@@ -177,15 +179,8 @@ void main() {
       expect(find.byIcon(Icons.remove), findsOneWidget);
     }
 
-    // 关于 deer 打开独立弹框，而不是跳转设置页。
-    await tester.tap(find.text(L10n.instance.tr('settings.settings')));
-    await tester.pumpAndSettle();
-    // 顶部子菜单与其中「设置」项同名（不再带省略号），这里取展开项。
-    expect(
-      find.text(L10n.instance.tr('settings.settings')),
-      findsNWidgets(2),
-    );
-    await tester.tap(find.text(L10n.instance.tr('system.about_deer')));
+    // 右上角的关于按钮直接打开独立弹框，而不是跳转设置页。
+    await tester.tap(find.byKey(const Key('menu_about_button')));
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsOneWidget);
     expect(find.text(L10n.instance.tr('about.feed_title')), findsOneWidget);
@@ -217,10 +212,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
 
+    // 顶栏的「设置」直达设置页；关于弹框不会触发设置跳转（上面已断言为 0）。
     await tester.tap(find.text(L10n.instance.tr('settings.settings')));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text(L10n.instance.tr('settings.settings')).last);
     await tester.pumpAndSettle();
     expect(wentHome, isTrue);
     expect(home.settingsRequests.value, 1);

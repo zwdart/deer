@@ -1858,19 +1858,20 @@ String _initialOf(String name) {
 
 // ==================== 精选订阅源说明 ====================
 
-/// 「精选订阅源」页的说明弹框：只展示提示信息，不再显示规模数字。
+/// 「精选订阅源」页的说明弹框：展示提示信息与网页版完整列表入口。
 Future<void> showCuratedIntroDialog(
   BuildContext context, {
   required String title,
   String? body,
+  String? listUrl,
 }) {
   return showRssSheet<void>(
     context: context,
-    child: _CuratedIntroView(title: title, body: body),
+    child: _CuratedIntroView(title: title, body: body, listUrl: listUrl),
   );
 }
 
-/// 头部 + 提示信息；服务端若下发自定义正文，用它替换本地要点，
+/// 头部 + 提示信息 + 网页版列表入口；服务端若下发自定义正文，用它替换本地要点，
 /// 避免同一段信息说两遍。
 class _CuratedIntroView extends StatelessWidget {
   final String title;
@@ -1878,7 +1879,10 @@ class _CuratedIntroView extends StatelessWidget {
   /// 服务端文案；为空时用本地要点。
   final String? body;
 
-  const _CuratedIntroView({required this.title, this.body});
+  /// 网页版公共源列表地址，展示为可选中复制的链接行。
+  final String? listUrl;
+
+  const _CuratedIntroView({required this.title, this.body, this.listUrl});
 
   @override
   Widget build(BuildContext context) {
@@ -1956,7 +1960,100 @@ class _CuratedIntroView extends StatelessWidget {
             text: tr('rss.intro_local_point'),
           ),
         ],
+        if (listUrl != null && listUrl!.trim().isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _WebListLink(url: listUrl!.trim()),
+        ],
       ],
+    );
+  }
+}
+
+/// 网页版完整列表的链接卡片：URL 可长按选中复制，右侧提供复制 / 打开按钮。
+/// 视觉上沿用说明弹框的圆角与强调色，和上方要点保持同一层次。
+class _WebListLink extends StatelessWidget {
+  final String url;
+
+  const _WebListLink({required this.url});
+
+  Future<void> _copy(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: url));
+    if (context.mounted) showAppSnack(context, tr('ui.copied'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+      decoration: BoxDecoration(
+        color: c.panel,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.language, size: 16, color: c.accent),
+              const SizedBox(width: 8),
+              Text(
+                tr('rss.intro_web_list'),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: c.text,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.only(left: 24),
+            child: Text(
+              tr('rss.intro_web_list_hint'),
+              style: TextStyle(fontSize: 11.5, height: 1.4, color: c.faint),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: SelectableText(
+                  url,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: c.accent,
+                    decoration: TextDecoration.underline,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: tr('ui.copy'),
+                icon: Icon(Icons.content_copy, size: 17, color: c.muted),
+                onPressed: () => _copy(context),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(32, 32),
+                  padding: EdgeInsets.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+              IconButton(
+                tooltip: tr('ui.open_in_browser_2'),
+                icon: Icon(Icons.open_in_new, size: 17, color: c.muted),
+                onPressed: () => openInBrowser(context, url),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(32, 32),
+                  padding: EdgeInsets.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

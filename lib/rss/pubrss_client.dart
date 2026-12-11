@@ -7,13 +7,18 @@ import 'package:http/http.dart' as http;
 
 import '../core/rss_models.dart';
 
-/// 公共 RSS 源随机接口客户端。
+/// 公共 RSS 源接口客户端。
 ///
-/// 对接 `GET /open/v1/pubrss-sources`，HMAC-SHA256 签名，返回管理员维护的公共 RSS 源池随机结果。
+/// 对接 `GET /open/v1/pubrss-sources/list`，HMAC-SHA256 签名，返回管理员维护的公共 RSS 源。
+/// 支持 `search` 关键词，对名称、RSS 地址与站点域名模糊匹配。
 /// 服务地址与凭据都由用户在设置里填写，代码里不保留环境相关的硬编码域名。
-/// 文档见 `docs/pubrss-api.md`。
 class PubrssClient {
-  static const String _path = '/open/v1/pubrss-sources';
+  static const String _path = '/open/v1/pubrss-sources/list';
+
+  /// 服务端按「路径最后一段」校验签名（query 不参与）。
+  /// 从 [_path] 自动提取，改路径时签名不会漏改。
+  static String get _signatureSegment =>
+      _path.split('/').where((e) => e.isNotEmpty).last;
 
   /// 接口凭据由用户在设置里填写，代码里不保留默认值；未配置时请求直接报错。
   final String appKey;
@@ -22,10 +27,14 @@ class PubrssClient {
   /// 公共源池服务地址，如 `https://www.dart.xin`；结尾斜杠自动忽略。
   final String baseUrl;
 
+  /// 仅用于测试注入假 http.Client；正常调用无需传。
+  final http.Client? httpClient;
+
   const PubrssClient({
     required this.appKey,
     required this.appSecret,
     required this.baseUrl,
+    this.httpClient,
   });
 
   /// 去掉首尾空白与结尾斜杠后的服务地址。
@@ -114,21 +123,37 @@ class PubrssClient {
     r'^/pubrss/s/([A-HJ-NP-Za-km-z2-9]{12})/?$',
   );
 
-  /// 拉取一批随机公共 RSS 源；返回条数由服务端 `pubrss_count` 配置决定（1–100）。
+  /// 拉取公共 RSS 源分页目录。
   ///
+  /// [search] 非空时按名称 / 域名模糊匹配，透传给服务端 `q` 参数；为空时返回全部。
+  /// [page] 从 1 开始，[size] 服务端收敛到 1–60。
   /// 内部自建临时 http.Client，用完即关，无需外部管理生命周期。
-  /// 返回 [PubrssResult]：items 一定有（可能为空列表），introTitle / introBody
-  /// 只有后端在 `data` 里返回了才会填，否则为 null —— 调用方应 fallback 到本地文案。
-  Future<PubrssResult> fetchSources() async {
-    final client = http.Client();
+  /// 返回 [PubrssResult]：items 一定有（可能为空列表），并带上分页信息。
+  Future<PubrssResult> fetchSources({
+    String? search,
+    int page = 1,
+    int size = 24,
+  }) async {
+    final client = httpClient ?? http.Client();
     try {
-      return await _fetchWith(client);
+      return await _fetchWith(
+        client,
+        search: search,
+        page: page,
+        size: size,
+      );
     } finally {
-      client.close();
+      // 注入的 client 由测试自行管理生命周期。
+      if (httpClient == null) client.close();
     }
   }
 
-  Future<PubrssResult> _fetchWith(http.Client client) async {
+  Future<PubrssResult> _fetchWith(
+    http.Client client, {
+    String? search,
+    required int page,
+    required int size,
+  }) async {
     final key = appKey.trim();
     final secret = appSecret.trim();
     final base = origin;
@@ -140,15 +165,22 @@ class PubrssClient {
     if (key.isEmpty || secret.isEmpty) {
       throw PubrssException('pubrss AppKey/AppSecret 未配置');
     }
-    final uri = Uri.parse('$base$_path');
+    // q 是文档主参数（search 为等价别名）；page/size 走稳定排序分页。
+    final keyword = search?.trim() ?? '';
+    final query = <String, String>{
+      'page': page.clamp(1, 1 << 30).toString(),
+      'size': size.clamp(1, 60).toString(),
+      if (keyword.isNotEmpty) 'q': keyword,
+    };
+    final uri = Uri.parse('$base$_path').replace(queryParameters: query);
     final timestamp = (DateTime.now().millisecondsSinceEpoch ~/ 1000)
         .toString();
     final nonce = _randomNonce();
 
     // payload = HTTP_METHOD + lastPathSegment + APP_KEY + TIMESTAMP + APP_SECRET + NONCE
+    // query 不参与签名；末段从 _path 取，避免路径改了签名漏改。
     const method = 'GET';
-    const lastSeg = 'pubrss-sources';
-    final payload = '$method$lastSeg$key$timestamp$secret$nonce';
+    final payload = '$method$_signatureSegment$key$timestamp$secret$nonce';
     final signature = _hmacSha256Hex(secret, payload);
 
     final headers = {
@@ -194,9 +226,13 @@ class PubrssClient {
     }
 
     final total = data['total'];
+    final totalPages = data['totalPages'];
     return PubrssResult(
       items: feeds,
       total: total is num ? total.toInt() : null,
+      page: data['page'] is num ? (data['page'] as num).toInt() : null,
+      size: data['size'] is num ? (data['size'] as num).toInt() : null,
+      totalPages: totalPages is num ? totalPages.toInt() : null,
       introTitle: pick('intro_title'),
       introBody: pick('intro_body'),
     );
@@ -220,18 +256,26 @@ class PubrssClient {
   }
 }
 
-/// 接口返回的完整结果：RSS 源列表 + 可选介绍文案（后端未返回时为 null）。
+/// 接口返回的完整结果：RSS 源列表 + 分页信息 + 可选介绍文案。
 class PubrssResult {
   final List<RecommendedFeed> items;
 
   /// 当前启用的公共源总数（`data.total`，后端未返回时为 null）。
   final int? total;
+  final int? page;
+  final int? size;
+  final int? totalPages;
+
+  /// 介绍文案：分页接口不返回，保留字段兼容其它来源。
   final String? introTitle;
   final String? introBody;
 
   const PubrssResult({
     required this.items,
     this.total,
+    this.page,
+    this.size,
+    this.totalPages,
     this.introTitle,
     this.introBody,
   });

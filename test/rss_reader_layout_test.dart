@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:deer/core/paths.dart';
 import 'package:deer/core/rss_models.dart';
 import 'package:deer/state/rss_controller.dart';
+import 'package:deer/ui/screens/image_gallery_screen.dart';
 import 'package:deer/ui/screens/rss_reader_screen.dart';
 import 'package:deer/ui/theme.dart';
+import 'package:deer/ui/widgets/rss_cards.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,11 +33,22 @@ RssArticle _longArticle() => RssArticle(
       ).join(),
     );
 
+RssArticle _imageArticle() => RssArticle(
+      id: 2,
+      feedId: 1,
+      title: '带图的文章',
+      imageUrl: 'https://img.test/cover.png',
+      content: '<p>正文第一段。</p><img src="https://img.test/body.png" />',
+    );
+
 Future<void> _pumpReader(
   WidgetTester tester,
   RssArticle article, {
   Size size = const Size(1400, 1000),
   TargetPlatform platform = TargetPlatform.linux,
+  // 带网络图片时占位用的 CircularProgressIndicator 一直在动，
+  // pumpAndSettle 永远等不到静止，这类用例改用固定时长推进。
+  bool settle = true,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -56,7 +69,12 @@ Future<void> _pumpReader(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+  }
 }
 
 Future<void> _wheel(WidgetTester tester, Offset at) async {
@@ -110,5 +128,31 @@ void main() {
     await tester.pumpAndSettle();
     // 菜单里仍能找到排版与翻页入口（只有一篇文章时翻页项隐藏）。
     expect(find.text('字号与显示'), findsOneWidget);
+  });
+
+  testWidgets('点击封面图进入全屏看图，序列含正文图', (tester) async {
+    await _pumpReader(tester, _imageArticle(), settle: false);
+
+    // 封面 + 正文各一张，说明正文图已被拆成独立块。
+    expect(find.byType(DetailImage), findsNWidgets(2));
+
+    await tester.tap(find.byType(DetailImage).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(ImageGalleryScreen), findsOneWidget);
+    expect(find.text('1 / 2'), findsOneWidget);
+  });
+
+  testWidgets('点击正文图进入全屏并定位到该张', (tester) async {
+    await _pumpReader(tester, _imageArticle(), settle: false);
+
+    // 正文图排在封面之后，直接点它应该落在第 2 张。
+    await tester.tap(find.byType(DetailImage).last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(ImageGalleryScreen), findsOneWidget);
+    expect(find.text('2 / 2'), findsOneWidget);
   });
 }

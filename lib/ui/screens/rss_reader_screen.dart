@@ -13,6 +13,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/rss_cards.dart';
 import '../widgets/rss_html_body.dart';
+import 'image_gallery_screen.dart';
 
 /// 新闻客户端风格的文章详情：封面、标题、出处、正文列、底部操作条。
 class RssReaderScreen extends StatefulWidget {
@@ -36,6 +37,21 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
   /// 之前用 setState，每滚动 1% 就重建整个页面（含全文 HTML 重新解析排版），
   /// 长文下滚动会明显掉帧。
   final ValueNotifier<double> _progress = ValueNotifier<double>(0);
+
+  /// 正文图片序列（封面 + 正文，已去重），由正文 Sliver 解析后回填，
+  /// 供封面图和正文图共用同一个全屏看图入口。
+  List<String>? _galleryUrls;
+
+  /// 点开全屏看图：只有一张时也能横滑（单张时没有计数）。
+  void _openGallery(List<String> urls, int index, RssArticle article) {
+    if (urls.isEmpty) return;
+    openImageGallery(
+      context,
+      urls: urls,
+      initialIndex: index.clamp(0, urls.length - 1),
+      title: article.title,
+    );
+  }
 
   @override
   void initState() {
@@ -321,7 +337,16 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
                         SliverToBoxAdapter(
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 0),
-                            child: DetailImage(url: imageUrl, radius: 0),
+                            child: DetailImage(
+                              url: imageUrl,
+                              radius: 0,
+                              // 封面点击进全屏看图，序列里含正文的所有图。
+                              onTap: () => _openGallery(
+                                _galleryUrls ?? [imageUrl],
+                                0,
+                                article,
+                              ),
+                            ),
                           ),
                         ),
                       SliverPadding(
@@ -375,6 +400,12 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
                           fontSize: fontSize.toDouble(),
                           lineHeight: lineHeight,
                           showImages: showImages,
+                          leadingImages: showImages && imageUrl.isNotEmpty
+                              ? [imageUrl]
+                              : const [],
+                          onImagesReady: (urls) => _galleryUrls = urls,
+                          onImageTap: (urls, index) =>
+                              _openGallery(urls, index, article),
                           padding: EdgeInsets.symmetric(
                             horizontal: gutter + 20,
                           ),

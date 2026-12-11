@@ -1,16 +1,12 @@
-import 'dart:io';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:path/path.dart' as path;
-import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
 import '../../core/image_cache.dart';
 import '../../core/rss_models.dart';
 import '../../rss/rss_offline.dart';
+import '../../services/image_store.dart';
 import '../../state/rss_controller.dart';
 import '../theme.dart';
 
@@ -101,12 +97,16 @@ class RemoteImage extends StatelessWidget {
   }
 }
 
-/// 详情页专用图片组件：完整显示（按比例自适应宽度），支持右键保存到本地。
+/// 详情页专用图片组件：完整显示（按比例自适应宽度）。
+/// 点击交给调用方（进全屏看图），桌面端保留右键「保存图片」。
 class DetailImage extends StatefulWidget {
   final String url;
   final double radius;
 
-  const DetailImage({super.key, required this.url, this.radius = 12});
+  /// 点击图片的回调；为空时只保留右键保存。
+  final VoidCallback? onTap;
+
+  const DetailImage({super.key, required this.url, this.radius = 12, this.onTap});
 
   @override
   State<DetailImage> createState() => _DetailImageState();
@@ -119,33 +119,25 @@ class _DetailImageState extends State<DetailImage> {
     if (_saving) return;
     setState(() => _saving = true);
     try {
-      // 离线仓库里已有原图时直接复制，不再走一次网络。
-      final offline = RssOfflineImages.instance.fileFor(widget.url);
-      late List<int> bytes;
-      String? contentType;
-      if (offline != null) {
-        bytes = await offline.readAsBytes();
-      } else {
-        final response = await http.get(Uri.parse(widget.url));
-        if (response.statusCode != 200 || !mounted) {
-          _showSnack(tr('image.download_failed'));
-          return;
-        }
-        bytes = response.bodyBytes;
-        contentType = response.headers['content-type'];
-      }
-      final ext = _guessExt(contentType, widget.url);
-      final dir = await _targetDir();
-      if (dir == null || !mounted) {
-        _showSnack(tr('image.cannot_locate_dir'));
+      // 离线仓库或图片缓存里已有原图时直接读，不再走一次网络。
+      final bytes = await loadImageBytes(widget.url);
+      if (!mounted) return;
+      if (bytes == null) {
+        _showSnack(tr('image.download_failed'));
         return;
       }
-      final fileName = 'deer_img_${DateTime.now().millisecondsSinceEpoch}$ext';
-      final savePath = path.join(dir, fileName);
-      await File(savePath).writeAsBytes(bytes);
+      final result = await saveImageBytes(bytes, sourceUrl: widget.url);
       if (!mounted) return;
-      _showSnack(trf('image.saved_to_path', [savePath]));
-    } catch (e) {
+      if (result == null) {
+        _showSnack(tr('image.save_failed'));
+        return;
+      }
+      _showSnack(
+        result.target == ImageSaveTarget.gallery
+            ? tr('image.saved_gallery')
+            : trf('image.saved_to_path', [result.path]),
+      );
+    } catch (_) {
       if (mounted) _showSnack(tr('image.save_failed'));
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -211,6 +203,7 @@ class _DetailImageState extends State<DetailImage> {
     );
 
     return GestureDetector(
+      onTap: widget.onTap,
       onSecondaryTapDown: (details) {
         showMenu(
           context: context,
@@ -239,44 +232,6 @@ class _DetailImageState extends State<DetailImage> {
       },
       child: image,
     );
-  }
-}
-
-String _guessExt(String? contentType, String url) {
-  if (contentType != null) {
-    final lower = contentType.toLowerCase();
-    if (lower.contains('image/png')) return '.png';
-    if (lower.contains('image/jpeg') || lower.contains('image/jpg')) {
-      return '.jpg';
-    }
-    if (lower.contains('image/gif')) return '.gif';
-    if (lower.contains('image/webp')) return '.webp';
-    if (lower.contains('image/bmp')) return '.bmp';
-  }
-  final uri = Uri.tryParse(url);
-  if (uri != null) {
-    final seg = uri.pathSegments.where((s) => s.isNotEmpty).lastOrNull;
-    if (seg != null) {
-      final dot = seg.lastIndexOf('.');
-      if (dot > 0 && dot < seg.length - 1) {
-        final ext = seg.substring(dot).toLowerCase();
-        if (ext.length <= 6) return ext;
-      }
-    }
-  }
-  return '.png';
-}
-
-Future<String?> _targetDir() async {
-  try {
-    final dir = await getDownloadsDirectory();
-    if (dir != null) return dir.path;
-  } catch (_) {}
-  try {
-    final dir = await getApplicationDocumentsDirectory();
-    return dir.path;
-  } catch (_) {
-    return null;
   }
 }
 

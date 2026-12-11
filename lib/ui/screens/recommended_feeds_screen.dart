@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -11,7 +13,20 @@ import '../dialogs/rss_dialogs.dart'
     show scanFeedFromQr, showCuratedIntroDialog, showFeedDetailsDialog;
 import '../theme.dart';
 
-/// 「推荐」菜单：优先从服务端公共池随机拉一批 RSS/Atom 订阅源，离线时用本地精选兜底。
+/// 「加载更多」的追加：把新一页并入已有列表，按 url 去重（保留先出现的）。
+List<RecommendedFeed> appendFeeds(
+  List<RecommendedFeed> existing,
+  Iterable<RecommendedFeed> incoming,
+) {
+  final merged = List<RecommendedFeed>.of(existing);
+  final seen = existing.map((e) => e.url).toSet();
+  for (final feed in incoming) {
+    if (seen.add(feed.url)) merged.add(feed);
+  }
+  return merged;
+}
+
+/// 「推荐」菜单：优先从服务端公共池拉一批 RSS/Atom 订阅源，离线时用本地精选兜底。
 /// 顶部介绍信息改为 AppBar 上的「说明」按钮点击弹框，不再常驻。
 class RecommendedFeedsScreen extends StatefulWidget {
   const RecommendedFeedsScreen({super.key});
@@ -21,13 +36,26 @@ class RecommendedFeedsScreen extends StatefulWidget {
 }
 
 class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
+  /// 每页条数：小批次滚动追加，避免一次铺满 60 张卡片。
+  static const int _pageSize = 12;
+
   String? _category;
   final Set<String> _busy = {};
 
-  // 状态机：loading（首次/刷新中）、loaded、error（回退本地）
+  // 状态机：loading（首次/搜索）、loadingMore（滚动追加）、offline（回退本地）
   bool _loading = true;
+  bool _loadingMore = false;
   bool _offlineFallback = false;
   final List<RecommendedFeed> _items = [];
+
+  // 分页：接口稳定排序，记录已加载到的页与总页数，翻页只靠「加载更多」逐页追加。
+  int _page = 1;
+  int _totalPages = 1;
+
+  // 搜索：展开后 350ms 防抖请求服务端 q；空词时回到全量目录。
+  bool _searching = false;
+  final TextEditingController _search = TextEditingController();
+  Timer? _searchDebounce;
 
   // 接口可选返回的介绍文案；为 null 时 _showIntro() fallback 到本地 i18n。
   String? _introTitle;
@@ -62,9 +90,31 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
     _load();
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  /// [keyword] 为空时拉取服务端目录；非空时走 `q` 参数过滤。
+  /// [page] 省略时回到第 1 页；[append] 为 true 时把该页追加到列表末尾（加载更多）。
+  /// 搜索 / 重试都是替换列表，只有「加载更多」追加。
+  Future<void> _load({
+    String? keyword,
+    int? page,
+    bool append = false,
+  }) async {
+    final word = (keyword ?? _search.text).trim();
+    final targetPage = page ?? 1;
     setState(() {
-      _loading = true;
+      if (append) {
+        _loadingMore = true;
+      } else {
+        _loading = true;
+        // 结果集变了，旧分类可能不存在，回到全部避免误显示空列表。
+        _category = null;
+      }
     });
     try {
       final settings = context.read<RssController>().settings;
@@ -72,28 +122,97 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
         appKey: settings.appKey,
         appSecret: settings.appSecret,
         baseUrl: settings.pubrssBaseUrl,
-      ).fetchSources();
+      ).fetchSources(
+        search: word.isEmpty ? null : word,
+        page: targetPage,
+        size: _pageSize,
+      );
       if (!mounted) return;
       setState(() {
-        _items
-          ..clear()
-          ..addAll(result.items);
+        if (append) {
+          // 按 url 去重，避免服务端数据变动时重复卡片。
+          final merged = appendFeeds(_items, result.items);
+          _items
+            ..clear()
+            ..addAll(merged);
+        } else {
+          _items
+            ..clear()
+            ..addAll(result.items);
+        }
+        _page = result.page ?? targetPage;
+        _totalPages = result.totalPages ?? 1;
         _introTitle = result.introTitle;
         _introBody = result.introBody;
         _offlineFallback = false;
         _loading = false;
+        _loadingMore = false;
       });
     } catch (_) {
       if (!mounted) return;
+      // 离线兜底也按关键词过滤，保证搜索在无网时仍有意义。
+      // 追加失败时保留已加载的列表，只收起 loading。
       setState(() {
-        _items
-          ..clear()
-          ..addAll(RssController.recommended);
+        if (!append) {
+          _items
+            ..clear()
+            ..addAll(_filterLocal(word));
+          _page = 1;
+          _totalPages = 1;
+        }
         _introTitle = null;
         _introBody = null;
         _offlineFallback = true;
         _loading = false;
+        _loadingMore = false;
       });
+    }
+  }
+
+  /// 加载更多：把下一页追加到列表末尾；到末页后按钮自动消失。
+  void _loadMore() {
+    if (_loading || _loadingMore || _offlineFallback) return;
+    if (_page >= _totalPages) return;
+    _load(page: _page + 1, append: true);
+  }
+
+  /// 本地精选的兜底搜索：名称 / 地址 / 域名 / 描述 / 分类。
+  List<RecommendedFeed> _filterLocal(String word) {
+    final q = word.toLowerCase();
+    if (q.isEmpty) return RssController.recommended;
+    return RssController.recommended.where((f) {
+      return [
+        f.name,
+        f.url,
+        f.host,
+        f.description,
+        f.category,
+      ].any((field) => field.toLowerCase().contains(q));
+    }).toList();
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    if (value.trim().isEmpty) {
+      // 清空后回到目录第一页，避免留着上一次的搜索结果。
+      _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+        if (mounted) _load(keyword: '');
+      });
+      return;
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) _load(keyword: value);
+    });
+  }
+
+  void _toggleSearch() {
+    if (_searching) {
+      _searchDebounce?.cancel();
+      _search.clear();
+      setState(() => _searching = false);
+      _load(keyword: '');
+    } else {
+      setState(() => _searching = true);
     }
   }
 
@@ -111,7 +230,15 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
       context,
       title: _introTitle ?? tr('rss.intro_title'),
       body: _introBody,
+      listUrl: _poolListUrl,
     );
+  }
+
+  /// 网页版公共源列表地址，随用户配置的服务地址走。
+  String get _poolListUrl {
+    final settings = context.read<RssController>().settings;
+    final origin = settings.pubrssBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    return '$origin/pubrss/list';
   }
 
   @override
@@ -125,33 +252,53 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
           tr('rss.discover'),
           style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
         ),
+        // 右上角三个图标：搜索、扫一扫、说明。
+        // 翻页交给列表底部的「加载更多」，说明作为图标放回顶栏，不占列表末尾。
         actions: [
+          IconButton(
+            tooltip: _searching ? tr('system.close_search') : tr('ui.search'),
+            icon: Icon(_searching ? Icons.close : Icons.search),
+            onPressed: _toggleSearch,
+          ),
           IconButton(
             tooltip: tr('rss.scan_feed_title'),
             icon: const Icon(Icons.qr_code_scanner),
             onPressed: () => scanFeedFromQr(context),
           ),
           IconButton(
-            tooltip: tr('ui.info'),
+            tooltip: tr('rss.intro_title'),
             icon: const Icon(Icons.info_outline),
             onPressed: _showIntro,
           ),
-          IconButton(
-            tooltip: tr('rss.change_batch'),
-            icon: _loading
-                ? SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: c.accent,
-                    ),
-                  )
-                : const Icon(Icons.refresh),
-            onPressed: _loading ? null : _load,
-          ),
           const SizedBox(width: 4),
         ],
+        bottom: _searching
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(56),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  child: TextField(
+                    controller: _search,
+                    autofocus: true,
+                    onChanged: _onSearchChanged,
+                    decoration: InputDecoration(
+                      hintText: tr('rss.search_public_sources'),
+                      prefixIcon: const Icon(Icons.search, size: 19),
+                      isDense: true,
+                      suffixIcon: IconButton(
+                        tooltip: tr('ui.clear_2'),
+                        icon: const Icon(Icons.close, size: 18),
+                        onPressed: () {
+                          _search.clear();
+                          _searchDebounce?.cancel();
+                          _load(keyword: '');
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            : null,
       ),
       body: Center(
         child: ConstrainedBox(
@@ -184,7 +331,7 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                             ),
                           ),
                           TextButton(
-                            onPressed: _load,
+                            onPressed: () => _load(),
                             child: Text(tr('rss.retry')),
                           ),
                         ],
@@ -261,13 +408,51 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                           Icon(Icons.search_off, size: 34, color: c.faint),
                           const SizedBox(height: 10),
                           Text(
-                            tr('rss.no_recommendations_in_this_category_yet'),
+                            _search.text.trim().isNotEmpty
+                                ? trf('rss.no_sources_found__arg_0', [
+                                    _search.text.trim(),
+                                  ])
+                                : tr(
+                                    'rss.no_recommendations_in_this_category_yet',
+                                  ),
                             style: TextStyle(fontSize: 13, color: c.muted),
                           ),
                         ],
                       ),
                     ),
                   ),
+                // 加载更多：稳定分页逐页追加，避免一次铺满长列表。
+                if (_items.isNotEmpty && !_offlineFallback && !_loading)
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: 60,
+                      child: Center(
+                        child: _loadingMore
+                            ? SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: c.accent,
+                                ),
+                              )
+                            : _page < _totalPages
+                                ? TextButton(
+                                    onPressed: _loadMore,
+                                    child: Text(tr('ui.load_more')),
+                                  )
+                                : Text(
+                                    tr('ui.that_s_everything'),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: c.faint,
+                                    ),
+                                  ),
+                      ),
+                    ),
+                  ),
+                // 说明改成顶栏图标后，列表末尾留出一点空白收尾。
+                const SliverToBoxAdapter(child: SizedBox(height: 28)),
               ],
             ],
           ),

@@ -141,30 +141,34 @@ class _DesktopMenuBar extends StatelessWidget {
                   ],
                   child: Text(L10n.instance.tr('ui.tools')),
                 ),
-                // 设置与关于属于应用级入口，单独成组，不和消息/共享混在一起。
-                SubmenuButton(
+                // 设置是一次点击就直达的页面入口，做成普通按钮，
+                // 不必为了塞一项而开一个只有一项的子菜单。
+                MenuItemButton(
                   style: buttonStyle,
-                  menuChildren: [
-                    MenuItemButton(
-                      onPressed: () => _jumpToHome(home.openSettings),
-                      child: Text(L10n.instance.tr('settings.settings')),
-                    ),
-                    MenuItemButton(
-                      onPressed: () =>
-                          showAboutDeerDialog(context, version: chat.version),
-                      child: Text(L10n.instance.tr('system.about_deer')),
-                    ),
-                  ],
+                  onPressed: () => _jumpToHome(home.openSettings),
                   child: Text(L10n.instance.tr('settings.settings')),
                 ),
               ],
             ),
           ],
         );
+        // 「关于」常驻右上角：不藏进子菜单，任何页面都能直接看到。
+        final about = _AboutButton(
+          onTap: () => showAboutDeerDialog(context, version: chat.version),
+        );
         if (AppPlatform.isMacOS) {
           return Material(
             color: c.sidebar,
-            child: SizedBox(height: 34, child: content),
+            child: SizedBox(
+              height: 34,
+              child: Row(
+                children: [
+                  Expanded(child: content),
+                  about,
+                  const SizedBox(width: 4),
+                ],
+              ),
+            ),
           );
         }
         // 按钮放在拖拽区之外，避免拖动手势和按钮点击互相抢占。
@@ -175,12 +179,58 @@ class _DesktopMenuBar extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(child: _DragToMoveArea(child: content)),
-                const _WindowControls(),
+                about,
+                _WindowControls(),
               ],
             ),
           ),
         );
       },
+    );
+  }
+}
+
+/// 标题栏右上角的「关于」入口：常驻可见，不藏进任何子菜单。
+/// 尺寸与右侧窗口按钮一致（34×34），避免把 34px 的标题栏撑高。
+class _AboutButton extends StatefulWidget {
+  final VoidCallback onTap;
+
+  const _AboutButton({required this.onTap});
+
+  @override
+  State<_AboutButton> createState() => _AboutButtonState();
+}
+
+class _AboutButtonState extends State<_AboutButton> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return Tooltip(
+      message: L10n.instance.tr('system.about_deer'),
+      waitDuration: const Duration(milliseconds: 400),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          key: const Key('menu_about_button'),
+          onTap: widget.onTap,
+          child: Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: _hover
+                  ? c.text.withValues(alpha: 0.07)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            alignment: Alignment.center,
+            child: Icon(Icons.info_outline, size: 16, color: c.muted),
+          ),
+        ),
+      ),
     );
   }
 }

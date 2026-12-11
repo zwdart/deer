@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:html/dom.dart' as dom;
@@ -145,6 +146,29 @@ List<RssBlock> splitRssHtml(String input, {String? baseUrl}) {
   return blocks;
 }
 
+/// 全屏看图的图片序列：封面图排在前面，正文图按出现顺序接上，按 URL 去重。
+/// 封面图常常和正文首图是同一张，去重后滑到第二张不会重复。
+List<String> mergeGalleryImages(
+  List<String> leading,
+  Iterable<RssBlock> blocks,
+) {
+  final out = <String>[];
+  final seen = <String>{};
+  void add(String url) {
+    final value = url.trim();
+    if (value.isEmpty) return;
+    if (seen.add(value)) out.add(value);
+  }
+
+  for (final url in leading) {
+    add(url);
+  }
+  for (final block in blocks) {
+    if (block is RssImageBlock) add(block.url);
+  }
+  return out;
+}
+
 String _absolute(String src, String? baseUrl) {
   final uri = Uri.tryParse(src);
   if (uri == null) return src;
@@ -168,6 +192,16 @@ class RssHtmlSliver extends StatefulWidget {
   final bool showImages;
   final EdgeInsetsGeometry padding;
 
+  /// 正文之外的图（详情页顶部的封面图），排在看图序列的最前面。
+  final List<String> leadingImages;
+
+  /// 点击正文图片：回调携带该文章的完整图片序列与当前图下标。
+  /// 为空时图片只做展示，不响应点击。
+  final void Function(List<String> urls, int index)? onImageTap;
+
+  /// 图片序列算出后回调一次，方便页面把封面图的点击也接到同一序列上。
+  final ValueChanged<List<String>>? onImagesReady;
+
   const RssHtmlSliver({
     super.key,
     required this.html,
@@ -176,6 +210,9 @@ class RssHtmlSliver extends StatefulWidget {
     this.baseUrl,
     this.showImages = true,
     this.padding = EdgeInsets.zero,
+    this.leadingImages = const [],
+    this.onImageTap,
+    this.onImagesReady,
   });
 
   @override
@@ -187,17 +224,34 @@ class _RssHtmlSliverState extends State<RssHtmlSliver> {
   /// 缓存下来，只有正文真的变了才重新解析，避免重建时反复 parse。
   late List<RssBlock> _blocks;
 
+  /// 全屏看图用的有序序列：封面图 + 正文图，按 URL 去重。
+  late List<String> _imageUrls;
+
   @override
   void initState() {
     super.initState();
+    _parse();
+  }
+
+  void _parse() {
     _blocks = splitRssHtml(widget.html, baseUrl: widget.baseUrl);
+    _imageUrls = mergeGalleryImages(widget.leadingImages, _blocks);
+    final ready = widget.onImagesReady;
+    if (ready != null) {
+      // 不能在 build 期间同步回调，交给下一帧。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ready(_imageUrls);
+      });
+    }
   }
 
   @override
   void didUpdateWidget(covariant RssHtmlSliver oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.html != widget.html || oldWidget.baseUrl != widget.baseUrl) {
-      _blocks = splitRssHtml(widget.html, baseUrl: widget.baseUrl);
+    if (oldWidget.html != widget.html ||
+        oldWidget.baseUrl != widget.baseUrl ||
+        !listEquals(oldWidget.leadingImages, widget.leadingImages)) {
+      _parse();
     }
   }
 
@@ -230,9 +284,16 @@ class _RssHtmlSliverState extends State<RssHtmlSliver> {
           final block = blocks[index];
           if (block is RssImageBlock) {
             if (!widget.showImages) return const SizedBox.shrink();
+            final tap = widget.onImageTap;
             return Padding(
               padding: EdgeInsets.symmetric(vertical: fontSize * 0.6),
-              child: DetailImage(url: block.url, radius: 12),
+              child: DetailImage(
+                url: block.url,
+                radius: 12,
+                onTap: tap == null
+                    ? null
+                    : () => tap(_imageUrls, _imageUrls.indexOf(block.url)),
+              ),
             );
           }
           final text = block as RssTextBlock;

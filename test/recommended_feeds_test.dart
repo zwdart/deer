@@ -6,7 +6,7 @@ import 'package:deer/core/rss_settings.dart';
 import 'package:deer/state/home_view_model.dart';
 import 'package:deer/state/rss_controller.dart';
 import 'package:deer/ui/dialogs/rss_dialogs.dart'
-    show showPubrssCredentialsDialog;
+    show showCuratedIntroDialog, showPubrssCredentialsDialog;
 import 'package:deer/ui/screens/feeds_screen.dart';
 import 'package:deer/ui/screens/recommended_feeds_screen.dart';
 import 'package:deer/ui/theme.dart';
@@ -371,19 +371,56 @@ void main() {
     expect(find.byTooltip('批量选择'), findsNothing);
   });
 
+  testWidgets('右上角固定三个按钮：搜索、扫一扫、说明', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    await _pumpScreen(tester, rss);
+
+    expect(find.byTooltip('搜索'), findsOneWidget);
+    expect(find.byTooltip('扫一扫'), findsOneWidget);
+    // 说明是顶栏第三个图标，列表底部不再有文字按钮。
+    expect(find.byTooltip('精选订阅源'), findsOneWidget);
+    expect(
+      find.widgetWithText(TextButton, '精选订阅源'),
+      findsNothing,
+    );
+    // 翻页只走列表底部的「加载更多」，顶栏不再有「换一批」。
+    expect(find.byTooltip('换一批'), findsNothing);
+    expect(find.byIcon(Icons.refresh), findsNothing);
+    expect(find.byTooltip('更多'), findsNothing);
+
+    // 搜索图标展开输入框；再次点击关闭并恢复。
+    await tester.tap(find.byTooltip('搜索'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭搜索'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+  });
+
   testWidgets('「说明」弹框展示标题与要点，不放数字卡和文字按钮', (tester) async {
     final rss = _FakeRssController(_testPaths());
     await _pumpScreen(tester, rss);
 
-    await tester.tap(find.byTooltip('说明'));
+    // 「说明」走右上角图标。
+    await tester.tap(find.byTooltip('精选订阅源'));
     await tester.pumpAndSettle();
 
     expect(_dialogText('精选订阅源'), findsOneWidget);
     expect(_dialogText('管理员维护的公共 RSS 源池'), findsOneWidget);
     // 接口不可用时走本地兜底：只展示三条要点，不再展示规模数字卡。
-    expect(_dialogText('每次随机返回一批，点右上角「换一批」刷新。'), findsOneWidget);
+    expect(
+      _dialogText('按分类浏览，滚到底点「加载更多」继续看下一页。'),
+      findsOneWidget,
+    );
     expect(_dialogText('点击卡片查看详情，订阅与退订都在详情里完成。'), findsOneWidget);
     expect(_dialogText('订阅和内容只保存在这台设备上，不会上传。'), findsOneWidget);
+    // 末尾展示网页版完整列表链接，可选中复制。
+    expect(_dialogText('网页版完整列表'), findsOneWidget);
+    expect(
+      _dialogText('${rss.settings.pubrssBaseUrl}/pubrss/list'),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.content_copy), findsWidgets);
     expect(_dialogText('${RssController.recommended.length}'), findsNothing);
     expect(_dialogText('本批展示'), findsNothing);
     expect(_dialogText('公共源池'), findsNothing);
@@ -399,20 +436,30 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
-      ChangeNotifierProvider<RssController>.value(
-        value: rss,
-        child: MaterialApp(
-          theme: buildAppTheme(
-            brightness: Brightness.light,
-            platform: TargetPlatform.linux,
+      MaterialApp(
+        theme: buildAppTheme(
+          brightness: Brightness.light,
+          platform: TargetPlatform.linux,
+        ),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                onPressed: () => showCuratedIntroDialog(
+                  context,
+                  title: '精选订阅源',
+                  listUrl: '${rss.settings.pubrssBaseUrl}/pubrss/list',
+                ),
+                child: const Text('open'),
+              ),
+            ),
           ),
-          home: const RecommendedFeedsScreen(),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('说明'));
+    await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
     expect(_dialogText('精选订阅源'), findsOneWidget);
@@ -458,5 +505,22 @@ void main() {
     expect(rss.settings.appKey, 'ak-123');
     expect(rss.settings.appSecret, 'sk-456');
     expect(find.byType(Dialog), findsNothing);
+  });
+
+  test('加载更多追加时按 url 去重', () {
+    RecommendedFeed feed(String name, String url) =>
+        RecommendedFeed(name, url);
+    final existing = [
+      feed('A', 'https://a.com/feed'),
+      feed('B', 'https://b.com/feed'),
+    ];
+    final merged = appendFeeds(existing, [
+      feed('B2', 'https://b.com/feed'), // 与 B 同 url，跳过
+      feed('C', 'https://c.com/feed'),
+      feed('C2', 'https://c.com/feed'), // 同批次内重复，跳过
+    ]);
+    expect(merged.map((f) => f.name), ['A', 'B', 'C']);
+    // 原列表不被修改。
+    expect(existing.length, 2);
   });
 }
