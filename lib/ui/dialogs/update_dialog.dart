@@ -433,6 +433,15 @@ class _UpdateDialog extends StatelessWidget {
           _openLabel(platform),
           () => _openDownloaded(context, model),
         );
+        // Linux 的 share_plus 不支持分享文件，直接不显示，改用「在文件夹中显示」。
+        if (platform != UpdatePlatform.linux) {
+          secondary.add(
+            _plain(
+              L10n.instance.tr('share.share_package'),
+              () => _shareDownloaded(context, model),
+            ),
+          );
+        }
         secondary.add(_more(context, model));
       case UpdateStatus.error:
         final retryDownload = model.result?.asset != null;
@@ -553,6 +562,30 @@ class _UpdateDialog extends StatelessWidget {
       return;
     }
     Navigator.pop(context);
+  }
+
+  Future<void> _shareDownloaded(
+    BuildContext context,
+    UpdateViewModel model,
+  ) async {
+    final error = await model.shareDownloaded();
+    if (!context.mounted) return;
+    if (error == null) return;
+    if (error == 'update.share_unsupported') {
+      // 老系统 / 平台不支持分享文件 → 退回「在文件夹中显示」，至少能拿到路径。
+      final fallback = await model.revealDownloaded();
+      if (!context.mounted) return;
+      showAppSnack(
+        context,
+        L10n.instance.tr(
+          fallback == null
+              ? 'update.share_unsupported'
+              : 'ui.could_not_open_download_folder',
+        ),
+      );
+      return;
+    }
+    showAppSnack(context, L10n.instance.tr(error));
   }
 
   Future<void> _openBrowser(BuildContext context, UpdateViewModel model) async {

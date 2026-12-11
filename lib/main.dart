@@ -8,6 +8,7 @@ import 'app.dart';
 import 'core/paths.dart';
 import 'rss/rss_offline.dart';
 import 'services/desktop_service.dart';
+import 'services/share_intake.dart';
 import 'state/chat_controller.dart';
 import 'state/chats_view_model.dart';
 import 'state/home_view_model.dart';
@@ -46,4 +47,8 @@ Future<void> main() async {
       desktop: desktop,
     ),
   );
+  // 系统分享（Android）等首帧完成后再接入，保证导航器与回调已就绪。
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    ShareIntake.instance.start(controller);
+  });
 }

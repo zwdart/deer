@@ -1114,5 +1114,7 @@
   "ui.previous": "Previous",
   "ui.next": "Next",
   "image.save_as": "Save as…",
-  "image.open_folder": "Open folder"
+  "image.open_folder": "Open folder",
+  "update.share_unsupported": "Sharing files isn't supported here; opened the folder instead",
+  "chat.my_shares": "My shares"
 }

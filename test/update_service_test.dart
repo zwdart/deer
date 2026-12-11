@@ -343,6 +343,77 @@ void main() {
     });
   });
 
+  group('分享已下载的安装包', () {
+    Future<Directory> tempDir() =>
+        Directory.systemTemp.createTemp('deer-update-share-');
+
+    test('平台不支持文件分享时返回降级提示', () async {
+      final dir = await tempDir();
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/deer.deb')..writeAsBytesSync([1, 2]);
+      final asset = const UpdateAsset(
+        name: 'deer-linux-x64.deb',
+        url: 'https://example.com/deer.deb',
+        size: 2,
+      );
+      final result = UpdateCheckResult(
+        localVersion: AppVersion.parse('1.0.0'),
+        remoteVersion: AppVersion.parse('v1.1.0'),
+        release: UpdateRelease(
+          version: 'v1.1.0',
+          tagName: 'v1.1.0',
+          name: 'deer 1.1.0',
+          notes: '',
+          htmlUrl: 'https://example.com',
+          assets: [asset],
+        ),
+        asset: asset,
+        platform: UpdatePlatform.linux,
+      );
+      final model = UpdateViewModel(
+        service: _FakeUpdateService(result, file, shareOk: false),
+        platform: UpdatePlatform.linux,
+      );
+      addTearDown(model.dispose);
+      await model.check(localVersion: '1.0.0');
+
+      expect(await model.shareDownloaded(), 'update.share_unsupported');
+    });
+
+    test('能唤起系统分享面板时返回 null', () async {
+      final dir = await tempDir();
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/deer.deb')..writeAsBytesSync([1, 2]);
+      final asset = const UpdateAsset(
+        name: 'deer-linux-x64.deb',
+        url: 'https://example.com/deer.deb',
+        size: 2,
+      );
+      final result = UpdateCheckResult(
+        localVersion: AppVersion.parse('1.0.0'),
+        remoteVersion: AppVersion.parse('v1.1.0'),
+        release: UpdateRelease(
+          version: 'v1.1.0',
+          tagName: 'v1.1.0',
+          name: 'deer 1.1.0',
+          notes: '',
+          htmlUrl: 'https://example.com',
+          assets: [asset],
+        ),
+        asset: asset,
+        platform: UpdatePlatform.android,
+      );
+      final model = UpdateViewModel(
+        service: _FakeUpdateService(result, file, shareOk: true),
+        platform: UpdatePlatform.android,
+      );
+      addTearDown(model.dispose);
+      await model.check(localVersion: '1.0.0');
+
+      expect(await model.shareDownloaded(), isNull);
+    });
+  });
+
   test('update result compares local and remote versions', () {
     const release = UpdateRelease(
       version: '1.1.0',
@@ -368,8 +439,12 @@ void main() {
 class _FakeUpdateService extends UpdateService {
   final UpdateCheckResult result;
   final File? cached;
+  final bool shareOk;
 
-  _FakeUpdateService(this.result, this.cached);
+  _FakeUpdateService(this.result, this.cached, {this.shareOk = true});
+
+  @override
+  Future<bool> shareDownloaded(File file) async => shareOk;
 
   @override
   Future<UpdateCheckResult> check({

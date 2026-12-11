@@ -73,6 +73,7 @@ dependencies:
   # CI 的 macos-15 runner 只有 Xcode 16.4，因此压在 7.0.0。
   connectivity_plus: 7.0.0
   gal: ^3.0.1
+  share_handler: ^0.0.25
 
 # 7.0.0 依赖 nm ^0.5.0（dbus ^0.7.0），与 wakelock_plus 所需的 dbus ^0.8.0 冲突；
 # nm 0.6.0 只升级了 dbus 约束并修复一处越界读取，API 未变，可安全覆盖。

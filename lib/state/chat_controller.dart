@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:mime/mime.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 
@@ -501,6 +502,123 @@ class ChatController extends ChangeNotifier {
     final existing = convs[peerId];
     if (existing != null) return existing;
     return ensureDirect(peer(peerId));
+  }
+
+  /// 「我的分享」会话 id。固定值，不会和 peerId、群 id（`g` 前缀）冲突。
+  static const selfConvId = 'self';
+
+  /// 「我的分享」：成员只有自己的群聊，用来接系统分享面板投递的内容。
+  Conversation ensureSelfConversation() {
+    final existing = convs[selfConvId];
+    if (existing != null) return existing;
+    final now = DateTime.now();
+    final c = Conversation(
+      id: selfConvId,
+      kind: ConvKind.group,
+      title: L10n.instance.tr('chat.my_shares'),
+      owner: profile.id,
+      members: [profile.id],
+      createdAt: now,
+      updatedAt: now,
+    );
+    convs[c.id] = c;
+    msgs.putIfAbsent(c.id, () => []);
+    _scheduleStateSave();
+    _bump();
+    return c;
+  }
+
+  /// 接收系统分享的文字 / 文件，落到「我的分享」会话。返回新增消息条数。
+  ///
+  /// 只有自己的群聊不会把消息发到网络：dispatchMessage 会跳过自己。
+  Future<int> receiveSharedContent({
+    String? text,
+    List<String> files = const <String>[],
+  }) async {
+    final body = (text ?? '').trim();
+    // 先把文件复制进来，全部失败且没有文字时不建空会话。
+    final imported = <(FileMeta, MessageKind)>[];
+    for (final path in files) {
+      final result = await _importSharedFile(path);
+      if (result != null) imported.add(result);
+    }
+    if (body.isEmpty && imported.isEmpty) return 0;
+
+    final c = ensureSelfConversation();
+    var added = 0;
+    if (body.isNotEmpty) {
+      addLocalMessage(
+        c,
+        Message(
+          id: newId('m'),
+          convId: c.id,
+          senderId: profile.id,
+          senderName: profile.name,
+          kind: MessageKind.text,
+          text: body,
+          sentAt: DateTime.now(),
+          status: 'sent',
+          mine: true,
+        ),
+      );
+      added++;
+    }
+    for (final result in imported) {
+      addLocalMessage(
+        c,
+        Message(
+          id: newId('m'),
+          convId: c.id,
+          senderId: profile.id,
+          senderName: profile.name,
+          kind: result.$2,
+          file: result.$1,
+          sentAt: DateTime.now(),
+          status: 'sent',
+          mine: true,
+        ),
+      );
+      added++;
+    }
+    return added;
+  }
+
+  /// 把外部应用分享来的临时文件（多在缓存目录）复制进应用数据目录，
+  /// 解析出文件名 / 大小 / MIME，图片额外读一次尺寸。
+  Future<(FileMeta, MessageKind)?> _importSharedFile(String source) async {
+    try {
+      final src = File(source);
+      final stat = await src.stat();
+      if (stat.type != FileSystemEntityType.file) return null;
+      final dir = Directory(p.join(paths.dataDir, 'shared_inbox'));
+      await dir.create(recursive: true);
+      final name = p.basename(source).trim().isEmpty
+          ? 'shared_${DateTime.now().millisecondsSinceEpoch}'
+          : p.basename(source);
+      final target = File(p.join(dir.path, '${newId('s')}_$name'));
+      await src.copy(target.path);
+      final mime = lookupMimeType(target.path) ?? 'application/octet-stream';
+      final meta = FileMeta(
+        name: name,
+        size: stat.size,
+        mime: mime,
+        path: target.path,
+      );
+      var kind = MessageKind.file;
+      if (mime.toLowerCase().startsWith('image/')) {
+        kind = MessageKind.image;
+        try {
+          final dims = await imageDimensions(await target.readAsBytes());
+          if (dims != null) {
+            meta.width = dims.$1;
+            meta.height = dims.$2;
+          }
+        } catch (_) {}
+      }
+      return (meta, kind);
+    } catch (_) {
+      return null;
+    }
   }
 
   void openConversation(String id) {

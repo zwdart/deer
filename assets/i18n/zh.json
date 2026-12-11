@@ -1114,5 +1114,7 @@
   "ui.previous": "上一张",
   "ui.next": "下一张",
   "image.save_as": "另存为…",
-  "image.open_folder": "打开文件夹"
+  "image.open_folder": "打开文件夹",
+  "update.share_unsupported": "当前系统不支持分享文件，已为你打开所在文件夹",
+  "chat.my_shares": "我的分享"
 }

@@ -148,6 +148,19 @@ class UpdateViewModel extends ChangeNotifier {
     }
   }
 
+  /// 分享已下载的安装包。返回 null 表示已唤起系统分享面板；
+  /// 返回 'update.share_unsupported' 表示平台不支持，调用方降级为定位文件。
+  Future<String?> shareDownloaded() async {
+    final file = downloadedFile;
+    if (file == null) return 'update.package_missing';
+    try {
+      final ok = await service.shareDownloaded(file);
+      return ok ? null : 'update.share_unsupported';
+    } catch (e) {
+      return e is UpdateException ? e.message : e.toString();
+    }
+  }
+
   /// 桌面端在文件管理器中定位到已下载的安装包。
   Future<String?> revealDownloaded() async {
     final file = downloadedFile;

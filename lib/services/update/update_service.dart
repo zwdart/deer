@@ -374,6 +374,26 @@ class UpdateService {
     }
   }
 
+  /// 把已下载的安装包交给系统分享面板。
+  ///
+  /// 返回 false 表示当前平台/系统版本不支持文件分享（Linux 的 share_plus
+  /// 只支持文本，Windows 10 1809 以下会退回 mailto），调用方应降级为
+  /// 「在文件夹中显示」。
+  Future<bool> shareDownloaded(File file) async {
+    if (!await file.exists()) {
+      throw UpdateException('update.package_missing');
+    }
+    if (Platform.isLinux) return false;
+    try {
+      final result = await SharePlus.instance.share(
+        ShareParams(files: [XFile(file.path)], text: 'deer'),
+      );
+      return result.status != ShareResultStatus.unavailable;
+    } on UnimplementedError {
+      return false;
+    }
+  }
+
   Uri _resolve(String url) {
     final uri = Uri.parse(url);
     if (uri.hasScheme) return uri;
