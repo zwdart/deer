@@ -53,6 +53,9 @@ void main() {
     expect(copied, isNot(source.path));
     expect(copied.startsWith('${paths.dataDir}/shared_inbox/'), isTrue);
     expect(File(copied).existsSync(), isTrue);
+
+    // 这次分享的消息会交给界面提示「要发送给附近设备？」。
+    expect(controller.sharePromptNotifier.value, list);
   });
 
   test('再次分享复用同一个会话，不重复创建', () async {
@@ -72,5 +75,6 @@ void main() {
 
     expect(added, 0);
     expect(controller.convs.containsKey(ChatController.selfConvId), isFalse);
+    expect(controller.sharePromptNotifier.value, isNull);
   });
 }

@@ -54,6 +54,10 @@ class ChatController extends ChangeNotifier {
 
   final ValueNotifier<String?> toastNotifier = ValueNotifier(null);
 
+  /// 系统分享刚落库的消息。界面据此在顶部提示「要发送给附近设备？」，
+  /// 处理或忽略后置空，避免重复弹出。
+  final ValueNotifier<List<Message>?> sharePromptNotifier = ValueNotifier(null);
+
   String activeConvId = '';
   bool appVisible = true;
   bool ready = false;
@@ -88,6 +92,7 @@ class ChatController extends ChangeNotifier {
       t.cancel();
     }
     toastNotifier.dispose();
+    sharePromptNotifier.dispose();
     super.dispose();
   }
 
@@ -545,42 +550,40 @@ class ChatController extends ChangeNotifier {
     if (body.isEmpty && imported.isEmpty) return 0;
 
     final c = ensureSelfConversation();
-    var added = 0;
+    final created = <Message>[];
     if (body.isNotEmpty) {
-      addLocalMessage(
-        c,
-        Message(
-          id: newId('m'),
-          convId: c.id,
-          senderId: profile.id,
-          senderName: profile.name,
-          kind: MessageKind.text,
-          text: body,
-          sentAt: DateTime.now(),
-          status: 'sent',
-          mine: true,
-        ),
+      final m = Message(
+        id: newId('m'),
+        convId: c.id,
+        senderId: profile.id,
+        senderName: profile.name,
+        kind: MessageKind.text,
+        text: body,
+        sentAt: DateTime.now(),
+        status: 'sent',
+        mine: true,
       );
-      added++;
+      addLocalMessage(c, m);
+      created.add(m);
     }
     for (final result in imported) {
-      addLocalMessage(
-        c,
-        Message(
-          id: newId('m'),
-          convId: c.id,
-          senderId: profile.id,
-          senderName: profile.name,
-          kind: result.$2,
-          file: result.$1,
-          sentAt: DateTime.now(),
-          status: 'sent',
-          mine: true,
-        ),
+      final m = Message(
+        id: newId('m'),
+        convId: c.id,
+        senderId: profile.id,
+        senderName: profile.name,
+        kind: result.$2,
+        file: result.$1,
+        sentAt: DateTime.now(),
+        status: 'sent',
+        mine: true,
       );
-      added++;
+      addLocalMessage(c, m);
+      created.add(m);
     }
-    return added;
+    // 内容已落「我的分享」，交给界面提示是否顺手发给附近设备。
+    sharePromptNotifier.value = created;
+    return created.length;
   }
 
   /// 把外部应用分享来的临时文件（多在缓存目录）复制进应用数据目录，

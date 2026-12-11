@@ -694,31 +694,7 @@ class _ChatScreenState extends State<ChatScreen> {
     ChatController c,
     Message m,
   ) async {
-    final targets = c.peers.values
-        .where((p) => p.id != c.profile.id)
-        .toList()
-      ..sort((a, b) {
-        if (a.connected != b.connected) return a.connected ? -1 : 1;
-        return a.displayName.toLowerCase().compareTo(
-          b.displayName.toLowerCase(),
-        );
-      });
-    if (targets.isEmpty) {
-      showAppSnack(context, L10n.instance.tr('chat.no_devices_to_forward'));
-      return;
-    }
-    final peerId = await showAdaptiveActionSheet<String>(
-      context,
-      title: L10n.instance.tr('chat.forward_to'),
-      actions: [
-        for (final p in targets)
-          AdaptiveSheetAction(
-            value: p.id,
-            label: p.displayName,
-            icon: p.connected ? Icons.devices : Icons.devices_other,
-          ),
-      ],
-    );
+    final peerId = await pickForwardPeer(context, c);
     if (peerId == null || !context.mounted) return;
     final error = await c.forwardMessage(m, peerId);
     if (!context.mounted) return;

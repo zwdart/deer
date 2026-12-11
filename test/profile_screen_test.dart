@@ -79,7 +79,7 @@ void main() {
     expect(find.text('我的订阅'), findsOneWidget);
     expect(find.text('近聊快传'), findsOneWidget);
     expect(find.text('记事本'), findsOneWidget);
-    expect(find.text('二维码工具'), findsOneWidget);
+    expect(find.text('二维码'), findsOneWidget);
     expect(find.text('发现设备'), findsOneWidget);
     expect(find.text('文件共享'), findsOneWidget);
     expect(find.text('设置'), findsOneWidget);
@@ -102,8 +102,8 @@ void main() {
     await tester.tap(find.text('文件共享'));
     expect(home.shareRequests.value, 1);
 
-    // 二维码工具是独立页面，不受通信页的请求计数影响。
-    await tester.tap(find.text('二维码工具'));
+    // 二维码是独立页面，不受通信页的请求计数影响。
+    await tester.tap(find.text('二维码'));
     await tester.pumpAndSettle();
     expect(find.text('生成'), findsOneWidget);
     expect(find.text('识别'), findsOneWidget);

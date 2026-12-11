@@ -1989,8 +1989,7 @@ class _CuratedIntroView extends StatelessWidget {
   }
 }
 
-/// 网页版完整列表的链接卡片：URL 可长按选中复制，右侧提供复制 / 打开按钮。
-/// 视觉上沿用说明弹框的圆角与强调色，和上方要点保持同一层次。
+/// 网页版完整列表的入口：底部居中两个方块图标按钮（复制链接 / 打开浏览器）。
 class _WebListLink extends StatelessWidget {
   final String url;
 
@@ -2004,76 +2003,37 @@ class _WebListLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = appColors(context);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-      decoration: BoxDecoration(
-        color: c.panel,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: c.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.language, size: 16, color: c.accent),
-              const SizedBox(width: 8),
-              Text(
-                tr('rss.intro_web_list'),
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: c.text,
-                ),
-              ),
-            ],
+    final base = IconButton.styleFrom(
+      minimumSize: const Size(44, 44),
+      padding: EdgeInsets.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+    );
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        IconButton(
+          tooltip: tr('ui.copy_link'),
+          onPressed: () => _copy(context),
+          icon: const Icon(Icons.content_copy_rounded, size: 20),
+          style: base.copyWith(
+            foregroundColor: WidgetStatePropertyAll(c.text),
+            backgroundColor: WidgetStatePropertyAll(c.panel),
+            side: WidgetStatePropertyAll(BorderSide(color: c.border)),
           ),
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.only(left: 24),
-            child: Text(
-              tr('rss.intro_web_list_hint'),
-              style: TextStyle(fontSize: 11.5, height: 1.4, color: c.faint),
-            ),
+        ),
+        const SizedBox(width: 10),
+        IconButton(
+          tooltip: tr('ui.open_in_browser'),
+          onPressed: () => openInBrowser(context, url),
+          icon: const Icon(Icons.open_in_new_rounded, size: 20),
+          style: base.copyWith(
+            foregroundColor: WidgetStatePropertyAll(c.text),
+            backgroundColor: WidgetStatePropertyAll(c.panel),
+            side: WidgetStatePropertyAll(BorderSide(color: c.border)),
           ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: SelectableText(
-                  url,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: c.accent,
-                    decoration: TextDecoration.underline,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              IconButton(
-                tooltip: tr('ui.copy'),
-                icon: Icon(Icons.content_copy, size: 17, color: c.muted),
-                onPressed: () => _copy(context),
-                style: IconButton.styleFrom(
-                  minimumSize: const Size(32, 32),
-                  padding: EdgeInsets.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-              ),
-              IconButton(
-                tooltip: tr('ui.open_in_browser_2'),
-                icon: Icon(Icons.open_in_new, size: 17, color: c.muted),
-                onPressed: () => openInBrowser(context, url),
-                style: IconButton.styleFrom(
-                  minimumSize: const Size(32, 32),
-                  padding: EdgeInsets.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

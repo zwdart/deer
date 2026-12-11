@@ -414,13 +414,14 @@ void main() {
     );
     expect(_dialogText('点击卡片查看详情，订阅与退订都在详情里完成。'), findsOneWidget);
     expect(_dialogText('订阅和内容只保存在这台设备上，不会上传。'), findsOneWidget);
-    // 末尾展示网页版完整列表链接，可选中复制。
-    expect(_dialogText('网页版完整列表'), findsOneWidget);
+    // 末尾只有两个方块图标按钮：复制链接、打开浏览器。
+    expect(_dialogText('网页版完整列表'), findsNothing);
     expect(
       _dialogText('${rss.settings.pubrssBaseUrl}/pubrss'),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(find.byIcon(Icons.content_copy), findsWidgets);
+    expect(find.byTooltip('复制链接'), findsOneWidget);
+    expect(find.byTooltip('在浏览器中打开'), findsOneWidget);
     expect(_dialogText('${RssController.recommended.length}'), findsNothing);
     expect(_dialogText('本批展示'), findsNothing);
     expect(_dialogText('公共源池'), findsNothing);

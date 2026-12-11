@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../core/models.dart';
 import '../../services/folder_opener.dart';
+import '../../state/chat_controller.dart';
 import '../../state/group_draft_model.dart';
 import '../adaptive.dart';
 import '../theme.dart';
@@ -317,6 +318,32 @@ void showAppSnack(BuildContext context, String text) {
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text)));
+}
+
+/// 让用户挑一台设备作为转发目标，返回 peer id；没有设备时提示并返回 null。
+/// 在线设备排在前面，其余按名称排序，和聊天页的转发菜单保持一致。
+Future<String?> pickForwardPeer(BuildContext context, ChatController c) async {
+  final targets = c.peers.values.where((p) => p.id != c.profile.id).toList()
+    ..sort((a, b) {
+      if (a.connected != b.connected) return a.connected ? -1 : 1;
+      return a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
+    });
+  if (targets.isEmpty) {
+    showAppSnack(context, L10n.instance.tr('chat.no_devices_to_forward'));
+    return null;
+  }
+  return showAdaptiveActionSheet<String>(
+    context,
+    title: L10n.instance.tr('chat.forward_to'),
+    actions: [
+      for (final p in targets)
+        AdaptiveSheetAction(
+          value: p.id,
+          label: p.displayName,
+          icon: p.connected ? Icons.devices : Icons.devices_other,
+        ),
+    ],
+  );
 }
 
 Future<void> showTextInfo(

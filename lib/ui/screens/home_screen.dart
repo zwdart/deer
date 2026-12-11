@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -486,6 +488,8 @@ class _ToastHost extends StatefulWidget {
 
 class _ToastHostState extends State<_ToastHost> {
   ChatController? _controller;
+  Timer? _sharePromptTimer;
+  List<Message>? _shownPrompt;
 
   @override
   void didChangeDependencies() {
@@ -493,8 +497,14 @@ class _ToastHostState extends State<_ToastHost> {
     final controller = context.read<ChatController>();
     if (!identical(controller, _controller)) {
       _controller?.toastNotifier.removeListener(_onToast);
+      _controller?.sharePromptNotifier.removeListener(_onSharePrompt);
       _controller = controller;
       controller.toastNotifier.addListener(_onToast);
+      controller.sharePromptNotifier.addListener(_onSharePrompt);
+      // 冷启动时分享可能先于界面就绪，挂载后补一次提示。
+      if (controller.sharePromptNotifier.value?.isNotEmpty ?? false) {
+        _onSharePrompt();
+      }
     }
   }
 
@@ -507,9 +517,101 @@ class _ToastHostState extends State<_ToastHost> {
     });
   }
 
+  void _onSharePrompt() {
+    final messages = _controller?.sharePromptNotifier.value;
+    if (messages == null || messages.isEmpty) {
+      _shownPrompt = null;
+      return;
+    }
+    if (identical(messages, _shownPrompt)) return;
+    _shownPrompt = messages;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _showSharePrompt(messages);
+    });
+  }
+
+  /// 系统分享已经落进「我的分享」，顶部再给一次「发给附近设备」的快捷入口。
+  void _showSharePrompt(List<Message> messages) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    final c = appColors(context);
+    messenger
+      ..hideCurrentMaterialBanner()
+      ..showMaterialBanner(
+        MaterialBanner(
+          backgroundColor: c.panel,
+          surfaceTintColor: Colors.transparent,
+          forceActionsBelow: true,
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
+          leading: Icon(Icons.near_me_outlined, size: 20, color: c.accent),
+          content: Text(
+            tr('chat.share_saved_prompt'),
+            style: TextStyle(fontSize: 13, height: 1.4, color: c.text),
+          ),
+          actions: [
+            TextButton(
+              onPressed: _dismissSharePrompt,
+              child: Text(tr('ui.cancel')),
+            ),
+            FilledButton(
+              onPressed: () {
+                _dismissSharePrompt();
+                _forwardShared(messages);
+              },
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
+                minimumSize: const Size(0, 34),
+                textStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              child: Text(tr('chat.choose_device')),
+            ),
+          ],
+        ),
+      );
+    _sharePromptTimer?.cancel();
+    _sharePromptTimer = Timer(const Duration(seconds: 10), _dismissSharePrompt);
+  }
+
+  void _dismissSharePrompt() {
+    _sharePromptTimer?.cancel();
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentMaterialBanner();
+    final notifier = _controller?.sharePromptNotifier;
+    if (notifier != null && notifier.value != null) notifier.value = null;
+  }
+
+  /// 把这次分享进来的消息原样转发到选中的设备。
+  Future<void> _forwardShared(List<Message> messages) async {
+    final controller = _controller;
+    if (controller == null || !mounted) return;
+    final peerId = await pickForwardPeer(context, controller);
+    if (peerId == null || !mounted) return;
+    for (final m in messages) {
+      final error = await controller.forwardMessage(m, peerId);
+      if (error != null) {
+        if (mounted) showAppSnack(context, L10n.instance.tr(error));
+        return;
+      }
+    }
+    if (!mounted) return;
+    showAppSnack(
+      context,
+      trf('chat.forwarded_to__arg_0__', [controller.peerName(peerId)]),
+    );
+  }
+
   @override
   void dispose() {
+    _sharePromptTimer?.cancel();
     _controller?.toastNotifier.removeListener(_onToast);
+    _controller?.sharePromptNotifier.removeListener(_onSharePrompt);
     super.dispose();
   }
 
