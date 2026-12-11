@@ -571,6 +571,12 @@ class _ChatScreenState extends State<ChatScreen> {
             icon: Icons.copy_outlined,
             label: L10n.instance.tr('ui.copy_text'),
           ),
+        if (m.text.isNotEmpty || m.file != null)
+          AdaptiveSheetAction(
+            value: 'forward',
+            icon: Icons.forward_outlined,
+            label: L10n.instance.tr('chat.forward'),
+          ),
         if (m.file != null) ...[
           AdaptiveSheetAction(
             value: 'download',
@@ -614,6 +620,9 @@ class _ChatScreenState extends State<ChatScreen> {
         if (context.mounted) {
           showAppSnack(context, L10n.instance.tr('ui.copied_2'));
         }
+        break;
+      case 'forward':
+        await _forwardMessage(context, c, m);
         break;
       case 'download':
         await _download(context, c, m);
@@ -677,6 +686,50 @@ class _ChatScreenState extends State<ChatScreen> {
         }
         break;
     }
+  }
+
+  /// 转发：选一台设备，把文字/图片/文件原样发过去。
+  Future<void> _forwardMessage(
+    BuildContext context,
+    ChatController c,
+    Message m,
+  ) async {
+    final targets = c.peers.values
+        .where((p) => p.id != c.profile.id)
+        .toList()
+      ..sort((a, b) {
+        if (a.connected != b.connected) return a.connected ? -1 : 1;
+        return a.displayName.toLowerCase().compareTo(
+          b.displayName.toLowerCase(),
+        );
+      });
+    if (targets.isEmpty) {
+      showAppSnack(context, L10n.instance.tr('chat.no_devices_to_forward'));
+      return;
+    }
+    final peerId = await showAdaptiveActionSheet<String>(
+      context,
+      title: L10n.instance.tr('chat.forward_to'),
+      actions: [
+        for (final p in targets)
+          AdaptiveSheetAction(
+            value: p.id,
+            label: p.displayName,
+            icon: p.connected ? Icons.devices : Icons.devices_other,
+          ),
+      ],
+    );
+    if (peerId == null || !context.mounted) return;
+    final error = await c.forwardMessage(m, peerId);
+    if (!context.mounted) return;
+    if (error != null) {
+      showAppSnack(context, L10n.instance.tr(error));
+      return;
+    }
+    showAppSnack(
+      context,
+      trf('chat.forwarded_to__arg_0__', [c.peerName(peerId)]),
+    );
   }
 
   Future<void> _showInfo(
@@ -1323,15 +1376,7 @@ class _MessageRow extends StatelessWidget {
               const SizedBox(width: 6),
               Padding(
                 padding: const EdgeInsets.only(bottom: 2),
-                child: Icon(
-                  message.read
-                      ? Icons.done_all
-                      : message.delivered
-                          ? Icons.done_all
-                          : Icons.done,
-                  size: 14,
-                  color: message.read ? c.accent : c.faint,
-                ),
+                child: _statusIcon(c),
               ),
             ],
           ],
@@ -1379,6 +1424,30 @@ class _MessageRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [Flexible(child: content)],
       ),
+    );
+  }
+
+  /// 出站气泡状态：已读 / 已送达 / 已发送 / 等待送达 / 发送失败（点红色感叹号重发）。
+  Widget _statusIcon(AppColors c) {
+    if (message.status == 'queued') {
+      return Tooltip(
+        message: L10n.instance.tr('chat.queued_waiting'),
+        child: Icon(Icons.schedule, size: 14, color: c.muted),
+      );
+    }
+    if (message.status == 'failed') {
+      return Tooltip(
+        message: L10n.instance.tr('chat.failed_tap_retry'),
+        child: GestureDetector(
+          onTap: () => controller.resendMessage(message),
+          child: Icon(Icons.error_outline, size: 15, color: c.danger),
+        ),
+      );
+    }
+    return Icon(
+      message.read || message.delivered ? Icons.done_all : Icons.done,
+      size: 14,
+      color: message.read ? c.accent : c.faint,
     );
   }
 

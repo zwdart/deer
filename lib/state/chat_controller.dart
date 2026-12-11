@@ -963,32 +963,57 @@ class ChatController extends ChangeNotifier {
     c.updatedAt = m.sentAt;
     c.draft = '';
     c.last = m;
+    final sentNow = dispatchMessage(c, m);
+    // 立即送达 → 已发送；对方已知但离线 → 进 outbox 等待；完全未知的设备 → 失败可重发。
+    m.status = sentNow ? 'sent' : (_peerReachable(c) ? 'queued' : 'failed');
     _scheduleMessageSave(c.id);
     _scheduleStateSave();
-    dispatchMessage(c, m);
     if (activeConvId == c.id) {
       _markActiveRead();
     }
     _bump();
   }
 
-  void dispatchMessage(Conversation c, Message m) {
-    final wire = m.wireJson();
-    final f = newFrame(profile.id, typeChat, {'message': wire});
-    if (c.kind == ConvKind.group) {
-      for (final id in c.members) {
-        if (id != profile.id) deliver(id, f);
-      }
-    } else if (c.peerId.isNotEmpty) {
-      deliver(c.peerId, f);
-    }
+  /// 设备是否「存在但可能离线」。
+  ///
+  /// 只要曾在局域网里出现过（有地址、手动添加过或留有最近在线时间），
+  /// 消息就排队等待对方上线；完全空白的 peerId（已从列表删除或从未见过）
+  /// 直接判定发送失败，避免消息进了黑洞还显示成功。
+  bool _peerReachable(Conversation c) {
+    if (c.kind == ConvKind.group) return true;
+    final id = c.peerId;
+    if (id.isEmpty || id == profile.id) return true;
+    final p = peers[id];
+    if (p == null) return false;
+    return p.connected || p.ip.isNotEmpty || p.manual || p.lastSeen != null;
   }
 
-  void deliver(String peerId, Frame f) {
-    if (peerId.isEmpty || peerId == profile.id) return;
+  bool dispatchMessage(Conversation c, Message m) {
+    final wire = m.wireJson();
+    final f = newFrame(profile.id, typeChat, {'message': wire});
+    // 帧 id 与消息 id 对齐，outbox 补发成功后才能回写气泡状态。
+    f.id = m.id;
+    if (c.kind == ConvKind.group) {
+      final others = c.members.where((id) => id != profile.id).toList();
+      if (others.isEmpty) return true; // 只有自己的会话（如「我的分享」）
+      var any = false;
+      for (final id in others) {
+        if (deliver(id, f)) any = true;
+      }
+      return any;
+    }
+    final pid = c.peerId;
+    if (pid.isEmpty || pid == profile.id) return true;
+    if (!_peerReachable(c)) return false;
+    return deliver(pid, f);
+  }
+
+  bool deliver(String peerId, Frame f) {
+    if (peerId.isEmpty || peerId == profile.id) return false;
     final n = node;
-    if (n != null && n.send(peerId, f)) return;
+    if (n != null && n.send(peerId, f)) return true;
     queueFrame(peerId, f);
+    return false;
   }
 
   void sendFrame(String peerId, Frame f) {
@@ -1010,7 +1035,11 @@ class ChatController extends ChangeNotifier {
     if (list == null || list.isEmpty) return;
     final rest = <Frame>[];
     for (final f in list) {
-      if (!n.send(peerId, f)) rest.add(f);
+      if (n.send(peerId, f)) {
+        _markQueuedSent(f.id);
+      } else {
+        rest.add(f);
+      }
     }
     if (rest.isEmpty) {
       outbox.remove(peerId);
@@ -1018,6 +1047,138 @@ class ChatController extends ChangeNotifier {
       outbox[peerId] = rest;
     }
     _scheduleStateSave();
+  }
+
+  /// 补发成功：把仍显示「等待送达」的消息改成「已发送」。
+  void _markQueuedSent(String messageId) {
+    if (messageId.isEmpty) return;
+    for (final entry in msgs.entries) {
+      for (final m in entry.value) {
+        if (m.id != messageId || m.status != 'queued') continue;
+        m.status = 'sent';
+        _scheduleMessageSave(entry.key);
+        _bump();
+        return;
+      }
+    }
+  }
+
+  /// 重发一条发送失败的消息（气泡上的红色感叹号）。
+  Future<void> resendMessage(Message m) async {
+    final c = convs[m.convId];
+    if (c == null) return;
+    if (m.file != null) {
+      final ok = await _attachFileToMessage(m);
+      if (!ok) {
+        m.status = 'failed';
+        _scheduleMessageSave(c.id);
+        _bump();
+        _setToast(L10n.instance.tr('chat.source_file_missing'));
+        return;
+      }
+    }
+    final ok = dispatchMessage(c, m);
+    m.status = ok ? 'sent' : (_peerReachable(c) ? 'queued' : 'failed');
+    _scheduleMessageSave(c.id);
+    _scheduleStateSave();
+    _bump();
+    if (!ok) {
+      _setToast(
+        L10n.instance.tr(
+          _peerReachable(c) ? 'chat.queued_waiting' : 'chat.device_not_found',
+        ),
+      );
+    }
+  }
+
+  /// 把一条消息转发给指定设备。成功返回 null，失败返回 i18n key。
+  Future<String?> forwardMessage(Message m, String peerId) async {
+    if (peerId.isEmpty || peerId == profile.id) {
+      return 'chat.device_not_found';
+    }
+    final conv = ensureDirect(peer(peerId));
+    if (!_peerReachable(conv)) return 'chat.device_not_found';
+    if (m.kind == MessageKind.text) {
+      sendTextTo(conv.id, m.text);
+      return null;
+    }
+    final src = m.file;
+    if (src == null) return 'chat.source_file_missing';
+    // 收到的文件可能还没下载到本机，提示先下载再转发。
+    if (src.path.isEmpty || !await File(src.path).exists()) {
+      return 'ui.download_the_file_first';
+    }
+    final copy = Message(
+      id: newId('m'),
+      convId: conv.id,
+      senderId: profile.id,
+      senderName: profile.name,
+      kind: m.kind,
+      file: FileMeta(
+        name: src.name,
+        size: src.size,
+        mime: src.mime,
+        path: src.path,
+        width: src.width,
+        height: src.height,
+      ),
+      sentAt: DateTime.now(),
+      mine: true,
+    );
+    final ok = await _attachFileToMessage(copy);
+    if (!ok) return 'chat.source_file_missing';
+    addLocalMessage(conv, copy);
+    return null;
+  }
+
+  /// 用本地文件重新上架传输服务，给消息换上新的 token / url。
+  /// 转发和重发都需要：旧的 token 可能已被清理，或属于另一条消息。
+  Future<bool> _attachFileToMessage(Message m) async {
+    final file = m.file;
+    final path = file?.path ?? '';
+    if (file == null || path.isEmpty) return false;
+    if (!await File(path).exists()) return false;
+    final tcpReady = await ensureTransfer();
+    final httpReady = await ensureShareServer();
+    if (!tcpReady && !httpReady) return false;
+    FileMeta? meta;
+    if (tcpReady) {
+      try {
+        final tr = await transfer!.add(path);
+        meta = FileMeta(
+          name: tr.name,
+          size: tr.size,
+          mime: tr.mime,
+          token: tr.token,
+          path: path,
+        );
+      } catch (_) {}
+    }
+    if (httpReady) {
+      try {
+        final st = await share!.addTransfer(path);
+        meta ??= FileMeta(
+          name: st.name,
+          size: st.size,
+          mime: st.mime,
+          path: path,
+        );
+        meta.url = share!.transferUrl(
+          share!.primaryHost(localIps),
+          st,
+          localIps,
+        );
+      } catch (_) {}
+    }
+    if (meta == null) return false;
+    meta.width = file.width;
+    meta.height = file.height;
+    m.file = meta;
+    if (meta.token.isNotEmpty) sendTokenMap[meta.token] = m.id;
+    final shareToken = shareTokenFromUrl(meta.url);
+    if (shareToken != null) sendTokenMap[shareToken] = m.id;
+    sends[m.id] = SendProgress(total: meta.size);
+    return true;
   }
 
   void sendTyping(bool on) {

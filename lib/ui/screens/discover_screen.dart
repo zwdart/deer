@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -168,15 +170,17 @@ class DiscoverScreen extends StatelessWidget {
     ChatController c,
     Peer peer,
   ) async {
-    try {
-      if (!peer.connected) await c.connectPeer(peer.id);
-    } catch (e) {
-      if (context.mounted) showAppSnack(context, trf('device.could_not_connect__arg_0', ['$e']));
-      return;
-    }
+    // 离线也能进会话：消息先落库并进入等待队列，连上后自动补发。
     final conv = c.ensureDirect(peer);
-    if (!context.mounted) return;
     await openChatScreen(context, conv.id);
+    if (peer.connected) return;
+    unawaited(() async {
+      try {
+        await c.connectPeer(peer.id);
+      } catch (_) {
+        // 连不上不打扰用户：气泡会显示「等待送达」，可长按重发。
+      }
+    }());
   }
 }
 
