@@ -1110,5 +1110,9 @@
   "qr.color_low_contrast": "Low contrast with the background may affect scanning",
   "qr.custom_color": "Custom",
   "settings.font_importing": "Importing...",
-  "settings.font_import_done": "Font imported. Select it from the list above."
+  "settings.font_import_done": "Font imported. Select it from the list above.",
+  "ui.previous": "Previous",
+  "ui.next": "Next",
+  "image.save_as": "Save as…",
+  "image.open_folder": "Open folder"
 }

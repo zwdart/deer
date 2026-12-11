@@ -1,6 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/i18n.dart';
 import '../../core/image_cache.dart';
@@ -132,10 +134,16 @@ class _DetailImageState extends State<DetailImage> {
         _showSnack(tr('image.save_failed'));
         return;
       }
+      // 用户在另存为里点了取消：不提示成功也不提示失败。
+      if (result.cancelled) return;
+      if (result.target == ImageSaveTarget.gallery) {
+        _showSnack(tr('image.saved_gallery'));
+        return;
+      }
       _showSnack(
-        result.target == ImageSaveTarget.gallery
-            ? tr('image.saved_gallery')
-            : trf('image.saved_to_path', [result.path]),
+        trf('image.saved_to_path', [result.path]),
+        actionLabel: tr('image.open_folder'),
+        onAction: () => _openFolder(result.path),
       );
     } catch (_) {
       if (mounted) _showSnack(tr('image.save_failed'));
@@ -144,8 +152,24 @@ class _DetailImageState extends State<DetailImage> {
     }
   }
 
-  void _showSnack(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  /// 用系统文件管理器打开保存位置，方便在隐藏的应用数据目录里找到文件。
+  Future<void> _openFolder(String filePath) async {
+    try {
+      await launchUrl(Uri.directory(p.dirname(filePath)));
+    } catch (_) {}
+  }
+
+  void _showSnack(
+    String msg, {
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg),
+      action: actionLabel == null || onAction == null
+          ? null
+          : SnackBarAction(label: actionLabel, onPressed: onAction),
+    ));
   }
 
   @override

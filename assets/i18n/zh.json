@@ -1110,5 +1110,9 @@
   "qr.color_low_contrast": "与背景对比度偏低，可能影响扫码识别",
   "qr.custom_color": "自定义",
   "settings.font_importing": "正在导入...",
-  "settings.font_import_done": "字体已导入，可在上方列表选择"
+  "settings.font_import_done": "字体已导入，可在上方列表选择",
+  "ui.previous": "上一张",
+  "ui.next": "下一张",
+  "image.save_as": "另存为…",
+  "image.open_folder": "打开文件夹"
 }

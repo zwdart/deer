@@ -62,9 +62,13 @@ enum RssMoreAction {
 enum FeedLibraryAction { importOpml, importCsv, exportOpml, exportCsv, backup }
 
 /// 桌面用对话框、移动端用底部抽屉，承载资讯模块的二级表单。
+///
+/// [trailing] 渲染在标题行右侧（例如添加订阅里的扫码按钮），
+/// 没有标题时直接浮在内容上方右侧。
 Future<T?> showRssSheet<T>({
   required BuildContext context,
   String? title,
+  Widget? trailing,
   required Widget child,
 }) {
   if (AppPlatform.isDesktop) {
@@ -80,13 +84,22 @@ Future<T?> showRssSheet<T>({
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (title != null) ...[
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
+                if (title != null || trailing != null) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: title == null
+                            ? const SizedBox.shrink()
+                            : Text(
+                                title,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                      ),
+                      ?trailing,
+                    ],
                   ),
                   const SizedBox(height: 14),
                 ],
@@ -118,13 +131,22 @@ Future<T?> showRssSheet<T>({
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (title != null) ...[
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
+                  if (title != null || trailing != null) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: title == null
+                              ? const SizedBox.shrink()
+                              : Text(
+                                  title,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                        ),
+                        ?trailing,
+                      ],
                     ),
                     const SizedBox(height: 14),
                   ],
@@ -145,17 +167,22 @@ Future<String?> showAddFeedSheet(
   BuildContext context,
   RssController rss,
 ) async {
+  // 扫码走独立的扫描页，先收起弹框，避免扫描页叠在弹框之上。
+  void startScan() {
+    Navigator.of(context).pop();
+    if (context.mounted) scanFeedFromQr(context);
+  }
+
   final title = await showRssSheet<String>(
     context: context,
     title: tr('rss.add_a_feed'),
-    child: _AddFeedView(
-      rss: rss,
-      // 扫码走独立的扫描页，先收起弹框，避免扫描页叠在弹框之上。
-      onScan: () {
-        Navigator.of(context).pop();
-        if (context.mounted) scanFeedFromQr(context);
-      },
+    trailing: IconButton(
+      onPressed: startScan,
+      icon: const Icon(Icons.qr_code_scanner, size: 21),
+      tooltip: tr('rss.scan_feed_title'),
+      visualDensity: VisualDensity.compact,
     ),
+    child: _AddFeedView(rss: rss),
   );
   if (title != null && context.mounted) {
     showAppSnack(context, trf('ui.added__arg_0', [title]));
@@ -165,9 +192,8 @@ Future<String?> showAddFeedSheet(
 
 class _AddFeedView extends StatefulWidget {
   final RssController rss;
-  final VoidCallback onScan;
 
-  const _AddFeedView({required this.rss, required this.onScan});
+  const _AddFeedView({required this.rss});
 
   @override
   State<_AddFeedView> createState() => _AddFeedViewState();
@@ -267,12 +293,6 @@ class _AddFeedViewState extends State<_AddFeedView> {
                 )
               : const Icon(Icons.add),
           label: Text(_busy ? tr('ui.fetching') : tr('rss.add_and_subscribe')),
-        ),
-        const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: _busy ? null : widget.onScan,
-          icon: const Icon(Icons.qr_code_scanner, size: 19),
-          label: Text(tr('rss.scan_feed_title')),
         ),
       ],
     );

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/i18n.dart';
 import '../../services/image_store.dart';
@@ -60,6 +61,14 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
   bool _zoomed = false;
   bool _chrome = true;
 
+  /// 自己用 Listener 识别横向滑动，而不是依赖 PageView 的拖动：
+  /// 页内的 GestureDetector / InteractiveViewer 会赢下手势竞技场，
+  /// PageView 根本收不到拖动（鼠标和触摸都一样，桌面端点不动就是这个原因）。
+  int? _trackPointer;
+  double _dragDx = 0;
+  double _dragDy = 0;
+  bool _swipeHandled = false;
+
   /// 同一张图可能被查看、保存、分享多次，字节只取一次。
   final Map<String, Uint8List> _bytes = {};
 
@@ -98,6 +107,34 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
 
   void _toggleChrome() => setState(() => _chrome = !_chrome);
 
+  /// 滑动判定：只跟踪第一根手指 / 鼠标，横向位移超过阈值就翻页。
+  /// 放大状态下不翻页，拖动交给 InteractiveViewer 平移图片。
+  void _onPointerDown(PointerDownEvent event) {
+    if (_trackPointer != null) return;
+    _trackPointer = event.pointer;
+    _dragDx = 0;
+    _dragDy = 0;
+    _swipeHandled = false;
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    if (event.pointer != _trackPointer || _swipeHandled || _zoomed) return;
+    _dragDx += event.delta.dx;
+    _dragDy += event.delta.dy;
+  }
+
+  void _onPointerUp(PointerEvent event) {
+    if (event.pointer != _trackPointer) return;
+    final dx = _dragDx;
+    final dy = _dragDy;
+    _trackPointer = null;
+    if (_swipeHandled || _zoomed) return;
+    // 横向位移要明显大于纵向，避免轻微斜拖就翻页。
+    if (dx.abs() < 60 || dx.abs() <= dy.abs()) return;
+    _swipeHandled = true;
+    _go(dx < 0 ? 1 : -1);
+  }
+
   Future<void> _showActions() async {
     final url = widget.urls[_index];
     final action = await showAdaptiveActionSheet<String>(
@@ -110,6 +147,12 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
               : tr('image.save_image'),
           icon: Icons.download_outlined,
         ),
+        if (!AppPlatform.isMobile)
+          AdaptiveSheetAction(
+            value: 'saveAs',
+            label: tr('image.save_as'),
+            icon: Icons.save_alt,
+          ),
         AdaptiveSheetAction(
           value: 'share',
           label: tr('image.share_image'),
@@ -126,6 +169,8 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
     switch (action) {
       case 'save':
         await _save(url);
+      case 'saveAs':
+        await _saveAs(url);
       case 'share':
         await _share(url);
       case 'copy':
@@ -134,23 +179,46 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
   }
 
   Future<void> _save(String url) async {
+    await _saveWith(url, as: false);
+  }
+
+  Future<void> _saveAs(String url) async {
+    await _saveWith(url, as: true);
+  }
+
+  Future<void> _saveWith(String url, {required bool as}) async {
     final bytes = await _load(url);
     if (!mounted) return;
     if (bytes == null) {
       _snack(tr('image.download_failed'));
       return;
     }
-    final result = await saveImageBytes(bytes, sourceUrl: url);
+    final result = as
+        ? await saveImageBytesAs(bytes, sourceUrl: url)
+        : await saveImageBytes(bytes, sourceUrl: url);
     if (!mounted) return;
     if (result == null) {
       _snack(tr('image.save_failed'));
       return;
     }
+    // 用户在另存为里点了取消：不提示成功也不提示失败。
+    if (result.cancelled) return;
+    if (result.target == ImageSaveTarget.gallery) {
+      _snack(tr('image.saved_gallery'));
+      return;
+    }
     _snack(
-      result.target == ImageSaveTarget.gallery
-          ? tr('image.saved_gallery')
-          : trf('image.saved_to_path', [result.path]),
+      trf('image.saved_to_path', [result.path]),
+      actionLabel: tr('image.open_folder'),
+      onAction: () => _openFolder(result.path),
     );
+  }
+
+  /// 用系统文件管理器打开保存位置，方便用户在隐藏的应用数据目录里找到文件。
+  Future<void> _openFolder(String filePath) async {
+    try {
+      await launchUrl(Uri.directory(p.dirname(filePath)));
+    } catch (_) {}
   }
 
   Future<void> _share(String url) async {
@@ -182,11 +250,20 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
     _snack(message ?? tr('ui.copied'));
   }
 
-  void _snack(String message) {
+  void _snack(
+    String message, {
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        action: actionLabel == null || onAction == null
+            ? null
+            : SnackBarAction(label: actionLabel, onPressed: onAction),
+      ));
   }
 
   @override
@@ -204,30 +281,53 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
           backgroundColor: Colors.black,
           body: Stack(
             children: [
-              PageView.builder(
-                controller: _controller,
-                itemCount: _count,
-                physics: _zoomed
-                    ? const NeverScrollableScrollPhysics()
-                    : const PageScrollPhysics(),
-                onPageChanged: (value) => setState(() {
-                  _index = value;
-                  _zoomed = false;
-                }),
-                itemBuilder: (context, index) => _GalleryPage(
-                  url: widget.urls[index],
-                  loader: _load,
-                  onTap: _toggleChrome,
-                  onLongPress: _showActions,
-                  onZoomChanged: (value) {
-                    if (_zoomed != value) setState(() => _zoomed = value);
-                  },
+              // 翻页由外层 Listener 的横向滑动判定驱动，PageView 本身不接管手势。
+              Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: _onPointerDown,
+                onPointerMove: _onPointerMove,
+                onPointerUp: _onPointerUp,
+                onPointerCancel: _onPointerUp,
+                child: PageView.builder(
+                  controller: _controller,
+                  itemCount: _count,
+                  physics: const NeverScrollableScrollPhysics(),
+                  onPageChanged: (value) => setState(() {
+                    _index = value;
+                    _zoomed = false;
+                  }),
+                  itemBuilder: (context, index) => _GalleryPage(
+                    url: widget.urls[index],
+                    loader: _load,
+                    onTap: _toggleChrome,
+                    onLongPress: _showActions,
+                    onZoomChanged: (value) {
+                      if (_zoomed != value) setState(() => _zoomed = value);
+                    },
+                  ),
                 ),
               ),
+              // 桌面端加左右箭头：鼠标拖拽在部分设备上不直观，箭头作为明确入口。
+              if (AppPlatform.isDesktop && _count > 1)
+                IgnorePointer(
+                  ignoring: !_chrome,
+                  child: AnimatedOpacity(
+                    key: const ValueKey('gallery-arrows'),
+                    opacity: _chrome ? 1 : 0,
+                    duration: const Duration(milliseconds: 160),
+                    child: _DesktopArrows(
+                      canPrev: _index > 0,
+                      canNext: _index < _count - 1,
+                      onPrev: () => _go(-1),
+                      onNext: () => _go(1),
+                    ),
+                  ),
+                ),
               // 顶部只有关闭和计数，点一下全隐藏，保持"只有图"的观感。
               IgnorePointer(
                 ignoring: !_chrome,
                 child: AnimatedOpacity(
+                  key: const ValueKey('gallery-top-bar'),
                   opacity: _chrome ? 1 : 0,
                   duration: const Duration(milliseconds: 160),
                   child: _TopBar(
@@ -238,6 +338,87 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DesktopArrows extends StatelessWidget {
+  final bool canPrev;
+  final bool canNext;
+  final VoidCallback onPrev;
+  final VoidCallback onNext;
+
+  const _DesktopArrows({
+    required this.canPrev,
+    required this.canNext,
+    required this.onPrev,
+    required this.onNext,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: _ArrowButton(
+              icon: Icons.chevron_left,
+              tooltip: tr('ui.previous'),
+              onPressed: canPrev ? onPrev : null,
+            ),
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: _ArrowButton(
+              icon: Icons.chevron_right,
+              tooltip: tr('ui.next'),
+              onPressed: canNext ? onNext : null,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ArrowButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  const _ArrowButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.black38,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: Icon(
+              icon,
+              size: 26,
+              color: enabled ? Colors.white : Colors.white24,
+            ),
           ),
         ),
       ),
@@ -390,55 +571,61 @@ class _GalleryPageState extends State<_GalleryPage> {
       onLongPress: widget.onLongPress,
       onDoubleTapDown: (details) => _doubleTapAt = details.localPosition,
       onDoubleTap: _toggleZoom,
-      child: InteractiveViewer(
-        transformationController: _transform,
-        minScale: 1,
-        maxScale: 4,
-        // 未放大时把水平拖动让给 PageView 翻页，放大后才允许拖动图片。
-        panEnabled: _zoomed,
-        child: Center(
-          child: FutureBuilder<Uint8List?>(
-            future: _bytes,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white38,
-                  ),
-                );
-              }
-              final bytes = snapshot.data;
-              if (bytes == null) {
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.broken_image_outlined,
-                      size: 34,
-                      color: Colors.white30,
+      // 未放大时用 IgnorePointer 屏蔽 InteractiveViewer 的手势：
+      // 它的 scale 手势识别器会赢下竞技场，导致 PageView 永远收不到拖动
+      // （鼠标和触摸都一样），翻页就彻底失效了。放大后（双击进入）再打开。
+      child: IgnorePointer(
+        ignoring: !_zoomed,
+        child: InteractiveViewer(
+          transformationController: _transform,
+          minScale: 1,
+          maxScale: 4,
+          // 未放大时把水平拖动让给 PageView 翻页，放大后才允许拖动图片。
+          panEnabled: _zoomed,
+          child: Center(
+            child: FutureBuilder<Uint8List?>(
+              future: _bytes,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white38,
                     ),
-                    const SizedBox(height: 10),
-                    Text(
-                      tr('image.download_failed'),
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: Colors.white54,
+                  );
+                }
+                final bytes = snapshot.data;
+                if (bytes == null) {
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.broken_image_outlined,
+                        size: 34,
+                        color: Colors.white30,
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 10),
+                      Text(
+                        tr('image.download_failed'),
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: Colors.white54,
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                return Image.memory(
+                  bytes,
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                  // 手机上的超长图按 2048 宽解码，避免原图直接吃光内存。
+                  cacheWidth: 2048,
                 );
-              }
-              return Image.memory(
-                bytes,
-                fit: BoxFit.contain,
-                gaplessPlayback: true,
-                // 手机上的超长图按 2048 宽解码，避免原图直接吃光内存。
-                cacheWidth: 2048,
-              );
-            },
+              },
+            ),
           ),
         ),
       ),

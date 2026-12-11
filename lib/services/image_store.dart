@@ -20,11 +20,22 @@ class ImageSaveResult {
   /// 写入相册时为空字符串；桌面端是最终落盘的绝对路径。
   final String path;
 
+  /// 用户在「另存为」里点了取消：既不算成功也不算失败，调用方不要弹提示。
+  final bool cancelled;
+
   const ImageSaveResult.gallery()
     : target = ImageSaveTarget.gallery,
-      path = '';
+      path = '',
+      cancelled = false;
 
-  const ImageSaveResult.file(this.path) : target = ImageSaveTarget.file;
+  const ImageSaveResult.file(this.path)
+    : target = ImageSaveTarget.file,
+      cancelled = false;
+
+  const ImageSaveResult.cancelled()
+    : target = ImageSaveTarget.file,
+      path = '',
+      cancelled = true;
 }
 
 /// 读取一张网络图片的字节：离线仓库 → 图片缓存 → 网络，逐级回退。
@@ -52,10 +63,32 @@ Future<Uint8List?> loadImageBytes(String url) async {
   return null;
 }
 
-/// 把图片存到设备上：手机直接进系统相册，桌面弹「另存为」。
+/// 桌面端「保存图片」的固定落点：应用数据目录下的 images/。
 ///
-/// 桌面端取消另存为时回退到下载目录，保证点过一次之后确实拿到一份文件；
-/// 两条路都失败才返回 null。
+/// 这里是各平台用户数据目录（Linux `~/.local/share/<app>`、macOS
+/// `~/Library/Application Support/<bundle id>`、Windows `%APPDATA%\<app>`），
+/// 不需要任何额外权限，也不会像 Downloads / Desktop 那样触发 macOS 的 TCC 授权。
+Future<Directory?> imageSaveDirectory() async {
+  try {
+    final base = await getApplicationSupportDirectory();
+    final dir = Directory(p.join(base.path, 'images'));
+    await dir.create(recursive: true);
+    return dir;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// 可读、可排序的文件名：deer_img_20261211_143205.png
+String imageFileName(String sourceUrl, {DateTime? now}) {
+  final t = now ?? DateTime.now();
+  String two(int v) => v.toString().padLeft(2, '0');
+  final stamp = '${t.year}${two(t.month)}${two(t.day)}_'
+      '${two(t.hour)}${two(t.minute)}${two(t.second)}';
+  return 'deer_img_$stamp${guessImageExt(sourceUrl)}';
+}
+
+/// 默认保存：手机进系统相册，桌面写入 [imageSaveDirectory]，不弹任何对话框。
 Future<ImageSaveResult?> saveImageBytes(
   Uint8List bytes, {
   required String sourceUrl,
@@ -71,8 +104,30 @@ Future<ImageSaveResult?> saveImageBytes(
     }
   }
 
+  final dir = await imageSaveDirectory();
+  if (dir == null) return null;
+  final saved = p.join(dir.path, imageFileName(sourceUrl));
+  try {
+    await File(saved).writeAsBytes(bytes);
+  } catch (_) {
+    return null;
+  }
+  return ImageSaveResult.file(saved);
+}
+
+/// 「另存为…」：桌面弹文件选择器让用户挑位置；取消返回
+/// [ImageSaveResult.cancelled]；选择器本身不可用时回退到默认目录。
+/// 移动端没有另存为的概念，等同于 [saveImageBytes]。
+Future<ImageSaveResult?> saveImageBytesAs(
+  Uint8List bytes, {
+  required String sourceUrl,
+}) async {
+  if (Platform.isAndroid || Platform.isIOS) {
+    return saveImageBytes(bytes, sourceUrl: sourceUrl);
+  }
+
   final ext = guessImageExt(sourceUrl);
-  final fileName = '$base$ext';
+  final fileName = imageFileName(sourceUrl);
   Uri? target;
   try {
     target = await FilePicker.saveFile(
@@ -82,22 +137,13 @@ Future<ImageSaveResult?> saveImageBytes(
       dialogTitle: fileName,
     );
   } catch (_) {
-    target = null;
+    // 选择器不可用（缺少 portal 等）时退回固定目录，保证还是能存下来。
+    return saveImageBytes(bytes, sourceUrl: sourceUrl);
   }
-  if (target != null) {
-    return ImageSaveResult.file(
-      target.scheme == 'file' ? target.toFilePath() : target.path,
-    );
-  }
-  final dir = await _targetDir();
-  if (dir == null) return null;
-  final saved = p.join(dir, fileName);
-  try {
-    await File(saved).writeAsBytes(bytes);
-  } catch (_) {
-    return null;
-  }
-  return ImageSaveResult.file(saved);
+  if (target == null) return const ImageSaveResult.cancelled();
+  return ImageSaveResult.file(
+    target.scheme == 'file' ? target.toFilePath() : target.path,
+  );
 }
 
 /// 按 URL 后缀猜扩展名；猜不出时按 PNG 处理。
@@ -115,17 +161,4 @@ String guessImageExt(String url) {
     }
   }
   return '.png';
-}
-
-Future<String?> _targetDir() async {
-  try {
-    final dir = await getDownloadsDirectory();
-    if (dir != null) return dir.path;
-  } catch (_) {}
-  try {
-    final dir = await getApplicationDocumentsDirectory();
-    return dir.path;
-  } catch (_) {
-    return null;
-  }
 }

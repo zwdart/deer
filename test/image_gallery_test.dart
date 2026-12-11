@@ -1,8 +1,10 @@
 import 'dart:convert';
 
+import 'package:deer/services/image_store.dart';
 import 'package:deer/ui/screens/image_gallery_screen.dart';
 import 'package:deer/ui/theme.dart';
 import 'package:deer/ui/widgets/rss_html_body.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,8 +38,8 @@ Future<void> _pumpGallery(
   await tester.pumpAndSettle();
 }
 
-AnimatedOpacity _topBar(WidgetTester tester) =>
-    tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity));
+AnimatedOpacity _topBar(WidgetTester tester) => tester
+    .widget<AnimatedOpacity>(find.byKey(const ValueKey('gallery-top-bar')));
 
 void main() {
   testWidgets('全屏看图显示当前张数与总张数，左右滑动切换', (tester) async {
@@ -55,10 +57,53 @@ void main() {
     expect(find.text('1 / 3'), findsOneWidget);
   });
 
+  testWidgets('桌面端可以用鼠标拖动切换上一张 / 下一张', (tester) async {
+    await _pumpGallery(tester);
+
+    final center = tester.getCenter(find.byType(PageView));
+    final drag = await tester.startGesture(
+      center,
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveBy(const Offset(-260, 0));
+    await tester.pump();
+    await drag.moveBy(const Offset(-260, 0));
+    await tester.pump();
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 3'), findsOneWidget);
+
+    final back = await tester.startGesture(
+      center,
+      kind: PointerDeviceKind.mouse,
+    );
+    await back.moveBy(const Offset(260, 0));
+    await tester.pump();
+    await back.moveBy(const Offset(260, 0));
+    await tester.pump();
+    await back.up();
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 3'), findsOneWidget);
+  });
+
+  testWidgets('桌面端左右箭头可以切换上一张 / 下一张', (tester) async {
+    await _pumpGallery(tester);
+
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 3'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.chevron_left));
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 3'), findsOneWidget);
+  });
+
   testWidgets('只有一张图时不显示张数', (tester) async {
     await _pumpGallery(tester, count: 1);
 
-    expect(find.byType(AnimatedOpacity), findsOneWidget);
+    expect(find.byKey(const ValueKey('gallery-top-bar')), findsOneWidget);
+    // 单张图时桌面端的左右箭头也不显示。
+    expect(find.byKey(const ValueKey('gallery-arrows')), findsNothing);
     expect(find.textContaining(' / '), findsNothing);
   });
 
@@ -80,21 +125,22 @@ void main() {
   testWidgets('双击放大后锁住翻页，避免拖动图片时误翻页', (tester) async {
     await _pumpGallery(tester);
 
-    expect(
-      tester.widget<PageView>(find.byType(PageView)).physics,
-      isA<PageScrollPhysics>(),
-    );
-
     final center = tester.getCenter(find.byType(PageView));
     await tester.tapAt(center);
     await tester.pump(const Duration(milliseconds: 60));
     await tester.tapAt(center);
     await tester.pumpAndSettle();
 
-    expect(
-      tester.widget<PageView>(find.byType(PageView)).physics,
-      isA<NeverScrollableScrollPhysics>(),
+    // 放大后横向拖动是平移图片，不应该翻页。
+    final drag = await tester.startGesture(
+      center,
+      kind: PointerDeviceKind.mouse,
     );
+    await drag.moveBy(const Offset(-300, 0));
+    await tester.pump();
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 3'), findsOneWidget);
   });
 
   testWidgets('长按弹出操作菜单：保存、分享、复制链接', (tester) async {
@@ -135,6 +181,18 @@ void main() {
       'https://img.test/1.png',
     );
     expect(find.text('已复制'), findsOneWidget);
+  });
+
+  test('默认保存文件名：可读时间戳 + 原图扩展名', () {
+    final now = DateTime(2026, 12, 11, 14, 32, 5);
+    expect(
+      imageFileName('https://img.test/a.png', now: now),
+      'deer_img_20261211_143205.png',
+    );
+    expect(
+      imageFileName('https://img.test/no-ext', now: now),
+      'deer_img_20261211_143205.png',
+    );
   });
 
   test('看图序列：封面图优先、正文图按顺序接上、按 URL 去重', () {
