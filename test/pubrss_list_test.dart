@@ -40,7 +40,7 @@ void main() {
     const key = 'ak-test';
     const secret = 'sk-test';
 
-    test('路径 /pubrss、q 与分页参数、签名为 pubrss 末段', () async {
+    test('路径 /pubrss、q/category 与分页参数、签名为 pubrss 末段', () async {
       Uri? captured;
       Map<String, String>? headers;
       final client = MockClient((request) async {
@@ -68,6 +68,11 @@ void main() {
               'page': 2,
               'size': 60,
               'totalPages': 3,
+              'categories': [
+                {'name': '科技', 'count': 42},
+                {'name': '财经', 'count': 31},
+                {'name': '', 'count': 5}, // 空分类被客户端忽略
+              ],
             },
           }),
           200,
@@ -80,16 +85,19 @@ void main() {
         appSecret: secret,
         baseUrl: 'https://example.test/',
         httpClient: client,
-      ).fetchSources(search: '虎嗅', page: 2, size: 60);
+      ).fetchSources(search: '虎嗅', category: '科技', page: 2, size: 60);
 
       expect(captured!.path, '/open/v1/pubrss');
       expect(captured!.queryParameters['q'], '虎嗅');
+      expect(captured!.queryParameters['category'], '科技');
       expect(captured!.queryParameters['page'], '2');
       expect(captured!.queryParameters['size'], '60');
       expect(result.items.single.url, 'https://rss.huxiu.com/');
       expect(result.total, 128);
       expect(result.page, 2);
       expect(result.totalPages, 3);
+      expect(result.categories.map((f) => f.name), ['科技', '财经']);
+      expect(result.categories.first.count, 42);
 
       // 复算签名：payload = GET + pubrss + key + ts + secret + nonce
       final ts = headers!['X-Timestamp']!;
@@ -117,10 +125,12 @@ void main() {
         appSecret: secret,
         baseUrl: 'https://example.test',
         httpClient: client,
-      ).fetchSources(size: 500);
+      ).fetchSources(size: 500, category: '   ');
       expect(captured!.queryParameters.containsKey('q'), isFalse);
+      expect(captured!.queryParameters.containsKey('category'), isFalse);
       expect(captured!.queryParameters['size'], '60');
       expect(result.items, isEmpty);
+      expect(result.categories, isEmpty); // 老服务端/无 categories 时兼容
     });
   });
 }

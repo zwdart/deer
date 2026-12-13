@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:deer/core/paths.dart';
 import 'package:deer/core/rss_models.dart';
 import 'package:deer/core/rss_settings.dart';
+import 'package:deer/state/discovery_feed_state.dart';
 import 'package:deer/state/home_view_model.dart';
 import 'package:deer/state/rss_controller.dart';
 import 'package:deer/ui/dialogs/rss_dialogs.dart'
@@ -27,12 +28,29 @@ class _FakeRssController extends RssController {
   int? movedFolderId;
   Set<int> movedIds = {};
 
+  // 「查看」按需同步的可控结果。
+  int syncOneCalls = 0;
+  int? syncedFeedId;
+  int syncOneResult = 0;
+  String? syncOneError;
+
   @override
   Future<FeedSource?> addFeed(String url, {String title = ''}) async {
     final feed = FeedSource(id: _nextId++, title: title, url: url);
     feeds = [...feeds, feed];
     notifyListeners();
     return feed;
+  }
+
+  @override
+  Future<int> syncOne(int feedId) async {
+    syncOneCalls++;
+    syncedFeedId = feedId;
+    if (syncOneError != null) {
+      error = syncOneError;
+      notifyListeners();
+    }
+    return syncOneResult;
   }
 
   @override
@@ -70,14 +88,22 @@ AppPaths _testPaths() {
   return AppPaths()..dataDir = dir.path;
 }
 
-Future<void> _pumpScreen(WidgetTester tester, RssController rss) async {
+Future<HomeViewModel> _pumpScreen(
+  WidgetTester tester,
+  RssController rss,
+) async {
   tester.view.physicalSize = const Size(1280, 2600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+  final home = HomeViewModel();
+  addTearDown(home.dispose);
 
   await tester.pumpWidget(
-    ChangeNotifierProvider<RssController>.value(
-      value: rss,
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<RssController>.value(value: rss),
+        ChangeNotifierProvider<HomeViewModel>.value(value: home),
+      ],
       child: MaterialApp(
         theme: buildAppTheme(
           brightness: Brightness.light,
@@ -89,6 +115,7 @@ Future<void> _pumpScreen(WidgetTester tester, RssController rss) async {
   );
   // 首次加载会请求公共源接口；测试环境 HTTP 立即失败，回退到本地精选。
   await tester.pumpAndSettle();
+  return home;
 }
 
 Finder _dialogText(String text) =>
@@ -166,7 +193,7 @@ void main() {
     );
   });
 
-  testWidgets('点卡片打开详情弹框，信息可复制', (tester) async {
+  testWidgets('点卡片打开详情弹框，地址可检测、信息不再有复制图标', (tester) async {
     final rss = _FakeRssController(_testPaths());
     await _pumpScreen(tester, rss);
 
@@ -182,7 +209,11 @@ void main() {
     expect(_dialogText(feed.url), findsOneWidget);
     expect(
       find.descendant(of: find.byType(Dialog), matching: find.byTooltip('复制')),
-      findsWidgets,
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: find.byType(Dialog), matching: find.byTooltip('检测')),
+      findsOneWidget,
     );
   });
 
@@ -283,7 +314,7 @@ void main() {
     expect(find.text('已移到「科技」'), findsOneWidget);
   });
 
-  testWidgets('详情弹框底部没有多余的关闭、查看按钮', (tester) async {
+  testWidgets('详情弹框已订阅源提供「查看」与「取消订阅」', (tester) async {
     final rss = _FakeRssController(_testPaths());
     final feed = RssController.recommended[1];
     await rss.addFeed(feed.url, title: feed.name);
@@ -296,9 +327,68 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(_dialogText('关闭'), findsNothing);
-    expect(_dialogText('查看'), findsNothing);
-    // 已订阅的源只保留取消订阅。
+    expect(_dialogText('查看'), findsOneWidget);
     expect(_dialogText('取消订阅'), findsOneWidget);
+  });
+
+  testWidgets('「查看」拉到文章后提示数量并跳到该源信息流', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    final feed = RssController.recommended[1];
+    await rss.addFeed(feed.url, title: feed.name);
+    rss.syncOneResult = 3;
+    final home = await _pumpScreen(tester, rss);
+
+    await tester.tap(find.text(feed.name));
+    await tester.pumpAndSettle();
+    await tester.tap(_dialogText('查看'));
+    await tester.pumpAndSettle();
+
+    expect(rss.syncOneCalls, 1);
+    expect(rss.syncedFeedId, rss.feeds.single.id);
+    expect(rss.scope, RssScope.feed);
+    expect(rss.scopeFeedId, rss.feeds.single.id);
+    expect(home.index, 0);
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('已拉取 3 篇文章'), findsOneWidget);
+  });
+
+  testWidgets('「查看」无新文章时静默跳转，不弹提示', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    final feed = RssController.recommended[1];
+    await rss.addFeed(feed.url, title: feed.name);
+    rss.syncOneResult = 0;
+    await _pumpScreen(tester, rss);
+
+    await tester.tap(find.text(feed.name));
+    await tester.pumpAndSettle();
+    await tester.tap(_dialogText('查看'));
+    await tester.pumpAndSettle();
+
+    expect(rss.syncOneCalls, 1);
+    expect(rss.scope, RssScope.feed);
+    expect(rss.scopeFeedId, rss.feeds.single.id);
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('本次没有拉取到新文章'), findsNothing);
+    expect(find.text('已拉取 0 篇文章'), findsNothing);
+  });
+
+  testWidgets('「查看」拉取失败时提示原因，留在弹框不跳转', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    final feed = RssController.recommended[1];
+    await rss.addFeed(feed.url, title: feed.name);
+    rss.syncOneError = '网络连接超时';
+    await _pumpScreen(tester, rss);
+
+    await tester.tap(find.text(feed.name));
+    await tester.pumpAndSettle();
+    await tester.tap(_dialogText('查看'));
+    await tester.pumpAndSettle();
+
+    expect(rss.syncOneCalls, 1);
+    expect(rss.scope, RssScope.all);
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.text('同步失败：网络连接超时'), findsOneWidget);
+    expect(rss.error, isNull);
   });
 
   testWidgets('窄屏下详情弹框底部按钮不溢出', (tester) async {
@@ -316,6 +406,40 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(_dialogText(feed.url), findsOneWidget);
     expect(_dialogText('取消订阅'), findsOneWidget);
+  });
+
+  testWidgets('小屏下检测结果展开后弹框限高、头部与底部按钮仍可见', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    final feed = RssController.recommended[1];
+    await rss.addFeed(feed.url, title: feed.name);
+
+    // 极小的屏幕：内容（含检测结果面板）必然超过弹框高度上限。
+    await _pumpFeedsScreen(tester, rss, size: const Size(360, 300));
+
+    await tester.tap(find.byTooltip('订阅源操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('订阅源详情'));
+    await tester.pumpAndSettle();
+
+    // 展开检测结果面板（测试环境网络失败，面板显示失败原因与重试）。
+    await tester.tap(
+      find.descendant(of: find.byType(Dialog), matching: find.byTooltip('检测')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+
+    // 头部主操作与底部次操作都固定：即使中间内容很长，两者仍在屏幕内，
+    // 且间距被压缩在受限的弹框高度里，而不是被内容顶出屏幕。
+    expect(_dialogText('查看'), findsOneWidget);
+    expect(_dialogText('取消订阅'), findsOneWidget);
+    final head = tester.getRect(_dialogText('查看'));
+    final foot = tester.getRect(_dialogText('取消订阅'));
+    expect(head.top, greaterThanOrEqualTo(0));
+    expect(head.bottom, lessThanOrEqualTo(300));
+    expect(foot.top, greaterThanOrEqualTo(0));
+    expect(foot.bottom, lessThanOrEqualTo(300));
+    expect(foot.top - head.bottom, lessThan(220));
   });
 
   testWidgets('订阅卡片支持批量选择并移到文件夹', (tester) async {
@@ -371,6 +495,18 @@ void main() {
     expect(find.byTooltip('批量选择'), findsNothing);
   });
 
+  testWidgets('添加订阅源表单提供地址检测入口', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    await _pumpFeedsScreen(tester, rss);
+
+    await tester.tap(find.text('添加订阅源'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('添加并订阅'), findsOneWidget);
+    expect(find.byTooltip('检测'), findsOneWidget);
+    expect(find.byTooltip('复制'), findsNothing);
+  });
+
   testWidgets('右上角固定三个按钮：搜索、扫一扫、说明', (tester) async {
     final rss = _FakeRssController(_testPaths());
     await _pumpScreen(tester, rss);
@@ -379,10 +515,7 @@ void main() {
     expect(find.byTooltip('扫一扫'), findsOneWidget);
     // 说明是顶栏第三个图标，列表底部不再有文字按钮。
     expect(find.byTooltip('精选订阅源'), findsOneWidget);
-    expect(
-      find.widgetWithText(TextButton, '精选订阅源'),
-      findsNothing,
-    );
+    expect(find.widgetWithText(TextButton, '精选订阅源'), findsNothing);
     // 翻页只走列表底部的「加载更多」，顶栏不再有「换一批」。
     expect(find.byTooltip('换一批'), findsNothing);
     expect(find.byIcon(Icons.refresh), findsNothing);
@@ -408,18 +541,12 @@ void main() {
     expect(_dialogText('精选订阅源'), findsOneWidget);
     expect(_dialogText('管理员维护的公共 RSS 源池'), findsOneWidget);
     // 接口不可用时走本地兜底：只展示三条要点，不再展示规模数字卡。
-    expect(
-      _dialogText('按分类浏览，滚到底点「加载更多」继续看下一页。'),
-      findsOneWidget,
-    );
+    expect(_dialogText('按分类浏览，滚到底点「加载更多」继续看下一页。'), findsOneWidget);
     expect(_dialogText('点击卡片查看详情，订阅与退订都在详情里完成。'), findsOneWidget);
     expect(_dialogText('订阅和内容只保存在这台设备上，不会上传。'), findsOneWidget);
     // 末尾只有两个方块图标按钮：复制链接、打开浏览器。
     expect(_dialogText('网页版完整列表'), findsNothing);
-    expect(
-      _dialogText('${rss.settings.pubrssBaseUrl}/pubrss'),
-      findsNothing,
-    );
+    expect(_dialogText('${rss.settings.pubrssBaseUrl}/pubrss'), findsNothing);
     expect(find.byTooltip('复制链接'), findsOneWidget);
     expect(find.byTooltip('在浏览器中打开'), findsOneWidget);
     expect(_dialogText('${RssController.recommended.length}'), findsNothing);
@@ -509,8 +636,7 @@ void main() {
   });
 
   test('加载更多追加时按 url 去重', () {
-    RecommendedFeed feed(String name, String url) =>
-        RecommendedFeed(name, url);
+    RecommendedFeed feed(String name, String url) => RecommendedFeed(name, url);
     final existing = [
       feed('A', 'https://a.com/feed'),
       feed('B', 'https://b.com/feed'),

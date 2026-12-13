@@ -6,25 +6,13 @@ import 'package:provider/provider.dart';
 import '../../core/i18n.dart';
 import '../../core/rss_models.dart';
 import '../../rss/pubrss_client.dart';
+import '../../state/discovery_feed_state.dart';
 import '../../state/rss_controller.dart';
 import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
 import '../dialogs/rss_dialogs.dart'
     show scanFeedFromQr, showCuratedIntroDialog, showFeedDetailsDialog;
 import '../theme.dart';
-
-/// 「加载更多」的追加：把新一页并入已有列表，按 url 去重（保留先出现的）。
-List<RecommendedFeed> appendFeeds(
-  List<RecommendedFeed> existing,
-  Iterable<RecommendedFeed> incoming,
-) {
-  final merged = List<RecommendedFeed>.of(existing);
-  final seen = existing.map((e) => e.url).toSet();
-  for (final feed in incoming) {
-    if (seen.add(feed.url)) merged.add(feed);
-  }
-  return merged;
-}
 
 /// 「推荐」菜单：优先从服务端公共池拉一批 RSS/Atom 订阅源，离线时用本地精选兜底。
 /// 顶部介绍信息改为 AppBar 上的「说明」按钮点击弹框，不再常驻。
@@ -36,23 +24,13 @@ class RecommendedFeedsScreen extends StatefulWidget {
 }
 
 class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
-  /// 每页条数：小批次滚动追加，避免一次铺满 60 张卡片。
-  static const int _pageSize = 12;
-
-  String? _category;
   final Set<String> _busy = {};
 
-  // 状态机：loading（首次/搜索）、loadingMore（滚动追加）、offline（回退本地）
-  bool _loading = true;
-  bool _loadingMore = false;
-  bool _offlineFallback = false;
-  final List<RecommendedFeed> _items = [];
+  /// 查询状态机：全部 / 分类 / 搜索统一为一次 [PubrssQuery]，
+  /// 分类标签来自服务端分面，切换分类不会塌陷。
+  final DiscoveryFeedState _feed = DiscoveryFeedState();
 
-  // 分页：接口稳定排序，记录已加载到的页与总页数，翻页只靠「加载更多」逐页追加。
-  int _page = 1;
-  int _totalPages = 1;
-
-  // 搜索：展开后 350ms 防抖请求服务端 q；空词时回到全量目录。
+  // 搜索：展开后 350ms 防抖请求服务端 q；空词时回到当前分类的全部。
   bool _searching = false;
   final TextEditingController _search = TextEditingController();
   Timer? _searchDebounce;
@@ -87,7 +65,7 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _fetch(_feed.query);
   }
 
   @override
@@ -97,25 +75,9 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
     super.dispose();
   }
 
-  /// [keyword] 为空时拉取服务端目录；非空时走 `q` 参数过滤。
-  /// [page] 省略时回到第 1 页；[append] 为 true 时把该页追加到列表末尾（加载更多）。
-  /// 搜索 / 重试都是替换列表，只有「加载更多」追加。
-  Future<void> _load({
-    String? keyword,
-    int? page,
-    bool append = false,
-  }) async {
-    final word = (keyword ?? _search.text).trim();
-    final targetPage = page ?? 1;
-    setState(() {
-      if (append) {
-        _loadingMore = true;
-      } else {
-        _loading = true;
-        // 结果集变了，旧分类可能不存在，回到全部避免误显示空列表。
-        _category = null;
-      }
-    });
+  /// 按给定查询发一次请求。[append] 由调用方在变更状态机后决定：
+  /// 换分类 / 搜索 / 重试都是替换，只有「加载更多」追加。
+  Future<void> _fetch(PubrssQuery target, {bool append = false}) async {
     try {
       final settings = context.read<RssController>().settings;
       final result = await PubrssClient(
@@ -123,85 +85,53 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
         appSecret: settings.appSecret,
         baseUrl: settings.pubrssBaseUrl,
       ).fetchSources(
-        search: word.isEmpty ? null : word,
-        page: targetPage,
-        size: _pageSize,
+        search: target.search.isEmpty ? null : target.search,
+        category: target.category.isEmpty ? null : target.category,
+        page: target.page,
+        size: target.size,
       );
       if (!mounted) return;
       setState(() {
-        if (append) {
-          // 按 url 去重，避免服务端数据变动时重复卡片。
-          final merged = appendFeeds(_items, result.items);
-          _items
-            ..clear()
-            ..addAll(merged);
-        } else {
-          _items
-            ..clear()
-            ..addAll(result.items);
-        }
-        _page = result.page ?? targetPage;
-        _totalPages = result.totalPages ?? 1;
-        _introTitle = result.introTitle;
-        _introBody = result.introBody;
-        _offlineFallback = false;
-        _loading = false;
-        _loadingMore = false;
+        _feed.applySuccess(result, forQuery: target, append: append);
+        if (result.introTitle != null) _introTitle = result.introTitle;
+        if (result.introBody != null) _introBody = result.introBody;
       });
     } catch (_) {
       if (!mounted) return;
-      // 离线兜底也按关键词过滤，保证搜索在无网时仍有意义。
-      // 追加失败时保留已加载的列表，只收起 loading。
       setState(() {
-        if (!append) {
-          _items
-            ..clear()
-            ..addAll(_filterLocal(word));
-          _page = 1;
-          _totalPages = 1;
-        }
-        _introTitle = null;
-        _introBody = null;
-        _offlineFallback = true;
-        _loading = false;
-        _loadingMore = false;
+        _feed.applyFailure(
+          forQuery: target,
+          append: append,
+          catalog: RssController.recommended,
+        );
       });
     }
+  }
+
+  void _selectCategory(String? name) {
+    // 点当前分类 = 取消筛选，回到全部。
+    final target = _feed.chooseCategory(
+      (name != null && name == _feed.query.category) ? '' : name,
+    );
+    setState(() {});
+    _fetch(target);
   }
 
   /// 加载更多：把下一页追加到列表末尾；到末页后按钮自动消失。
   void _loadMore() {
-    if (_loading || _loadingMore || _offlineFallback) return;
-    if (_page >= _totalPages) return;
-    _load(page: _page + 1, append: true);
-  }
-
-  /// 本地精选的兜底搜索：名称 / 地址 / 域名 / 描述 / 分类。
-  List<RecommendedFeed> _filterLocal(String word) {
-    final q = word.toLowerCase();
-    if (q.isEmpty) return RssController.recommended;
-    return RssController.recommended.where((f) {
-      return [
-        f.name,
-        f.url,
-        f.host,
-        f.description,
-        f.category,
-      ].any((field) => field.toLowerCase().contains(q));
-    }).toList();
+    final target = _feed.loadMore();
+    if (target == null) return;
+    setState(() {});
+    _fetch(target, append: true);
   }
 
   void _onSearchChanged(String value) {
     _searchDebounce?.cancel();
-    if (value.trim().isEmpty) {
-      // 清空后回到目录第一页，避免留着上一次的搜索结果。
-      _searchDebounce = Timer(const Duration(milliseconds: 350), () {
-        if (mounted) _load(keyword: '');
-      });
-      return;
-    }
     _searchDebounce = Timer(const Duration(milliseconds: 350), () {
-      if (mounted) _load(keyword: value);
+      if (!mounted) return;
+      final target = _feed.chooseSearch(value);
+      setState(() {});
+      _fetch(target);
     });
   }
 
@@ -210,20 +140,12 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
       _searchDebounce?.cancel();
       _search.clear();
       setState(() => _searching = false);
-      _load(keyword: '');
+      final target = _feed.chooseSearch('');
+      _fetch(target);
     } else {
       setState(() => _searching = true);
     }
   }
-
-  Set<String> get _categories => {
-    for (final f in _items)
-      if (f.category.isNotEmpty) f.category,
-  };
-
-  List<RecommendedFeed> get _visible => _category == null
-      ? _items
-      : _items.where((f) => f.category == _category).toList();
 
   void _showIntro() {
     showCuratedIntroDialog(
@@ -291,7 +213,9 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                         onPressed: () {
                           _search.clear();
                           _searchDebounce?.cancel();
-                          _load(keyword: '');
+                          final target = _feed.chooseSearch('');
+                          setState(() {});
+                          _fetch(target);
                         },
                       ),
                     ),
@@ -307,7 +231,7 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
             slivers: [
               const SliverToBoxAdapter(child: SizedBox(height: 12)),
               // loading 指示 + 离线/错误 banner
-              if (_offlineFallback)
+              if (_feed.offline)
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   sliver: SliverToBoxAdapter(
@@ -331,7 +255,7 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                             ),
                           ),
                           TextButton(
-                            onPressed: () => _load(),
+                            onPressed: () => _fetch(_feed.reload()),
                             child: Text(tr('rss.retry')),
                           ),
                         ],
@@ -339,16 +263,16 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                     ),
                   ),
                 ),
-              if (_loading && _items.isEmpty)
+              if (_feed.loading && _feed.items.isEmpty)
                 const SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.only(top: 80),
                     child: Center(child: CircularProgressIndicator()),
                   ),
                 ),
-              if (!_loading || _items.isNotEmpty) ...[
-                // 分类 chips
-                if (_categories.isNotEmpty)
+              if (!_feed.loading || _feed.items.isNotEmpty) ...[
+                // 分类 chips：来自服务端分面，数量稳定、切换分类不塌陷。
+                if (_feed.categories.isNotEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(0, 14, 0, 4),
@@ -359,16 +283,18 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                           children: [
                             _FilterChip(
                               label: tr('ui.all'),
-                              selected: _category == null,
-                              onTap: () => setState(() => _category = null),
+                              selected: _feed.isAll ||
+                                  (_feed.query.search.isNotEmpty &&
+                                      _feed.query.category.isEmpty),
+                              onTap: () => _selectCategory(null),
                             ),
-                            for (final category in _categories) ...[
+                            for (final facet in _feed.categories) ...[
                               const SizedBox(width: 8),
                               _FilterChip(
-                                label: tr(category),
-                                selected: _category == category,
-                                onTap: () =>
-                                    setState(() => _category = category),
+                                label: tr(facet.name),
+                                count: facet.count,
+                                selected: _feed.query.category == facet.name,
+                                onTap: () => _selectCategory(facet.name),
                               ),
                             ],
                           ],
@@ -388,7 +314,7 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                       mainAxisSpacing: 12,
                     ),
                     delegate: SliverChildBuilderDelegate((context, index) {
-                      final feed = _visible[index];
+                      final feed = _feed.items[index];
                       return _RecommendCard(
                         feed: feed,
                         subscribed: _subscribed(rss, feed),
@@ -396,10 +322,10 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                         onSubscribe: () => _subscribe(rss, feed),
                         onOpen: () => _openDetails(feed),
                       );
-                    }, childCount: _visible.length),
+                    }, childCount: _feed.items.length),
                   ),
                 ),
-                if (_visible.isEmpty)
+                if (_feed.items.isEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.only(top: 60),
@@ -422,12 +348,12 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                     ),
                   ),
                 // 加载更多：稳定分页逐页追加，避免一次铺满长列表。
-                if (_items.isNotEmpty && !_offlineFallback && !_loading)
+                if (_feed.items.isNotEmpty && !_feed.offline && !_feed.loading)
                   SliverToBoxAdapter(
                     child: SizedBox(
                       height: 60,
                       child: Center(
-                        child: _loadingMore
+                        child: _feed.loadingMore
                             ? SizedBox(
                                 width: 18,
                                 height: 18,
@@ -436,7 +362,7 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                                   color: c.accent,
                                 ),
                               )
-                            : _page < _totalPages
+                            : _feed.canLoadMore
                                 ? TextButton(
                                     onPressed: _loadMore,
                                     child: Text(tr('ui.load_more')),
@@ -464,11 +390,13 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
 
 class _FilterChip extends StatelessWidget {
   final String label;
+  final int? count;
   final bool selected;
   final VoidCallback onTap;
 
   const _FilterChip({
     required this.label,
+    this.count,
     required this.selected,
     required this.onTap,
   });
@@ -486,13 +414,30 @@ class _FilterChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(999),
           border: Border.all(color: selected ? c.accent : c.border),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-            color: selected ? c.onAccent : c.muted,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: selected ? c.onAccent : c.muted,
+              ),
+            ),
+            if (count != null) ...[
+              const SizedBox(width: 6),
+              Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: selected
+                      ? c.onAccent.withValues(alpha: 0.75)
+                      : c.faint,
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );

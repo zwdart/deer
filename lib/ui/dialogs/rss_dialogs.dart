@@ -20,12 +20,16 @@ import '../../core/image_cache.dart';
 import '../../core/notes.dart';
 import '../../core/rss_models.dart';
 import '../../rss/pubrss_client.dart';
+import '../../rss/rss_probe.dart';
+import '../../state/home_view_model.dart';
 import '../../state/rss_controller.dart';
 import '../adaptive.dart';
+import '../navigation.dart';
 import '../screens/note_editor_screen.dart';
 import '../screens/pubrss_share_screen.dart';
 import '../screens/qr_scanner_screen.dart';
 import '../theme.dart';
+import '../widgets/feed_probe_panel.dart';
 import 'dialogs.dart';
 
 enum RssFeedAction {
@@ -204,11 +208,29 @@ class _AddFeedViewState extends State<_AddFeedView> {
   final TextEditingController _title = TextEditingController();
   bool _busy = false;
 
+  bool _probing = false;
+  FeedProbeResult? _probeResult;
+
   @override
   void dispose() {
     _url.dispose();
     _title.dispose();
     super.dispose();
+  }
+
+  /// 添加前先探测：结果与详情弹框共用同一块面板。
+  Future<void> _probe() async {
+    if (_probing || _url.text.trim().isEmpty) return;
+    setState(() {
+      _probing = true;
+      _probeResult = null;
+    });
+    final result = await FeedProber.probe(_url.text);
+    if (!mounted) return;
+    setState(() {
+      _probing = false;
+      _probeResult = result;
+    });
   }
 
   Future<void> _submit(String url, String name) async {
@@ -246,8 +268,34 @@ class _AddFeedViewState extends State<_AddFeedView> {
             labelText: tr('rss.feed_url'),
             hintText: 'https://example.com/feed.xml',
             hintStyle: TextStyle(color: c.faint),
+            suffixIcon: _probing
+                ? Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: c.accent,
+                      ),
+                    ),
+                  )
+                : IconButton(
+                    tooltip: tr('rss.probe'),
+                    onPressed: _probe,
+                    icon: Icon(Icons.wifi_find, size: 18, color: c.accent),
+                  ),
           ),
+          onChanged: (_) {
+            // 地址变了，旧结果不再对应当前输入。
+            if (_probeResult != null) setState(() => _probeResult = null);
+          },
           onSubmitted: (value) => _submit(value, _title.text),
+        ),
+        FeedProbePanel(
+          checking: _probing,
+          result: _probeResult,
+          onRetry: _probe,
         ),
         const SizedBox(height: 10),
         TextField(
@@ -778,9 +826,7 @@ List<AdaptiveSheetAction<RssArticleAction>> articleMenuActions(
     AdaptiveSheetAction(
       value: RssArticleAction.unread,
       label: article.isRead ? tr('ui.mark_unread') : tr('ui.mark_read'),
-      icon: article.isRead
-          ? Icons.mark_email_unread_outlined
-          : Icons.done_all,
+      icon: article.isRead ? Icons.mark_email_unread_outlined : Icons.done_all,
     ),
     AdaptiveSheetAction(
       value: RssArticleAction.note,
@@ -1509,10 +1555,22 @@ class _FeedDetailsDialog extends StatefulWidget {
 class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
   bool _busy = false;
 
-  Future<void> _copy(String text) async {
-    await Clipboard.setData(ClipboardData(text: text));
+  bool _probing = false;
+  FeedProbeResult? _probeResult;
+
+  /// 实时检测这个 RSS 地址，结果就地展示在地址行下方。
+  Future<void> _probe() async {
+    if (_probing) return;
+    setState(() {
+      _probing = true;
+      _probeResult = null;
+    });
+    final result = await FeedProber.probe(widget.url);
     if (!mounted) return;
-    showAppSnack(context, tr('ui.copied'));
+    setState(() {
+      _probing = false;
+      _probeResult = result;
+    });
   }
 
   Future<void> _subscribe(RssController rss) async {
@@ -1528,6 +1586,45 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
     } else {
       showAppSnack(context, trf('rss.subscribed_to__arg_0', [widget.name]));
     }
+  }
+
+  /// 已订阅源的「查看」：此刻才拉取。
+  /// 拉到文章提示数量并跳转；无新文章静默跳转；报错提示原因并留在弹框。
+  Future<void> _viewArticles(RssController rss, FeedSource feed) async {
+    final id = feed.id;
+    if (_busy || id == null) return;
+    if (rss.syncing) {
+      showAppSnack(context, tr('rss.sync_in_progress'));
+      return;
+    }
+    setState(() => _busy = true);
+    final added = await rss.syncOne(id);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (added > 0) {
+      showAppSnack(context, trf('rss.fetched__arg_0__articles', [added]));
+    } else {
+      // syncOne 的异常写 error，网络 / 解析失败写源的 lastSyncError。
+      final failure =
+          rss.error ??
+          rss.feeds
+              .where((f) => f.id == id)
+              .map((f) => f.lastSyncError)
+              .firstWhere((e) => e != null && e.isNotEmpty, orElse: () => null);
+      if (failure != null && failure.isNotEmpty) {
+        // 先消费掉，避免资讯页再弹一次同样的错误。
+        rss.clearError();
+        showAppSnack(context, trf('rss.sync_failed__arg_0', [failure]));
+        // 报错留在弹框，方便用户重试；只有成功才跳转。
+        return;
+      }
+    }
+    context.read<HomeViewModel>().select(0);
+    await rss.openScope(RssScope.feed, feedId: id);
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    // 详情可能从「我的订阅」入栈页打开，再退回主框架才能看到资讯页。
+    deerNavigatorKey.currentState?.maybePop();
   }
 
   Future<void> _unsubscribe(RssController rss, FeedSource feed) async {
@@ -1561,7 +1658,10 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
+        constraints: BoxConstraints(
+          maxWidth: 520,
+          maxHeight: MediaQuery.of(context).size.height * 0.85,
+        ),
         child: Material(
           color: c.panel,
           elevation: 8,
@@ -1570,13 +1670,15 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
             borderRadius: BorderRadius.circular(20),
             side: BorderSide(color: c.border),
           ),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(22, 18, 22, 14),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          // 头部与底部按钮固定，中间信息（含检测结果）可滚动，
+          // 避免检测面板把分类等行挤出屏幕。
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
@@ -1604,6 +1706,8 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
                         children: [
                           Text(
                             widget.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w700,
@@ -1622,125 +1726,141 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    IconButton(
-                      tooltip: tr('system.close'),
-                      onPressed: () => Navigator.pop(context),
-                      icon: Icon(Icons.close, size: 18, color: c.muted),
-                      style: IconButton.styleFrom(
-                        minimumSize: const Size(32, 32),
-                        padding: EdgeInsets.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    // 主操作放右上角，不再单设关闭图标（点遮罩 / 返回键关闭）。
+                    if (existing != null)
+                      FilledButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _viewArticles(rss, existing),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(64, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: _busy
+                            ? SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: c.onAccent,
+                                ),
+                              )
+                            : Text(tr('rss.view_articles')),
+                      )
+                    else
+                      FilledButton(
+                        onPressed: _busy ? null : () => _subscribe(rss),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(64, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: _busy
+                            ? SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: c.onAccent,
+                                ),
+                              )
+                            : Text(tr('rss.subscribe')),
                       ),
-                    ),
                   ],
                 ),
-                if (description.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  SelectableText(
-                    description,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.55,
-                      color: c.muted,
-                    ),
-                  ),
-                ],
-                Divider(color: c.border, height: 30),
-                _FeedInfoRow(
-                  label: tr('rss.feed_url'),
-                  value: widget.url,
-                  onCopy: () => _copy(widget.url),
-                ),
-                if (widget.siteUrl.isNotEmpty)
-                  _FeedInfoRow(
-                    label: tr('rss.website'),
-                    value: widget.siteUrl,
-                    onCopy: () => _copy(widget.siteUrl),
-                    onOpen: () => openInBrowser(context, widget.siteUrl),
-                  ),
-                if (widget.category.isNotEmpty)
-                  _FeedInfoRow(
-                    label: tr('rss.category'),
-                    value: category,
-                    onCopy: () => _copy(category),
-                  ),
-                if (widget.feedType.isNotEmpty)
-                  _FeedInfoRow(
-                    label: tr('rss.feed_type'),
-                    value: _feedTypeLabel(widget.feedType),
-                    onCopy: () => _copy(_feedTypeLabel(widget.feedType)),
-                  ),
-                if (widget.language.isNotEmpty)
-                  _FeedInfoRow(
-                    label: tr('rss.language'),
-                    value: widget.language,
-                    onCopy: () => _copy(widget.language),
-                  ),
-                if (widget.tags.isNotEmpty)
-                  _FeedInfoRow(
-                    label: tr('rss.tags'),
-                    value: widget.tags,
-                    onCopy: () => _copy(widget.tags),
-                  ),
-                const SizedBox(height: 16),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Wrap(
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 8,
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(22, 0, 22, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (widget.shareUrl.isNotEmpty)
-                        OutlinedButton.icon(
-                          onPressed: () => showFeedQrDialog(
-                            context,
-                            name: widget.name,
-                            url: widget.shareUrl,
-                            rssid: widget.rssid,
-                            iconUrl: widget.iconUrl,
-                          ),
-                          icon: const Icon(Icons.qr_code, size: 16),
-                          label: Text(tr('rss.qr_code')),
-                        ),
-                      if (existing != null)
-                        OutlinedButton.icon(
-                          onPressed: _busy
-                              ? null
-                              : () => _unsubscribe(rss, existing),
-                          icon: _busy
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.check, size: 16),
-                          label: Text(tr('rss.unsubscribe')),
-                        )
-                      else
-                        FilledButton.icon(
-                          onPressed: _busy ? null : () => _subscribe(rss),
-                          icon: _busy
-                              ? SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: c.onAccent,
-                                  ),
-                                )
-                              : const Icon(Icons.add, size: 16),
-                          label: Text(
-                            _busy ? tr('rss.subscribing') : tr('rss.subscribe'),
+                      if (description.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        SelectableText(
+                          description,
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.55,
+                            color: c.muted,
                           ),
                         ),
+                      ],
+                      Divider(color: c.border, height: 30),
+                      _FeedInfoRow(
+                        label: tr('rss.feed_url'),
+                        value: widget.url,
+                        onProbe: _probe,
+                      ),
+                      FeedProbePanel(
+                        checking: _probing,
+                        result: _probeResult,
+                        onRetry: _probe,
+                      ),
+                      if (widget.siteUrl.isNotEmpty)
+                        _FeedInfoRow(
+                          label: tr('rss.website'),
+                          value: widget.siteUrl,
+                          onOpen: () => openInBrowser(context, widget.siteUrl),
+                        ),
+                      if (widget.category.isNotEmpty)
+                        _FeedInfoRow(
+                          label: tr('rss.category'),
+                          value: category,
+                        ),
+                      if (widget.feedType.isNotEmpty)
+                        _FeedInfoRow(
+                          label: tr('rss.feed_type'),
+                          value: _feedTypeLabel(widget.feedType),
+                        ),
+                      if (widget.language.isNotEmpty)
+                        _FeedInfoRow(
+                          label: tr('rss.language'),
+                          value: widget.language,
+                        ),
+                      if (widget.tags.isNotEmpty)
+                        _FeedInfoRow(label: tr('rss.tags'), value: widget.tags),
                     ],
                   ),
                 ),
-              ],
-            ),
+              ),
+              // 主操作已放右上角，这里只留次要操作（固定在底部）。
+              if (widget.shareUrl.isNotEmpty || existing != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 8, 22, 14),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (widget.shareUrl.isNotEmpty)
+                          OutlinedButton.icon(
+                            onPressed: () => showFeedQrDialog(
+                              context,
+                              name: widget.name,
+                              url: widget.shareUrl,
+                              rssid: widget.rssid,
+                              iconUrl: widget.iconUrl,
+                            ),
+                            icon: const Icon(Icons.qr_code, size: 16),
+                            label: Text(tr('rss.qr_code')),
+                          ),
+                        if (existing != null)
+                          OutlinedButton.icon(
+                            onPressed: _busy
+                                ? null
+                                : () => _unsubscribe(rss, existing),
+                            icon: const Icon(Icons.check, size: 16),
+                            label: Text(tr('rss.unsubscribe')),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
@@ -1748,17 +1868,17 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
   }
 }
 
-/// 详情弹框里的信息行：标签 + 可选中复制的文本 + 复制/打开操作。
+/// 详情弹框里的信息行：标签 + 可选中文本 + 检测/打开操作。
 class _FeedInfoRow extends StatelessWidget {
   final String label;
   final String value;
-  final VoidCallback? onCopy;
+  final VoidCallback? onProbe;
   final VoidCallback? onOpen;
 
   const _FeedInfoRow({
     required this.label,
     required this.value,
-    this.onCopy,
+    this.onProbe,
     this.onOpen,
   });
 
@@ -1788,11 +1908,11 @@ class _FeedInfoRow extends StatelessWidget {
                   icon: Icons.open_in_new,
                   onPressed: onOpen!,
                 ),
-              if (onCopy != null)
+              if (onProbe != null)
                 _MiniIconButton(
-                  tooltip: tr('ui.copy'),
-                  icon: Icons.content_copy,
-                  onPressed: onCopy!,
+                  tooltip: tr('rss.probe'),
+                  icon: Icons.wifi_find,
+                  onPressed: onProbe!,
                 ),
             ],
           ),

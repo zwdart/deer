@@ -126,11 +126,13 @@ class PubrssClient {
   /// 拉取公共 RSS 源分页目录。
   ///
   /// [search] 非空时按名称 / 域名模糊匹配，透传给服务端 `q` 参数；为空时返回全部。
+  /// [category] 非空时按分类精确筛选，只影响 items，不影响返回的 categories。
   /// [page] 从 1 开始，[size] 服务端收敛到 1–60。
   /// 内部自建临时 http.Client，用完即关，无需外部管理生命周期。
-  /// 返回 [PubrssResult]：items 一定有（可能为空列表），并带上分页信息。
+  /// 返回 [PubrssResult]：items 一定有（可能为空列表），并带上分页与分类分面信息。
   Future<PubrssResult> fetchSources({
     String? search,
+    String? category,
     int page = 1,
     int size = 24,
   }) async {
@@ -139,6 +141,7 @@ class PubrssClient {
       return await _fetchWith(
         client,
         search: search,
+        category: category,
         page: page,
         size: size,
       );
@@ -151,6 +154,7 @@ class PubrssClient {
   Future<PubrssResult> _fetchWith(
     http.Client client, {
     String? search,
+    String? category,
     required int page,
     required int size,
   }) async {
@@ -165,12 +169,14 @@ class PubrssClient {
     if (key.isEmpty || secret.isEmpty) {
       throw PubrssException('pubrss AppKey/AppSecret 未配置');
     }
-    // q 是文档主参数；page/size 走稳定排序分页。
+    // q / category 都参与结果过滤，但都不参与签名（query 本就不签名）。
     final keyword = search?.trim() ?? '';
+    final cat = category?.trim() ?? '';
     final query = <String, String>{
       'page': page.clamp(1, 1 << 30).toString(),
       'size': size.clamp(1, 60).toString(),
       if (keyword.isNotEmpty) 'q': keyword,
+      if (cat.isNotEmpty) 'category': cat,
     };
     final uri = Uri.parse('$base$_path').replace(queryParameters: query);
     final timestamp = (DateTime.now().millisecondsSinceEpoch ~/ 1000)
@@ -227,12 +233,23 @@ class PubrssClient {
 
     final total = data['total'];
     final totalPages = data['totalPages'];
+    final rawCategories = data['categories'];
+    final categories = <PubrssFacet>[];
+    if (rawCategories is List) {
+      for (final c in rawCategories) {
+        if (c is Map<String, dynamic>) {
+          final facet = PubrssFacet.fromJson(c);
+          if (facet.name.isNotEmpty) categories.add(facet);
+        }
+      }
+    }
     return PubrssResult(
       items: feeds,
       total: total is num ? total.toInt() : null,
       page: data['page'] is num ? (data['page'] as num).toInt() : null,
       size: data['size'] is num ? (data['size'] as num).toInt() : null,
       totalPages: totalPages is num ? totalPages.toInt() : null,
+      categories: categories,
       introTitle: pick('intro_title'),
       introBody: pick('intro_body'),
     );
@@ -256,7 +273,7 @@ class PubrssClient {
   }
 }
 
-/// 接口返回的完整结果：RSS 源列表 + 分页信息 + 可选介绍文案。
+/// 接口返回的完整结果：RSS 源列表 + 分页信息 + 分类分面 + 可选介绍文案。
 class PubrssResult {
   final List<RecommendedFeed> items;
 
@@ -265,6 +282,10 @@ class PubrssResult {
   final int? page;
   final int? size;
   final int? totalPages;
+
+  /// 全部分类及数量。只受关键词影响、不受当前选中分类影响，
+  /// 后端未返回时为空列表（老服务端兼容）。
+  final List<PubrssFacet> categories;
 
   /// 介绍文案：分页接口不返回，保留字段兼容其它来源。
   final String? introTitle;
@@ -276,6 +297,7 @@ class PubrssResult {
     this.page,
     this.size,
     this.totalPages,
+    this.categories = const [],
     this.introTitle,
     this.introBody,
   });

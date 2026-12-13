@@ -155,6 +155,20 @@ class RecommendedFeed {
   }
 }
 
+/// 公共源目录的一个分类分面：`{ name, count }`。
+/// 计数只受关键词影响、不受当前选中分类影响，保证筛选标签稳定。
+class PubrssFacet {
+  final String name;
+  final int count;
+
+  const PubrssFacet(this.name, this.count);
+
+  factory PubrssFacet.fromJson(Map<String, dynamic> json) => PubrssFacet(
+        (json['name'] as String? ?? '').trim(),
+        json['count'] is num ? (json['count'] as num).toInt() : 0,
+      );
+}
+
 /// 一篇文章。列表查询不取 [summary]/[content] 之外的正文字段，见 [RssDatabase]。
 class RssArticle {  int? id;
   int feedId;

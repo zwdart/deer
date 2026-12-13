@@ -388,18 +388,21 @@ class RssController extends ChangeNotifier {
     return added;
   }
 
-  Future<void> syncOne(int feedId) async {
-    if (syncing) return;
+  /// 拉取单个源的文章，返回本次新增条数（失败或无更新为 0）。
+  Future<int> syncOne(int feedId) async {
+    if (syncing) return 0;
     final matches = feeds.where((f) => f.id == feedId);
-    if (matches.isEmpty) return;
+    if (matches.isEmpty) return 0;
     final source = matches.first;
     syncing = true;
     syncTarget = source.title;
     syncDone = 0;
     syncTotal = 1;
+    error = null;
     notifyListeners();
+    var added = 0;
     try {
-      await syncFeed(source);
+      added = await syncFeed(source);
     } catch (e) {
       error = trf('rss.sync_failed__arg_0', ['$e']);
     }
@@ -410,6 +413,7 @@ class RssController extends ChangeNotifier {
     await reload();
     notifyListeners();
     _scheduleOfflinePrefetch(delay: const Duration(seconds: 1));
+    return added;
   }
 
   /// 同步所有启用的源。连续失败达到阈值的源降频到每三轮一次。
@@ -464,7 +468,8 @@ class RssController extends ChangeNotifier {
 
   // ==================== 订阅源 ====================
 
-  /// 添加并立即抓取一次；URL 已存在时返回 null 并给出提示。
+  /// 只添加订阅源，不抓取文章——文章由用户在详情弹框点「查看」时按需同步，
+  /// 避免订阅瞬间卡在网络请求上。URL 已存在时返回 null 并给出提示。
   Future<FeedSource?> addFeed(String url, {String title = ''}) async {
     var clean = url.trim();
     if (clean.isEmpty) return null;
@@ -491,11 +496,6 @@ class RssController extends ChangeNotifier {
     feeds = [...feeds, saved];
     notifyListeners();
     await _assignDefaultFolder(id);
-    try {
-      await syncFeed(saved);
-    } catch (e) {
-      debugPrint('rss initial sync failed: $e');
-    }
     await loadFeeds();
     await refreshCounters();
     return await db.feedSource(id);
