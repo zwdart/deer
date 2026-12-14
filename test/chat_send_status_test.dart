@@ -306,6 +306,34 @@ void main() {
     expect(controller.msgs[conv.id]!.last.text.length, maxTextLength);
   });
 
+  test('后台自动连接只覆盖会话成员、手动设备与设备页', () async {
+    final controller = await setup();
+    final stranger = offlinePeer('p1');
+    controller.peers[stranger.id] = stranger;
+    expect(controller.shouldAutoConnect(stranger), isFalse);
+
+    // 停留在「设备」页时放开，保证附近设备状态真实。
+    controller.setNearbyWatch(true);
+    expect(controller.shouldAutoConnect(stranger), isTrue);
+    controller.setNearbyWatch(false);
+
+    // 建立单聊后允许自动连接。
+    controller.ensureDirect(stranger);
+    expect(controller.shouldAutoConnect(stranger), isTrue);
+
+    // 群成员同样允许。
+    final member = offlinePeer('p2');
+    controller.peers[member.id] = member;
+    expect(controller.shouldAutoConnect(member), isFalse);
+    controller.createGroup('G', [member.id]);
+    expect(controller.shouldAutoConnect(member), isTrue);
+
+    // 手动添加的设备始终允许。
+    final manual = offlinePeer('p3')..manual = true;
+    controller.peers[manual.id] = manual;
+    expect(controller.shouldAutoConnect(manual), isTrue);
+  });
+
   group('丢帧回灌判定', () {
     test('聊天/送达/已读帧回灌，实时控制帧不回灌', () {
       expect(

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -116,13 +114,13 @@ class DiscoverScreen extends StatelessWidget {
           ? '${peer.addr} · ${L10n.instance.tr(presenceLabelKey(peer.status))}'
           : '${peer.displayName} · ${L10n.instance.tr(linkStateLabelKey(peer.linkState))}',
       actions: [
-        AdaptiveSheetAction(
-          value: 'connect',
-          icon: Icons.wifi_tethering,
-          label: peer.connected
-              ? L10n.instance.tr('device.refresh_connection')
-              : L10n.instance.tr('device.connect_device'),
-        ),
+        // 已连接时不再提供「刷新连接」：connectPeer 对在线设备是空操作。
+        if (!peer.connected)
+          AdaptiveSheetAction(
+            value: 'connect',
+            icon: Icons.wifi_tethering,
+            label: L10n.instance.tr('device.connect_device'),
+          ),
         AdaptiveSheetAction(
           value: 'alias',
           icon: Icons.edit_outlined,
@@ -141,8 +139,9 @@ class DiscoverScreen extends StatelessWidget {
       case 'connect':
         try {
           await c.connectPeer(peer.id);
-          if (context.mounted)
+          if (context.mounted) {
             showAppSnack(context, L10n.instance.tr('device.connecting'));
+          }
         } catch (e) {
           if (context.mounted) showAppSnack(context, '$e');
         }
@@ -177,17 +176,10 @@ class DiscoverScreen extends StatelessWidget {
     ChatController c,
     Peer peer,
   ) async {
-    // 离线也能进会话：消息先落库并进入等待队列，连上后自动补发。
+    // 离线也能进会话：消息先落库并进入等待队列。连接由会话页打开时统一补一次，
+    // 这里不再单独拨号，避免和后台扫描/会话页重复握手。
     final conv = c.ensureDirect(peer);
     await openChatScreen(context, conv.id);
-    if (peer.connected) return;
-    unawaited(() async {
-      try {
-        await c.connectPeer(peer.id);
-      } catch (_) {
-        // 连不上不打扰用户：气泡会显示「等待送达」，可长按重发。
-      }
-    }());
   }
 }
 
@@ -206,8 +198,9 @@ Future<void> connectByAddress(BuildContext context, ChatController c) async {
     if (!context.mounted) return;
     await openChatScreen(context, conv.id);
   } catch (e) {
-    if (context.mounted)
+    if (context.mounted) {
       showAppSnack(context, trf('device.connection_failed__arg_0', ['$e']));
+    }
   }
 }
 

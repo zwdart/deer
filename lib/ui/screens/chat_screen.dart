@@ -844,25 +844,29 @@ class _ChatScreenState extends State<ChatScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: FilledButton.icon(
-                          onPressed: () async {
-                            try {
-                              await c.connectPeer(peer.id);
-                              if (context.mounted) {
-                                showAppSnack(
-                                  context,
-                                  L10n.instance.tr('device.connecting'),
-                                );
-                              }
-                            } catch (e) {
-                              if (context.mounted) {
-                                showAppSnack(context, '$e');
-                              }
-                            }
-                          },
+                          // 已连接时禁用：connectPeer 对在线设备是空操作，
+                          // 留着「刷新连接」会让人以为没生效。
+                          onPressed: peer.connected
+                              ? null
+                              : () async {
+                                  try {
+                                    await c.connectPeer(peer.id);
+                                    if (context.mounted) {
+                                      showAppSnack(
+                                        context,
+                                        L10n.instance.tr('device.connecting'),
+                                      );
+                                    }
+                                  } catch (e) {
+                                    if (context.mounted) {
+                                      showAppSnack(context, '$e');
+                                    }
+                                  }
+                                },
                           icon: const Icon(Icons.wifi_tethering, size: 18),
                           label: Text(
                             peer.connected
-                                ? L10n.instance.tr('device.refresh_connection')
+                                ? L10n.instance.tr('device.connected')
                                 : L10n.instance.tr('device.connect'),
                           ),
                         ),

@@ -416,8 +416,9 @@ Future<void> showFileReadyDialog(
 
   Future<void> copyPath(BuildContext dialogContext) async {
     await Clipboard.setData(ClipboardData(text: path));
-    if (dialogContext.mounted)
+    if (dialogContext.mounted) {
       showAppSnack(dialogContext, tr('ui.path_copied'));
+    }
   }
 
   Future<void> runAction(BuildContext dialogContext) async {

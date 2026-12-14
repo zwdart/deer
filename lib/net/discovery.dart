@@ -69,16 +69,26 @@ class Discovery {
   int _port = discoveryPort;
   bool _active = false;
   String selfId = '';
+  List<InternetAddress> _broadcasts = const [];
+  DateTime? _broadcastsAt;
   void Function(Announcement ann, String ip)? onAnnouncement;
   void Function(String message)? onError;
 
   bool get active => _active;
 
-  /// 熄屏/后台时暂停 UDP 事件投递，避免对端每 4 秒的公告持续唤醒 isolate。
-  /// 只暂停订阅、不关闭 socket，回前台可立即恢复，无需重新绑定端口与加入组播。
-  void pause() => _sub?.pause();
+  /// 熄屏/后台时暂停 UDP 事件投递，并释放多播锁：
+  /// 锁一直持有会让 Wi-Fi 芯片为了接收组播无法进入省电，是待机耗电的大头。
+  /// socket 不关闭，回前台重新申请锁并恢复订阅即可，无需重新绑定端口。
+  void pause() {
+    _sub?.pause();
+    unawaited(MobileBridge.releaseMulticast());
+  }
 
-  void resume() => _sub?.resume();
+  void resume() {
+    if (!_active) return;
+    unawaited(MobileBridge.acquireMulticast());
+    _sub?.resume();
+  }
 
   Future<void> start({
     required int port,
@@ -215,9 +225,23 @@ class Discovery {
     } catch (_) {
       onError?.call('发送 UDP 组播失败');
     }
-    try {
-      socket.send(bytes, InternetAddress('255.255.255.255'), _port);
-    } catch (_) {}
+    // 组播被 AP 过滤时靠子网广播兜底；广播地址缓存 30 秒，
+    // 避免每 10 秒公告都枚举一次网卡。
+    for (final target in await _broadcastTargets()) {
+      try {
+        socket.send(bytes, target, _port);
+      } catch (_) {}
+    }
+  }
+
+  Future<List<InternetAddress>> _broadcastTargets() async {
+    final now = DateTime.now();
+    final cachedAt = _broadcastsAt;
+    if (cachedAt != null &&
+        now.difference(cachedAt) < const Duration(seconds: 30)) {
+      return _broadcasts;
+    }
+    final out = <InternetAddress>[];
     try {
       final list = await NetworkInterface.list(
         type: InternetAddressType.IPv4,
@@ -229,12 +253,13 @@ class Discovery {
           final bcast = broadcastFor(addr);
           if (bcast == null) continue;
           if (!seen.add(bcast)) continue;
-          try {
-            socket.send(bytes, InternetAddress(bcast), _port);
-          } catch (_) {}
+          out.add(InternetAddress(bcast));
         }
       }
     } catch (_) {}
+    _broadcasts = out;
+    _broadcastsAt = now;
+    return out;
   }
 
   Future<void> stop() async {

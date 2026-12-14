@@ -10,15 +10,18 @@ import 'frame.dart';
 import 'socket_reader.dart';
 
 const defaultChatPort = 42224;
-const announceEvery = Duration(seconds: 4);
+const announceEvery = Duration(seconds: 10);
 const dialEvery = Duration(seconds: 5);
 const dialTimeout = Duration(seconds: 3);
 const handshakeTimeout = Duration(seconds: 8);
 const writeTimeout = Duration(seconds: 15);
 const peerQueueSize = 64;
 // 链路探活：前台按 pingEvery 发 Ping，超过 pongTimeout 无响应判定半开连接。
-const pingEvery = Duration(seconds: 5);
-const pongTimeout = Duration(seconds: 16);
+// 近期有过任何入站帧（含聊天流量）就不发 Ping，只靠时间戳判断存活。
+const pingEvery = Duration(seconds: 10);
+const pongTimeout = Duration(seconds: 30);
+// probe 会让所有设备立刻回 hello，只在启动/回前台等时机发，并做节流。
+const probeEvery = Duration(seconds: 30);
 // 重连退避：1s → 2s → 4s → 8s → 16s → 30s 封顶，连上一次即清零。
 const dialBackoffCap = Duration(seconds: 30);
 
@@ -89,6 +92,7 @@ class PeerNode {
   DateTime _lastAnnounce = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastDial = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastPing = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime? _lastProbeAt;
   bool _appActive = true;
   final String instance = newId('boot');
 
@@ -98,6 +102,9 @@ class PeerNode {
   void Function(String peerId, Frame frame)? onFrame;
   void Function(String peerId, Frame frame)? onFrameLost;
   void Function(String message)? onError;
+
+  /// 是否值得主动连这台设备：默认全连，由上层收窄到「有会话/手动/正在看设备页」。
+  bool Function(Peer peer)? shouldAutoDial;
 
   PeerNode({
     required Profile profile,
@@ -294,9 +301,13 @@ class PeerNode {
 
   void announceNow() {
     _announce(announceHello);
-    if (discovery.active) {
-      _announce(announceProbe);
-    }
+    if (!discovery.active) return;
+    // probe 会触发所有设备立刻回 hello，只在必要时发，避免一次动作放大成 N 倍流量。
+    final now = DateTime.now();
+    final last = _lastProbeAt;
+    if (last != null && now.difference(last) < probeEvery) return;
+    _lastProbeAt = now;
+    _announce(announceProbe);
   }
 
   Future<void> _announce(String kind, {String? status}) async {
@@ -338,23 +349,21 @@ class PeerNode {
     }
   }
 
-  /// 主动发 Ping 并清理长时间无 Pong 的半开连接。
-  /// Ping 只占一个极小帧，比反复 TCP 握手省电得多。
+  /// 探活：只有长时间没收到任何帧的连接才发 Ping；
+  /// 收到过聊天/回执等流量的链路直接被证明存活，不再额外发心跳。
   void _pingPeers(DateTime now) {
-    for (final ps in _peers.values) {
-      if (ps.peer.linkState == LinkState.online) {
-        send(ps.peer.id, newFrame(_profile.id, typePing));
-      }
-    }
-    for (final ps in _peers.values) {
+    for (final ps in _peers.values.toList()) {
       if (ps.peer.linkState != LinkState.online) continue;
       final last = ps.peer.lastPongAt ?? ps.seenAt;
-      if (now.difference(last) > pongTimeout) {
+      final idle = now.difference(last);
+      if (idle > pongTimeout) {
         // 系统可能在熄屏期间悄悄关闭了 socket —— 判定半开，转入重连。
-        final conn = _conns[ps.peer.id];
-        conn?.close();
+        _conns[ps.peer.id]?.close();
         _setLinkState(ps, LinkState.reconnecting);
+        continue;
       }
+      if (idle < pingEvery) continue;
+      send(ps.peer.id, newFrame(_profile.id, typePing));
     }
   }
 
@@ -574,6 +583,9 @@ class PeerNode {
       }
       if (ps.dialing) continue;
       if (!presenceAvailable(p.status) || p.ip.isEmpty || p.port == 0) continue;
+      // 只主动连用户关心的设备，避免把局域网里每台设备都连一遍。
+      final allow = shouldAutoDial;
+      if (allow != null && !allow(p)) continue;
       // 退避窗口内不重复拨号，避免对不可达设备狂拨耗电。
       if (ps.nextDialAt != null && now.isBefore(ps.nextDialAt!)) continue;
       if (shouldThrottleDial(ps.reconnectAttempts, ps.dialedAt, now)) continue;
@@ -655,6 +667,26 @@ class PeerNode {
     }
     _register(socket, hs.reader, hs.peer, true);
     return hs.peer;
+  }
+
+  /// 立刻拨一轮已发现设备（例如用户切换到「设备」页时）。
+  void dialNow() => _dialDiscovered();
+
+  /// 用户打开会话时补一次连接：清掉退避立即拨号，不等周期性扫描。
+  /// 不受设备在线状态限制 —— 是用户明确要发消息，值得试一次。
+  void wakePeer(String id) {
+    final ps = _peers[id];
+    if (ps == null || _stopped || !_appActive) return;
+    if (ps.peer.connected || ps.dialing) return;
+    if (ps.peer.ip.isEmpty || ps.peer.port == 0) return;
+    ps.reconnectAttempts = 0;
+    ps.nextDialAt = null;
+    ps.dialedAt = null;
+    ps.dialing = true;
+    if (ps.peer.linkState != LinkState.connecting) {
+      _setLinkState(ps, LinkState.connecting);
+    }
+    unawaited(_dialOne(ps));
   }
 
   void rememberPeer(Peer p) {

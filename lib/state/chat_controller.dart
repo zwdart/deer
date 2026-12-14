@@ -66,6 +66,12 @@ class ChatController extends ChangeNotifier {
   List<String> localIps = [];
   StoreStats? dbStats;
 
+  /// 用户是否正停留在「设备」页：此时允许主动连接附近所有设备，保证列表状态真实。
+  bool _nearbyWatch = false;
+
+  /// 打开会话时的补连节流：3 秒内同一台设备只拨一次。
+  final Map<String, DateTime> _lastWake = {};
+
   void Function(String convId)? onOpenConversation;
 
   Timer? _stateTimer;
@@ -241,8 +247,17 @@ class ChatController extends ChangeNotifier {
       _bump();
     };
     node = n;
+    n.shouldAutoDial = shouldAutoConnect;
     try {
       await n.start();
+      // 重启后把本地记录的设备交给网络层：即使关闭了自动发现，
+      // 有会话/手动的设备也能按需重连，不必用户手动点连接。
+      for (final p in peers.values) {
+        p.connected = false;
+        p.linkState = LinkState.offline;
+        // 交给网络层一份副本，避免它内部改状态时绕开 UI 刷新。
+        n.rememberPeer(Peer.fromJson(p.toJson(runtime: true)));
+      }
       localIps = await _localIps();
       settings.port = n.port;
     } catch (e) {
@@ -527,6 +542,41 @@ class ChatController extends ChangeNotifier {
     return ensureDirect(peer(peerId));
   }
 
+  /// 是否值得在后台主动连接：手动添加、正在看「设备」页，或已有会话。
+  /// 其余「只是被局域网发现」的设备不建连接，避免全互联带来的耗电。
+  bool shouldAutoConnect(Peer p) {
+    if (p.manual || _nearbyWatch) return true;
+    for (final c in convs.values) {
+      if (c.kind == ConvKind.direct) {
+        if (c.id == p.id) return true;
+      } else if (c.members.contains(p.id)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// 「设备」页可见时放开主动连接，让在线状态与列表保持一致。
+  void setNearbyWatch(bool value) {
+    if (_nearbyWatch == value) return;
+    _nearbyWatch = value;
+    if (value) node?.dialNow();
+  }
+
+  /// 打开会话时补一次连接：绕过退避立即拨号，失败静默交给消息状态显示。
+  void ensurePeerOnline(String peerId) {
+    if (peerId.isEmpty || peerId == profile.id) return;
+    final p = peers[peerId];
+    if (p == null || p.connected || p.ip.isEmpty || p.port == 0) return;
+    final now = DateTime.now();
+    final last = _lastWake[peerId];
+    if (last != null && now.difference(last) < const Duration(seconds: 3)) {
+      return;
+    }
+    _lastWake[peerId] = now;
+    node?.wakePeer(peerId);
+  }
+
   /// 「我的分享」会话 id。固定值，不会和 peerId、群 id（`g` 前缀）冲突。
   static const selfConvId = 'self';
 
@@ -645,6 +695,10 @@ class ChatController extends ChangeNotifier {
   void openConversation(String id) {
     final c = convs[id];
     if (c == null) return;
+    // 进入单聊时主动补一次连接，不必等后台扫描或手动点「连接」。
+    if (c.kind == ConvKind.direct && c.peerId.isNotEmpty) {
+      ensurePeerOnline(c.peerId);
+    }
     if (activeConvId.isNotEmpty && activeConvId != id) {
       stopTyping(activeConvId);
     }

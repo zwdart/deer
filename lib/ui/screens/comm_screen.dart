@@ -24,11 +24,13 @@ class CommScreen extends StatefulWidget {
 
 class _CommScreenState extends State<CommScreen> {
   HomeViewModel? _home;
+  ChatController? _chat;
   int _segment = 0;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _chat = context.read<ChatController>();
     final home = context.read<HomeViewModel>();
     if (!identical(home, _home)) {
       _home?.commSegment.removeListener(_onSegment);
@@ -36,10 +38,12 @@ class _CommScreenState extends State<CommScreen> {
       home.commSegment.addListener(_onSegment);
       _segment = home.commSegment.value;
     }
+    _syncNearbyWatch();
   }
 
   @override
   void dispose() {
+    _chat?.setNearbyWatch(false);
     _home?.commSegment.removeListener(_onSegment);
     super.dispose();
   }
@@ -47,13 +51,19 @@ class _CommScreenState extends State<CommScreen> {
   void _onSegment() {
     final value = _home?.commSegment.value ?? 0;
     if (value != _segment && mounted) setState(() => _segment = value);
+    _syncNearbyWatch();
   }
 
   void _selectSegment(int value) {
     if (_segment == value) return;
     setState(() => _segment = value);
     _home?.commSegment.value = value;
+    _syncNearbyWatch();
   }
+
+  /// 只有停留在「设备」分段时才放开对附近设备的主动连接，
+  /// 离开后回到「只连有会话/手动的设备」，减少后台连接与心跳。
+  void _syncNearbyWatch() => _chat?.setNearbyWatch(_segment == 1);
 
   @override
   Widget build(BuildContext context) {
