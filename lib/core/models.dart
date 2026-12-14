@@ -1,6 +1,46 @@
 import 'helpers.dart';
 
+/// 单条文本消息的长度上限（字符数）。留出余量，避免编码后逼近 maxFrame 顶掉连接。
+const maxTextLength = 2000;
+
+/// 用户可设置的社交状态。
 enum Presence { online, away, busy, dnd, invisible, offline }
+
+/// 链路状态：描述"本机与这台设备的连接是否可用"。
+/// 与 [Presence] 正交——社交状态只影响对外展示与是否接受连接，
+/// 链路状态才是 UI 上"在线/离线"的唯一事实来源。
+enum LinkState { offline, connecting, online, reconnecting, sleeping }
+
+LinkState linkStateFrom(Object? value) {
+  switch (value?.toString()) {
+    case 'connecting':
+      return LinkState.connecting;
+    case 'online':
+      return LinkState.online;
+    case 'reconnecting':
+      return LinkState.reconnecting;
+    case 'sleeping':
+      return LinkState.sleeping;
+    default:
+      return LinkState.offline;
+  }
+}
+
+/// 链路状态对应的展示文案 key（online 由调用方决定展示具体社交状态）。
+String linkStateLabelKey(LinkState s) {
+  switch (s) {
+    case LinkState.online:
+      return 'device.connected';
+    case LinkState.connecting:
+      return 'device.connecting';
+    case LinkState.reconnecting:
+      return 'device.reconnecting';
+    case LinkState.sleeping:
+      return 'device.sleeping';
+    case LinkState.offline:
+      return 'ui.offline';
+  }
+}
 
 const presenceOptions = [
   Presence.online,
@@ -64,6 +104,8 @@ class Peer {
   bool connected;
   String alias;
   bool manual;
+  LinkState linkState;
+  DateTime? lastPongAt;
 
   Peer({
     required this.id,
@@ -80,6 +122,8 @@ class Peer {
     this.connected = false,
     this.alias = '',
     this.manual = false,
+    this.linkState = LinkState.offline,
+    this.lastPongAt,
   });
 
   String get displayName {
@@ -93,15 +137,20 @@ class Peer {
   String get transferAddr =>
       (ip.isEmpty || transferPort == 0) ? '' : '$ip:$transferPort';
 
-  bool get available =>
-      connected && presenceAvailable(status) && ip.isNotEmpty;
+  /// 链路是否真正可用。UI 的"在线"判断只认这个，
+  /// 不再直接看社交状态，从而消除"绿点但连不上"的矛盾。
+  bool get linkOnline => linkState == LinkState.online;
+
+  bool get available => connected && presenceAvailable(status) && ip.isNotEmpty;
 
   Map<String, dynamic> toJson({bool runtime = false}) {
     final m = <String, dynamic>{
       'id': id,
       'name': name,
       'status': presenceValue(status),
-      'lastSeen': lastSeen == null ? rfc3339(DateTime.now()) : rfc3339(lastSeen!),
+      'lastSeen': lastSeen == null
+          ? rfc3339(DateTime.now())
+          : rfc3339(lastSeen!),
     };
     if (signature.isNotEmpty) m['signature'] = signature;
     if (avatar.isNotEmpty) m['avatar'] = avatar;
@@ -112,7 +161,11 @@ class Peer {
     if (platform.isNotEmpty) m['platform'] = platform;
     if (alias.isNotEmpty) m['alias'] = alias;
     if (manual) m['manual'] = true;
-    if (runtime) m['connected'] = connected;
+    if (runtime) {
+      m['connected'] = connected;
+      m['linkState'] = linkState.name;
+      if (lastPongAt != null) m['lastPongAt'] = rfc3339(lastPongAt!);
+    }
     return m;
   }
 
@@ -132,6 +185,8 @@ class Peer {
       connected: asBool(m['connected']),
       alias: asString(m['alias']),
       manual: asBool(m['manual']),
+      linkState: linkStateFrom(m['linkState']),
+      lastPongAt: parseTime(m['lastPongAt']),
     );
   }
 }
@@ -152,33 +207,33 @@ class Profile {
   });
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        if (signature.isNotEmpty) 'signature': signature,
-        if (avatar.isNotEmpty) 'avatar': avatar,
-        'status': presenceValue(status),
-      };
+    'id': id,
+    'name': name,
+    if (signature.isNotEmpty) 'signature': signature,
+    if (avatar.isNotEmpty) 'avatar': avatar,
+    'status': presenceValue(status),
+  };
 
   factory Profile.fromJson(Map<String, dynamic> m) => Profile(
-        id: asString(m['id']),
-        name: asString(m['name']),
-        signature: asString(m['signature']),
-        avatar: asString(m['avatar']),
-        status: presenceFrom(m['status']),
-      );
+    id: asString(m['id']),
+    name: asString(m['name']),
+    signature: asString(m['signature']),
+    avatar: asString(m['avatar']),
+    status: presenceFrom(m['status']),
+  );
 
   Peer asPeer(String ip, int port, int transferPort) => Peer(
-        id: id,
-        name: name,
-        signature: signature,
-        avatar: avatar,
-        status: status,
-        ip: ip,
-        port: port,
-        transferPort: transferPort,
-        lastSeen: DateTime.now(),
-        connected: true,
-      );
+    id: id,
+    name: name,
+    signature: signature,
+    avatar: avatar,
+    status: status,
+    ip: ip,
+    port: port,
+    transferPort: transferPort,
+    lastSeen: DateTime.now(),
+    connected: true,
+  );
 }
 
 enum ConvKind { direct, group }
@@ -213,28 +268,30 @@ class Conversation {
     this.muted = false,
     this.draft = '',
     this.last,
-  })  : members = members ?? [],
-        createdAt = createdAt ?? DateTime.now(),
-        updatedAt = updatedAt ?? DateTime.now();
+  }) : members = members ?? [],
+       createdAt = createdAt ?? DateTime.now(),
+       updatedAt = updatedAt ?? DateTime.now();
 
   Map<String, dynamic> toJson({bool includeRuntime = false}) => {
-        'id': id,
-        'kind': kind.name,
-        if (peerId.isNotEmpty) 'peerId': peerId,
-        if (title.isNotEmpty) 'title': title,
-        if (owner.isNotEmpty) 'owner': owner,
-        if (members.isNotEmpty) 'members': members,
-        'createdAt': rfc3339(createdAt),
-        'updatedAt': rfc3339(updatedAt),
-        'unread': unread,
-        if (pinned) 'pinned': true,
-        if (muted) 'muted': true,
-        if (draft.isNotEmpty) 'draft': draft,
-        if (includeRuntime && last != null) 'last': last!.toJson(),
-      };
+    'id': id,
+    'kind': kind.name,
+    if (peerId.isNotEmpty) 'peerId': peerId,
+    if (title.isNotEmpty) 'title': title,
+    if (owner.isNotEmpty) 'owner': owner,
+    if (members.isNotEmpty) 'members': members,
+    'createdAt': rfc3339(createdAt),
+    'updatedAt': rfc3339(updatedAt),
+    'unread': unread,
+    if (pinned) 'pinned': true,
+    if (muted) 'muted': true,
+    if (draft.isNotEmpty) 'draft': draft,
+    if (includeRuntime && last != null) 'last': last!.toJson(),
+  };
 
   factory Conversation.fromJson(Map<String, dynamic> m) {
-    final kind = m['kind']?.toString() == 'group' ? ConvKind.group : ConvKind.direct;
+    final kind = m['kind']?.toString() == 'group'
+        ? ConvKind.group
+        : ConvKind.direct;
     return Conversation(
       id: asString(m['id']),
       kind: kind,
@@ -275,33 +332,32 @@ class Group {
   bool hasMember(String id) => members.contains(id);
 
   Conversation conversation() => Conversation(
-        id: id,
-        kind: ConvKind.group,
-        title: name,
-        owner: owner,
-        members: List<String>.from(members),
-        createdAt: createdAt,
-        updatedAt: updatedAt,
-      );
+    id: id,
+    kind: ConvKind.group,
+    title: name,
+    owner: owner,
+    members: List<String>.from(members),
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'owner': owner,
-        'members': members,
-        'createdAt': rfc3339(createdAt),
-        'updatedAt': rfc3339(updatedAt),
-      };
+    'id': id,
+    'name': name,
+    'owner': owner,
+    'members': members,
+    'createdAt': rfc3339(createdAt),
+    'updatedAt': rfc3339(updatedAt),
+  };
 
   factory Group.fromJson(Map<String, dynamic> m) => Group(
-        id: asString(m['id']),
-        name: asString(m['name']),
-        owner: asString(m['owner']),
-        members:
-            (m['members'] as List?)?.map((e) => e.toString()).toList() ?? [],
-        createdAt: parseTime(m['createdAt']) ?? DateTime.now(),
-        updatedAt: parseTime(m['updatedAt']) ?? DateTime.now(),
-      );
+    id: asString(m['id']),
+    name: asString(m['name']),
+    owner: asString(m['owner']),
+    members: (m['members'] as List?)?.map((e) => e.toString()).toList() ?? [],
+    createdAt: parseTime(m['createdAt']) ?? DateTime.now(),
+    updatedAt: parseTime(m['updatedAt']) ?? DateTime.now(),
+  );
 }
 
 class FileMeta {
@@ -326,26 +382,26 @@ class FileMeta {
   });
 
   Map<String, dynamic> toJson({bool includePath = false}) => {
-        'name': name,
-        'size': size,
-        if (mime.isNotEmpty) 'mime': mime,
-        if (url.isNotEmpty) 'url': url,
-        if (token.isNotEmpty) 'token': token,
-        if (includePath && path.isNotEmpty) 'path': path,
-        if (width > 0) 'width': width,
-        if (height > 0) 'height': height,
-      };
+    'name': name,
+    'size': size,
+    if (mime.isNotEmpty) 'mime': mime,
+    if (url.isNotEmpty) 'url': url,
+    if (token.isNotEmpty) 'token': token,
+    if (includePath && path.isNotEmpty) 'path': path,
+    if (width > 0) 'width': width,
+    if (height > 0) 'height': height,
+  };
 
   factory FileMeta.fromJson(Map<String, dynamic> m) => FileMeta(
-        name: asString(m['name']),
-        size: asInt(m['size']),
-        mime: asString(m['mime']),
-        url: asString(m['url']),
-        token: asString(m['token']),
-        path: asString(m['path']),
-        width: asInt(m['width']),
-        height: asInt(m['height']),
-      );
+    name: asString(m['name']),
+    size: asInt(m['size']),
+    mime: asString(m['mime']),
+    url: asString(m['url']),
+    token: asString(m['token']),
+    path: asString(m['path']),
+    width: asInt(m['width']),
+    height: asInt(m['height']),
+  );
 }
 
 enum MessageKind { text, image, file, system }
@@ -383,7 +439,8 @@ class Message {
     this.mine = false,
   });
 
-  String get preview => chatPreview(kind.name, text, file?.name ?? '', recalled);
+  String get preview =>
+      chatPreview(kind.name, text, file?.name ?? '', recalled);
 
   Map<String, dynamic> toJson({bool includePath = false}) {
     final m = <String, dynamic>{
@@ -514,6 +571,6 @@ class IncomingFile {
     required this.message,
     this.value = 0,
     this.total = 0,
-  })  : updatedAt = DateTime.now(),
-        done = false;
+  }) : updatedAt = DateTime.now(),
+       done = false;
 }

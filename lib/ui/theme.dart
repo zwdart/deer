@@ -225,6 +225,22 @@ Color presenceColor(Presence status, AppColors c) {
   }
 }
 
+/// 链路状态的指示色：绿=在线、蓝=连接中、橙=重连中、灰=休眠/离线。
+/// 与社交状态配色分开，确保"在线"点严格表示链路可达。
+Color linkStateColor(LinkState state, AppColors c) {
+  switch (state) {
+    case LinkState.online:
+      return const Color(0xFF32C46B);
+    case LinkState.connecting:
+      return const Color(0xFF4C8DFF);
+    case LinkState.reconnecting:
+      return const Color(0xFFF5A524);
+    case LinkState.sleeping:
+    case LinkState.offline:
+      return c.faint;
+  }
+}
+
 Color avatarColor(String seed, AppColors c) {
   const palette = [
     Color(0xFF4C6FFF),

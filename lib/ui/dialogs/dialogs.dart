@@ -69,7 +69,9 @@ Future<String?> promptText(
                   labelText: label.isEmpty ? null : label,
                   hintStyle: TextStyle(color: c.faint),
                 ),
-                onSubmitted: multiline ? null : (_) => _submit(context, controller),
+                onSubmitted: multiline
+                    ? null
+                    : (_) => _submit(context, controller),
               ),
               actions: [
                 TextButton(
@@ -129,7 +131,10 @@ Future<bool> confirmAction(
               title: Text(title),
               content: message == null
                   ? null
-                  : Text(message, style: TextStyle(color: c.muted, height: 1.4)),
+                  : Text(
+                      message,
+                      style: TextStyle(color: c.muted, height: 1.4),
+                    ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(context, false),
@@ -211,7 +216,9 @@ class _GroupDraftDialog extends StatelessWidget {
           TextField(
             controller: model.name,
             autofocus: true,
-            decoration: InputDecoration(labelText: L10n.instance.tr('chat.group_name')),
+            decoration: InputDecoration(
+              labelText: L10n.instance.tr('chat.group_name'),
+            ),
           ),
         const SizedBox(height: 16),
         Text(
@@ -227,7 +234,9 @@ class _GroupDraftDialog extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: Text(
-              L10n.instance.tr('chat.no_devices_online_yet_you_can_add_members_later'),
+              L10n.instance.tr(
+                'chat.no_devices_online_yet_you_can_add_members_later',
+              ),
               style: TextStyle(color: c.faint, fontSize: 13),
             ),
           )
@@ -247,6 +256,7 @@ class _GroupDraftDialog extends StatelessWidget {
                         name: peer.displayName,
                         avatar: peer.avatar,
                         status: peer.status,
+                        linkState: peer.linkState,
                         size: 34,
                       ),
                       title: Text(
@@ -255,9 +265,11 @@ class _GroupDraftDialog extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(
-                        peer.connected
+                        peer.linkOnline
                             ? L10n.instance.tr(presenceLabelKey(peer.status))
-                            : L10n.instance.tr('ui.offline'),
+                            : L10n.instance.tr(
+                                linkStateLabelKey(peer.linkState),
+                              ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -398,11 +410,14 @@ Future<void> showFileReadyDialog(
   required String path,
   String? sharePath,
 }) {
-  final actionLabel = AppPlatform.isDesktop ? tr('ui.open_folder') : tr('share.share_file');
+  final actionLabel = AppPlatform.isDesktop
+      ? tr('ui.open_folder')
+      : tr('share.share_file');
 
   Future<void> copyPath(BuildContext dialogContext) async {
     await Clipboard.setData(ClipboardData(text: path));
-    if (dialogContext.mounted) showAppSnack(dialogContext, tr('ui.path_copied'));
+    if (dialogContext.mounted)
+      showAppSnack(dialogContext, tr('ui.path_copied'));
   }
 
   Future<void> runAction(BuildContext dialogContext) async {

@@ -45,20 +45,20 @@ class Announcement {
   });
 
   Map<String, dynamic> toJson() => {
-        'app': app,
-        'v': v,
-        'kind': kind,
-        'id': id,
-        if (instance.isNotEmpty) 'instance': instance,
-        'name': name,
-        if (signature.isNotEmpty) 'signature': signature,
-        'status': status,
-        if (version.isNotEmpty) 'version': version,
-        if (platform.isNotEmpty) 'platform': platform,
-        'port': port,
-        if (transferPort != 0) 'transferPort': transferPort,
-        'ts': ts,
-      };
+    'app': app,
+    'v': v,
+    'kind': kind,
+    'id': id,
+    if (instance.isNotEmpty) 'instance': instance,
+    'name': name,
+    if (signature.isNotEmpty) 'signature': signature,
+    'status': status,
+    if (version.isNotEmpty) 'version': version,
+    if (platform.isNotEmpty) 'platform': platform,
+    'port': port,
+    if (transferPort != 0) 'transferPort': transferPort,
+    'ts': ts,
+  };
 
   List<int> encode() => utf8.encode(jsonEncode(toJson()));
 }
@@ -73,6 +73,12 @@ class Discovery {
   void Function(String message)? onError;
 
   bool get active => _active;
+
+  /// 熄屏/后台时暂停 UDP 事件投递，避免对端每 4 秒的公告持续唤醒 isolate。
+  /// 只暂停订阅、不关闭 socket，回前台可立即恢复，无需重新绑定端口与加入组播。
+  void pause() => _sub?.pause();
+
+  void resume() => _sub?.resume();
 
   Future<void> start({
     required int port,
@@ -135,16 +141,19 @@ class Discovery {
         } catch (_) {}
       }
     } catch (_) {}
-    _sub = socket.listen((event) {
-      if (event != RawSocketEvent.read) return;
-      while (true) {
-        final dg = socket!.receive();
-        if (dg == null) break;
-        _handleDatagram(dg);
-      }
-    }, onError: (Object e) {
-      onError?.call('UDP 错误：$e');
-    });
+    _sub = socket.listen(
+      (event) {
+        if (event != RawSocketEvent.read) return;
+        while (true) {
+          final dg = socket!.receive();
+          if (dg == null) break;
+          _handleDatagram(dg);
+        }
+      },
+      onError: (Object e) {
+        onError?.call('UDP 错误：$e');
+      },
+    );
     _active = true;
   }
 

@@ -25,79 +25,83 @@ class DiscoverScreen extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: c.restartNetwork,
       child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-          children: [
-            _NetworkCard(controller: c),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                Text(
-                  L10n.instance.tr('device.nearby_devices'),
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: colors.text,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  trf('ui.arg_0___arg_1__online', [
-                  peers.where((p) => p.connected).length,
-                  peers.length,
-                ]),
-                  style: TextStyle(fontSize: 11.5, color: colors.faint),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            if (peers.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 40),
-                child: EmptyState(
-                  icon: Icons.devices_other,
-                  title: L10n.instance.tr('device.no_devices_found'),
-                  message: c.settings.discovery
-                      ? L10n.instance.tr('device.make_sure_other_devices_are_on_the_same_lan_and_have_zchat_open')
-                      : L10n.instance.tr('device.auto_discovery_is_off_enable_it_or_connect_manually_by_ip_address'),
-                  action: c.settings.discovery
-                      ? OutlinedButton.icon(
-                          onPressed: () => connectByAddress(context, c),
-                          icon: const Icon(Icons.add_link, size: 18),
-                          label: Text(L10n.instance.tr('device.connect_manually')),
-                        )
-                      : FilledButton.icon(
-                          onPressed: () => c.setDiscovery(true),
-                          icon: const Icon(Icons.wifi_find, size: 18),
-                          label: Text(L10n.instance.tr('device.enable_auto_discovery')),
-                        ),
-                ),
-              )
-            else
-              for (final peer in peers)
-                _PeerTile(
-                  controller: c,
-                  peer: peer,
-                  onTap: () => _openChat(context, c, peer),
-                  onSecondaryTap: () => _openPeer(context, c, peer),
-                  onMore: () => _openPeer(context, c, peer),
-                ),
-            const SizedBox(height: 22),
-            SectionCard(
-              title: L10n.instance.tr('ui.tip_2'),
-              child: Text(
-                L10n.instance.tr(
-                  '设备之间通过 UDP 自动发现，聊天使用 TCP 直连，文件不经过云端。如果无法发现设备，请检查系统是否允许局域网访问。',
-                ),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+        children: [
+          _NetworkCard(controller: c),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Text(
+                L10n.instance.tr('device.nearby_devices'),
                 style: TextStyle(
-                  fontSize: 12,
-                  color: colors.muted,
-                  height: 1.5,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: colors.text,
                 ),
               ),
+              const Spacer(),
+              Text(
+                trf('ui.arg_0___arg_1__online', [
+                  peers.where((p) => p.linkOnline).length,
+                  peers.length,
+                ]),
+                style: TextStyle(fontSize: 11.5, color: colors.faint),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (peers.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 40),
+              child: EmptyState(
+                icon: Icons.devices_other,
+                title: L10n.instance.tr('device.no_devices_found'),
+                message: c.settings.discovery
+                    ? L10n.instance.tr(
+                        'device.make_sure_other_devices_are_on_the_same_lan_and_have_zchat_open',
+                      )
+                    : L10n.instance.tr(
+                        'device.auto_discovery_is_off_enable_it_or_connect_manually_by_ip_address',
+                      ),
+                action: c.settings.discovery
+                    ? OutlinedButton.icon(
+                        onPressed: () => connectByAddress(context, c),
+                        icon: const Icon(Icons.add_link, size: 18),
+                        label: Text(
+                          L10n.instance.tr('device.connect_manually'),
+                        ),
+                      )
+                    : FilledButton.icon(
+                        onPressed: () => c.setDiscovery(true),
+                        icon: const Icon(Icons.wifi_find, size: 18),
+                        label: Text(
+                          L10n.instance.tr('device.enable_auto_discovery'),
+                        ),
+                      ),
+              ),
+            )
+          else
+            for (final peer in peers)
+              _PeerTile(
+                controller: c,
+                peer: peer,
+                onTap: () => _openChat(context, c, peer),
+                onSecondaryTap: () => _openPeer(context, c, peer),
+                onMore: () => _openPeer(context, c, peer),
+              ),
+          const SizedBox(height: 22),
+          SectionCard(
+            title: L10n.instance.tr('ui.tip_2'),
+            child: Text(
+              L10n.instance.tr(
+                '设备之间通过 UDP 自动发现，聊天使用 TCP 直连，文件不经过云端。如果无法发现设备，请检查系统是否允许局域网访问。',
+              ),
+              style: TextStyle(fontSize: 12, color: colors.muted, height: 1.5),
             ),
-          ],
-        ),
-      );
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _openPeer(
@@ -108,9 +112,9 @@ class DiscoverScreen extends StatelessWidget {
     final action = await showAdaptiveActionSheet<String>(
       context,
       title: peer.displayName,
-      message: peer.connected
+      message: peer.linkOnline
           ? '${peer.addr} · ${L10n.instance.tr(presenceLabelKey(peer.status))}'
-          : L10n.instance.tr('ui.offline'),
+          : '${peer.displayName} · ${L10n.instance.tr(linkStateLabelKey(peer.linkState))}',
       actions: [
         AdaptiveSheetAction(
           value: 'connect',
@@ -137,7 +141,8 @@ class DiscoverScreen extends StatelessWidget {
       case 'connect':
         try {
           await c.connectPeer(peer.id);
-          if (context.mounted) showAppSnack(context, L10n.instance.tr('device.connecting'));
+          if (context.mounted)
+            showAppSnack(context, L10n.instance.tr('device.connecting'));
         } catch (e) {
           if (context.mounted) showAppSnack(context, '$e');
         }
@@ -155,7 +160,9 @@ class DiscoverScreen extends StatelessWidget {
         if (await confirmAction(
           context,
           title: L10n.instance.tr('device.remove_this_device_from_the_list'),
-          message: L10n.instance.tr('device.it_will_reappear_if_the_device_broadcasts_again'),
+          message: L10n.instance.tr(
+            'device.it_will_reappear_if_the_device_broadcasts_again',
+          ),
           confirm: L10n.instance.tr('ui.remove_3'),
           destructive: true,
         )) {
@@ -199,7 +206,8 @@ Future<void> connectByAddress(BuildContext context, ChatController c) async {
     if (!context.mounted) return;
     await openChatScreen(context, conv.id);
   } catch (e) {
-    if (context.mounted) showAppSnack(context, trf('device.connection_failed__arg_0', ['$e']));
+    if (context.mounted)
+      showAppSnack(context, trf('device.connection_failed__arg_0', ['$e']));
   }
 }
 
@@ -243,7 +251,9 @@ class _NetworkCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  controller.settings.discovery ? L10n.instance.tr('device.lan_auto_discovery') : L10n.instance.tr('device.manual_connection_only'),
+                  controller.settings.discovery
+                      ? L10n.instance.tr('device.lan_auto_discovery')
+                      : L10n.instance.tr('device.manual_connection_only'),
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
@@ -253,7 +263,10 @@ class _NetworkCard extends StatelessWidget {
                 Text(
                   ips.isEmpty
                       ? L10n.instance.tr('device.no_lan_address_available')
-                      : trf('device.arg_0__port__arg_1', [ips.first, controller.settings.port]),
+                      : trf('device.arg_0__port__arg_1', [
+                          ips.first,
+                          controller.settings.port,
+                        ]),
                   style: TextStyle(fontSize: 11.5, color: c.muted),
                 ),
               ],
@@ -301,6 +314,7 @@ class _PeerTile extends StatelessWidget {
                 name: peer.displayName,
                 avatar: peer.avatar,
                 status: peer.status,
+                linkState: peer.linkState,
                 size: 46,
               ),
               const SizedBox(width: 12),
@@ -323,8 +337,11 @@ class _PeerTile extends StatelessWidget {
                         ),
                         if (peer.manual) ...[
                           const SizedBox(width: 6),
-                          Icon(Icons.bookmark_outline,
-                              size: 13, color: c.faint),
+                          Icon(
+                            Icons.bookmark_outline,
+                            size: 13,
+                            color: c.faint,
+                          ),
                         ],
                       ],
                     ),
@@ -333,8 +350,8 @@ class _PeerTile extends StatelessWidget {
                       peer.signature.isNotEmpty
                           ? peer.signature
                           : peer.addr.isEmpty
-                              ? L10n.instance.tr('device.address_unknown')
-                              : peer.addr,
+                          ? L10n.instance.tr('device.address_unknown')
+                          : peer.addr,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 11.5, color: c.muted),

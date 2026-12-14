@@ -18,7 +18,11 @@ class _FakeChatController extends ChatController {
 
 /// 模拟「对端已连上、可以发帧」的节点，用来验证 outbox 补发。
 class _OnlineNode extends PeerNode {
-  _OnlineNode() : super(profile: Profile(id: 'u_self', name: 'Me'), version: '1');
+  _OnlineNode()
+    : super(
+        profile: Profile(id: 'u_self', name: 'Me'),
+        version: '1',
+      );
 
   final List<Frame> sent = [];
 
@@ -131,5 +135,188 @@ void main() {
 
     expect(error, 'chat.device_not_found');
     expect(controller.msgs['ghost'], anyOf(isNull, isEmpty));
+  });
+
+  test('outbox 满 300 时丢弃最旧帧，并把对应消息标为 failed 可重发', () async {
+    final controller = await setup();
+    final conv = controller.ensureDirect(offlinePeer('p1'));
+    controller.activeConvId = conv.id;
+
+    await controller.sendText('oldest');
+    final oldest = controller.msgs[conv.id]!.last;
+    expect(oldest.status, 'queued');
+
+    // 填满到 300 条（再塞一条才触发丢弃）。
+    for (var i = 0; i < 299; i++) {
+      final f = newFrame('u_self', typeChat, {'message': {}});
+      f.id = 'filler-$i';
+      controller.queueFrame('p1', f);
+    }
+    expect(controller.outbox['p1']!.length, 300);
+
+    final extra = newFrame('u_self', typeChat, {'message': {}});
+    extra.id = 'extra';
+    controller.queueFrame('p1', extra);
+
+    expect(controller.outbox['p1']!.length, 300);
+    expect(controller.outbox['p1']!.any((f) => f.id == oldest.id), isFalse);
+    expect(oldest.status, 'failed');
+  });
+
+  test('群聊中其他设备仍有待发副本时，丢弃一方的帧不误标 failed', () async {
+    final controller = await setup();
+    final conv = controller.ensureDirect(offlinePeer('p1'));
+    controller.activeConvId = conv.id;
+
+    await controller.sendText('to many');
+    final m = controller.msgs[conv.id]!.last;
+
+    // 模拟同一消息在另一台设备的 outbox 里还有副本。
+    final copy = newFrame('u_self', typeChat, {'message': m.wireJson()});
+    copy.id = m.id;
+    controller.queueFrame('p2', copy);
+
+    // 把 p1 的 outbox 填满，挤掉这条消息在 p1 的副本。
+    for (var i = 0; i < 300; i++) {
+      final f = newFrame('u_self', typeChat, {'message': {}});
+      f.id = 'filler-$i';
+      controller.queueFrame('p1', f);
+    }
+
+    expect(controller.outbox['p1']!.any((f) => f.id == m.id), isFalse);
+    expect(controller.outbox['p2']!.any((f) => f.id == m.id), isTrue);
+    expect(m.status, 'queued');
+  });
+
+  test('写出失败回灌：帧进 outbox，消息从 sent 退回 queued', () async {
+    final controller = await setup();
+    final conv = controller.ensureDirect(offlinePeer('p1'));
+    controller.activeConvId = conv.id;
+
+    await controller.sendText('will be lost');
+    final m = controller.msgs[conv.id]!.last;
+    m.status = 'sent'; // 模拟 send() 返回 true、上层标已发送
+    controller.outbox.clear(); // 发送时未入队
+
+    final f = newFrame('u_self', typeChat, {'message': m.wireJson()});
+    f.id = m.id;
+    controller.handleFrameLost('p1', f);
+
+    expect(controller.outbox['p1']!.any((x) => x.id == m.id), isTrue);
+    expect(m.status, 'queued');
+  });
+
+  test('群聊已送达的消息不因单个设备回灌而倒退', () async {
+    final controller = await setup();
+    final conv = controller.ensureDirect(offlinePeer('p1'));
+    controller.activeConvId = conv.id;
+
+    await controller.sendText('delivered one');
+    final m = controller.msgs[conv.id]!.last;
+    m.status = 'delivered'; // 任一设备 ACK 后即为已送达
+
+    final f = newFrame('u_self', typeChat, {'message': m.wireJson()});
+    f.id = m.id;
+    controller.handleFrameLost('p1', f);
+
+    expect(controller.outbox['p1']!.any((x) => x.id == m.id), isTrue);
+    expect(m.status, 'delivered'); // 不倒退
+  });
+
+  test('撤回授权：对端不能撤回我方发的消息', () async {
+    final controller = await setup();
+    final conv = controller.ensureDirect(offlinePeer('p1'));
+    controller.activeConvId = conv.id;
+    await controller.sendText('my message');
+    final mine = controller.msgs[conv.id]!.last;
+    expect(mine.senderId, 'u_self');
+
+    controller.receiveRecall('p1', mine.id);
+
+    expect(mine.recalled, isFalse);
+  });
+
+  test('撤回授权：发送者可撤回自己发的消息', () async {
+    final controller = await setup();
+    final conv = controller.ensureDirect(offlinePeer('p1'));
+    controller.activeConvId = conv.id;
+    await controller.sendText('peer message');
+    final m = controller.msgs[conv.id]!.last;
+    m.senderId = 'p1';
+    m.mine = false;
+
+    controller.receiveRecall('p1', m.id);
+
+    expect(m.recalled, isTrue);
+  });
+
+  test('已读回执不误标 queued/failed 消息，且尊重对端阅读水位', () async {
+    final controller = await setup();
+    final conv = controller.ensureDirect(offlinePeer('p1'));
+    controller.activeConvId = conv.id;
+    await controller.sendText('a');
+    final a = controller.msgs[conv.id]![0];
+    a.status = 'sent';
+
+    // queued 与 failed 即便时间在对端水位之前也不能被标已读。
+    final queued = Message(
+      id: 'q',
+      convId: conv.id,
+      senderId: 'u_self',
+      senderName: 'Me',
+      kind: MessageKind.text,
+      text: 'q',
+      sentAt: DateTime.now().subtract(const Duration(minutes: 2)),
+      status: 'queued',
+      mine: true,
+    );
+    final failed = Message(
+      id: 'f',
+      convId: conv.id,
+      senderId: 'u_self',
+      senderName: 'Me',
+      kind: MessageKind.text,
+      text: 'f',
+      sentAt: DateTime.now().subtract(const Duration(minutes: 2)),
+      status: 'failed',
+      mine: true,
+    );
+    controller.msgs[conv.id]!.addAll([queued, failed]);
+
+    controller.receiveRead('p1', {
+      'convId': conv.id,
+      // 对方在消息发出后才读：回执水位略晚，且不受毫秒截断影响。
+      'time': DateTime.now()
+          .add(const Duration(seconds: 1))
+          .millisecondsSinceEpoch,
+    });
+
+    expect(a.status, 'read');
+    expect(queued.status, 'queued');
+    expect(failed.status, 'failed');
+  });
+
+  test('文本超长时在控制器层兜底截断到 maxTextLength', () async {
+    final controller = await setup();
+    final conv = controller.ensureDirect(offlinePeer('p1'));
+    controller.activeConvId = conv.id;
+
+    await controller.sendText('x' * (maxTextLength + 50));
+
+    expect(controller.msgs[conv.id]!.last.text.length, maxTextLength);
+  });
+
+  group('丢帧回灌判定', () {
+    test('聊天/送达/已读帧回灌，实时控制帧不回灌', () {
+      expect(
+        shouldRequeueFrame(newFrame('a', typeChat, {'message': {}})),
+        isTrue,
+      );
+      expect(shouldRequeueFrame(newFrame('a', typeAck)), isTrue);
+      expect(shouldRequeueFrame(newFrame('a', typeRead)), isTrue);
+      expect(shouldRequeueFrame(newFrame('a', typePing)), isFalse);
+      expect(shouldRequeueFrame(newFrame('a', typeTyping)), isFalse);
+      expect(shouldRequeueFrame(newFrame('a', typePresence)), isFalse);
+    });
   });
 }

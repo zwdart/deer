@@ -48,8 +48,9 @@ class DesktopService with WindowListener, tray.TrayListener {
       title: 'deer',
       // macOS 保留原生标题栏和红绿灯；Windows/Linux 用 Flutter 自绘菜单栏，
       // 最小化/最大化/关闭按钮在菜单栏右侧。
-      titleBarStyle:
-          AppPlatform.isMacOS ? TitleBarStyle.normal : TitleBarStyle.hidden,
+      titleBarStyle: AppPlatform.isMacOS
+          ? TitleBarStyle.normal
+          : TitleBarStyle.hidden,
     );
     // 先不显示窗口：等 Flutter 渲染完首帧再显示，启动动效才能从第一帧开始。
     await windowManager.waitUntilReadyToShow(options);
@@ -89,8 +90,9 @@ class DesktopService with WindowListener, tray.TrayListener {
 
   Future<void> _setupHotKey() async {
     try {
-      final modifier =
-          Platform.isMacOS ? HotKeyModifier.meta : HotKeyModifier.control;
+      final modifier = Platform.isMacOS
+          ? HotKeyModifier.meta
+          : HotKeyModifier.control;
       _showHotKey = HotKey(
         key: PhysicalKeyboardKey.keyD,
         modifiers: [modifier, HotKeyModifier.shift],
@@ -265,7 +267,11 @@ class DesktopService with WindowListener, tray.TrayListener {
   void onWindowFocus() => controller.setAppVisible(true);
 
   @override
-  void onWindowBlur() => controller.setAppVisible(false);
+  void onWindowBlur() {
+    // 窗口失焦不等于熄屏：PC 不会断网，TCP 连接依然可用。
+    // 若在这里标休眠，会出现「消息能发、状态却灰色离线」的假象。
+    // 真正需要休眠的是 hideWindow()（最小化到托盘）。
+  }
 
   @override
   void onTrayIconMouseDown() {

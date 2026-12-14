@@ -92,25 +92,25 @@ class _ChatScreenState extends State<ChatScreen> {
     return SelectionArea(
       contextMenuBuilder: (context, state) =>
           AdaptiveTextSelectionToolbar.buttonItems(
-        anchors: state.contextMenuAnchors,
-        buttonItems: [
-          ContextMenuButtonItem(
-            label: L10n.instance.tr('ui.copy'),
-            onPressed: () {
-              // ignore: deprecated_member_use
-              state.copySelection(SelectionChangedCause.toolbar);
-              ContextMenuController.removeAny();
-            },
+            anchors: state.contextMenuAnchors,
+            buttonItems: [
+              ContextMenuButtonItem(
+                label: L10n.instance.tr('ui.copy'),
+                onPressed: () {
+                  // ignore: deprecated_member_use
+                  state.copySelection(SelectionChangedCause.toolbar);
+                  ContextMenuController.removeAny();
+                },
+              ),
+              ContextMenuButtonItem(
+                label: L10n.instance.tr('ui.select_all'),
+                onPressed: () {
+                  state.selectAll(SelectionChangedCause.toolbar);
+                  ContextMenuController.removeAny();
+                },
+              ),
+            ],
           ),
-          ContextMenuButtonItem(
-            label: L10n.instance.tr('ui.select_all'),
-            onPressed: () {
-              state.selectAll(SelectionChangedCause.toolbar);
-              ContextMenuController.removeAny();
-            },
-          ),
-        ],
-      ),
       child: list,
     );
   }
@@ -148,6 +148,9 @@ class _ChatScreenState extends State<ChatScreen> {
                   name: c.conversationTitle(conv),
                   avatar: peer?.avatar ?? '',
                   status: peer?.status ?? Presence.offline,
+                  linkState: conv.kind == ConvKind.direct
+                      ? (peer?.linkState ?? LinkState.offline)
+                      : null,
                   showStatus: conv.kind == ConvKind.direct,
                   isGroup: conv.kind == ConvKind.group,
                   size: 38,
@@ -228,14 +231,16 @@ class _ChatScreenState extends State<ChatScreen> {
                               final i = messages.length - 1 - index;
                               final m = messages[i];
                               final previous = i > 0 ? messages[i - 1] : null;
-                              final showDate = previous == null ||
+                              final showDate =
+                                  previous == null ||
                                   !sameDay(previous.sentAt, m.sentAt);
                               return _MessageRow(
                                 controller: c,
                                 conversation: conv,
                                 message: m,
                                 showDate: showDate,
-                                showSender: conv.kind == ConvKind.group &&
+                                showSender:
+                                    conv.kind == ConvKind.group &&
                                     !m.mine &&
                                     (previous == null ||
                                         previous.senderId != m.senderId ||
@@ -339,12 +344,20 @@ class _ChatScreenState extends State<ChatScreen> {
       return trf('chat.arg_0__members', [conv.members.length]);
     }
     if (peer == null) return L10n.instance.tr('device.device_info_unavailable');
-    if (!peer.connected) {
-      return L10n.instance.tr(
-        'chat.offline_messages_will_be_sent_after_connecting',
-      );
+    switch (peer.linkState) {
+      case LinkState.online:
+        return L10n.instance.tr(presenceLabelKey(peer.status));
+      case LinkState.connecting:
+        return L10n.instance.tr('device.connecting');
+      case LinkState.reconnecting:
+        return L10n.instance.tr('device.reconnecting');
+      case LinkState.sleeping:
+        return L10n.instance.tr('device.sleeping');
+      case LinkState.offline:
+        return L10n.instance.tr(
+          'chat.offline_messages_will_be_sent_after_connecting',
+        );
     }
-    return L10n.instance.tr(presenceLabelKey(peer.status));
   }
 
   String get convId => widget.conversationId;
@@ -391,8 +404,10 @@ class _ChatScreenState extends State<ChatScreen> {
         try {
           if (AppPlatform.isDesktop) {
             final result = await FilePicker.pickFiles(type: FileType.image);
-            final paths =
-                result.map((e) => e.path).whereType<String>().toList();
+            final paths = result
+                .map((e) => e.path)
+                .whereType<String>()
+                .toList();
             if (paths.isNotEmpty) await c.sendFiles(paths);
           } else {
             final images = await ImagePicker().pickMultiImage();
@@ -751,6 +766,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       name: peer.displayName,
                       avatar: peer.avatar,
                       status: peer.status,
+                      linkState: peer.linkState,
                       size: 84,
                     ),
                   ),
@@ -798,10 +814,10 @@ class _ChatScreenState extends State<ChatScreen> {
                             value: peer.version,
                           ),
                         InfoRow(
-                          label: L10n.instance.tr('device.connect'),
-                          value: peer.connected
-                              ? L10n.instance.tr('device.connected')
-                              : L10n.instance.tr('device.not_connected'),
+                          label: L10n.instance.tr('ui.status'),
+                          value: L10n.instance.tr(
+                            linkStateLabelKey(peer.linkState),
+                          ),
                         ),
                       ],
                     ),
@@ -993,6 +1009,9 @@ class _ChatScreenState extends State<ChatScreen> {
                                   name: member.displayName,
                                   avatar: member.avatar,
                                   status: member.status,
+                                  linkState: member.id == c.profile.id
+                                      ? null
+                                      : member.linkState,
                                   size: 36,
                                 ),
                                 title: Text(
@@ -1007,8 +1026,12 @@ class _ChatScreenState extends State<ChatScreen> {
                                 subtitle: Text(
                                   member.id == c.profile.id
                                       ? L10n.instance.tr('chat.owner')
-                                      : L10n.instance.tr(
+                                      : member.linkOnline
+                                      ? L10n.instance.tr(
                                           presenceLabelKey(member.status),
+                                        )
+                                      : L10n.instance.tr(
+                                          linkStateLabelKey(member.linkState),
                                         ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -1311,8 +1334,9 @@ class _MessageRow extends StatelessWidget {
     );
 
     final content = Column(
-      crossAxisAlignment:
-          mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      crossAxisAlignment: mine
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
       children: [
         if (showDate) _DateChip(time: message.sentAt, bottom: 8),
         if (showSender)
@@ -1330,8 +1354,9 @@ class _MessageRow extends StatelessWidget {
             ),
           ),
         Row(
-          mainAxisAlignment:
-              mine ? MainAxisAlignment.end : MainAxisAlignment.start,
+          mainAxisAlignment: mine
+              ? MainAxisAlignment.end
+              : MainAxisAlignment.start,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             if (!mine && conversation.kind == ConvKind.group) ...[
@@ -1395,8 +1420,9 @@ class _MessageRow extends StatelessWidget {
         right: mine ? 0 : 44,
       ),
       child: Row(
-        mainAxisAlignment:
-            mine ? MainAxisAlignment.end : MainAxisAlignment.start,
+        mainAxisAlignment: mine
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [Flexible(child: content)],
       ),
@@ -1618,8 +1644,8 @@ class _FileBody extends StatelessWidget {
     final error = download?.error.isNotEmpty == true
         ? download!.error
         : send?.error.isNotEmpty == true
-            ? send!.error
-            : '';
+        ? send!.error
+        : '';
 
     return InkWell(
       onTap: message.mine && !ready ? null : onOpen,
@@ -1662,23 +1688,23 @@ class _FileBody extends StatelessWidget {
                       Text(
                         ready
                             ? (message.mine
-                                ? trf('ui.tap_to_open__arg_0', [
-                                    humanSize(file.size),
-                                  ])
-                                : trf('ui.tap_to_open_folder__arg_0', [
-                                    humanSize(file.size),
-                                  ]))
+                                  ? trf('ui.tap_to_open__arg_0', [
+                                      humanSize(file.size),
+                                    ])
+                                  : trf('ui.tap_to_open_folder__arg_0', [
+                                      humanSize(file.size),
+                                    ]))
                             : busy
-                                ? '${(progress * 100).round()}% · ${humanSize(file.size)}'
-                                : error.isNotEmpty
-                                    ? error
-                                    : message.mine
-                                        ? L10n.instance.tr(
-                                            'ui.waiting_for_the_other_side_to_download',
-                                          )
-                                        : trf('ui.tap_to_download__arg_0', [
-                                            humanSize(file.size),
-                                          ]),
+                            ? '${(progress * 100).round()}% · ${humanSize(file.size)}'
+                            : error.isNotEmpty
+                            ? error
+                            : message.mine
+                            ? L10n.instance.tr(
+                                'ui.waiting_for_the_other_side_to_download',
+                              )
+                            : trf('ui.tap_to_download__arg_0', [
+                                humanSize(file.size),
+                              ]),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1694,8 +1720,8 @@ class _FileBody extends StatelessWidget {
                   ready
                       ? (message.mine ? Icons.open_in_new : Icons.folder_open)
                       : message.mine
-                          ? Icons.upload_outlined
-                          : Icons.download_outlined,
+                      ? Icons.upload_outlined
+                      : Icons.download_outlined,
                   size: 18,
                   color: textColor.withValues(alpha: 0.75),
                 ),
@@ -1783,6 +1809,14 @@ class _Composer extends StatelessWidget {
       controller: input,
       minLines: 1,
       maxLines: 5,
+      maxLength: maxTextLength,
+      // 隐藏字符计数，正常聊天不必看到 1/2000；超长由控制器兜底截断。
+      buildCounter: (
+        _, {
+        required currentLength,
+        required isFocused,
+        maxLength,
+      }) => null,
       textInputAction: TextInputAction.newline,
       keyboardType: TextInputType.multiline,
       decoration: InputDecoration(
@@ -1875,4 +1909,3 @@ class _Composer extends StatelessWidget {
     );
   }
 }
-

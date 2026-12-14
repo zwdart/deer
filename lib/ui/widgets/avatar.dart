@@ -31,6 +31,7 @@ class PeerAvatar extends StatelessWidget {
   final String name;
   final String avatar;
   final Presence status;
+  final LinkState? linkState;
   final double size;
   final bool showStatus;
   final bool isGroup;
@@ -40,6 +41,7 @@ class PeerAvatar extends StatelessWidget {
     required this.name,
     this.avatar = '',
     this.status = Presence.offline,
+    this.linkState,
     this.size = 44,
     this.showStatus = true,
     this.isGroup = false,
@@ -79,6 +81,7 @@ class PeerAvatar extends StatelessWidget {
               bottom: 0,
               child: StatusDot(
                 status: status,
+                linkState: linkState,
                 size: (size * 0.27).clamp(9.0, 14.0),
                 borderColor: Theme.of(context).scaffoldBackgroundColor,
               ),
@@ -104,12 +107,14 @@ class PeerAvatar extends StatelessWidget {
 
 class StatusDot extends StatelessWidget {
   final Presence status;
+  final LinkState? linkState;
   final double size;
   final Color? borderColor;
 
   const StatusDot({
     super.key,
     required this.status,
+    this.linkState,
     this.size = 10,
     this.borderColor,
   });
@@ -117,11 +122,14 @@ class StatusDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = appColors(context);
+    final color = linkState != null
+        ? linkStateColor(linkState!, c)
+        : presenceColor(status, c);
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: presenceColor(status, c),
+        color: color,
         shape: BoxShape.circle,
         border: Border.all(
           color: borderColor ?? Theme.of(context).scaffoldBackgroundColor,

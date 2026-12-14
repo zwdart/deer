@@ -83,10 +83,18 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // 只有真正在前台才保持常亮；失焦/切后台都按空闲处理。
     final foreground = state == AppLifecycleState.resumed;
-    final visible = foreground || state == AppLifecycleState.inactive;
     _foreground = foreground;
     _syncKeepAwake();
-    widget.controller.setAppVisible(visible);
+    // 桌面端窗口失焦不等于休眠：PC 不会熄屏断网，TCP 连接依然可用。
+    // 若沿用移动端的熄屏策略，会出现「消息能发、状态却是灰色离线」的假象。
+    widget.controller.setAppVisible(
+      !shouldSleepForLifecycle(state, desktop: AppPlatform.isDesktop),
+    );
+    // 进程随时可能被系统回收：切后台/退出时把防抖窗口内未落库的消息立即写盘。
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      widget.controller.flushSaves();
+    }
   }
 
   @override

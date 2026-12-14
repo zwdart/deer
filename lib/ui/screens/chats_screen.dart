@@ -46,7 +46,9 @@ class ChatsScreen extends StatelessWidget {
                       ? L10n.instance.tr('chat.no_chats_yet')
                       : L10n.instance.tr('chat.no_matching_chats'),
                   message: query.isEmpty
-                      ? L10n.instance.tr('chat.open_discover_to_find_contacts_on_your_lan_or_create_a_group_with_the_button_below')
+                      ? L10n.instance.tr(
+                          'chat.open_discover_to_find_contacts_on_your_lan_or_create_a_group_with_the_button_below',
+                        )
                       : null,
                 )
               : ListView.builder(
@@ -69,13 +71,15 @@ class ChatsScreen extends StatelessWidget {
 
 /// 从任意入口创建群聊：拉取候选设备、弹草稿框，成功后进入会话。
 Future<void> createGroupFlow(BuildContext context, ChatController c) async {
-  final candidates = c.sortedPeers().where((p) => p.id != c.profile.id).toList();
+  final candidates = c
+      .sortedPeers()
+      .where((p) => p.id != c.profile.id)
+      .toList();
   final draft = await showGroupDraftDialog(context, candidates: candidates);
   if (draft == null || !context.mounted) return;
   final conv = c.createGroup(draft.name, draft.members);
   await openChatScreen(context, conv.id);
 }
-
 
 class _ConversationTile extends StatelessWidget {
   final ChatController controller;
@@ -99,8 +103,8 @@ class _ConversationTile extends StatelessWidget {
     final last = conversation.last;
     final preview = last == null
         ? (conversation.draft.isNotEmpty
-            ? '${L10n.instance.tr('ui.draft')}：${conversation.draft}'
-            : L10n.instance.tr('chat.no_messages_yet'))
+              ? '${L10n.instance.tr('ui.draft')}：${conversation.draft}'
+              : L10n.instance.tr('chat.no_messages_yet'))
         : _previewText(last);
 
     return Padding(
@@ -122,6 +126,7 @@ class _ConversationTile extends StatelessWidget {
                 name: title,
                 avatar: isGroup ? '' : (peer?.avatar ?? ''),
                 status: peer?.status ?? Presence.offline,
+                linkState: !isGroup && peer != null ? peer.linkState : null,
                 showStatus: !isGroup && peer != null,
                 isGroup: isGroup,
                 size: 48,
@@ -136,8 +141,11 @@ class _ConversationTile extends StatelessWidget {
                         if (conversation.pinned)
                           Padding(
                             padding: const EdgeInsets.only(right: 5),
-                            child: Icon(Icons.push_pin,
-                                size: 13, color: c.faint),
+                            child: Icon(
+                              Icons.push_pin,
+                              size: 13,
+                              color: c.faint,
+                            ),
                           ),
                         Expanded(
                           child: Text(
@@ -166,20 +174,32 @@ class _ConversationTile extends StatelessWidget {
                         if (conversation.muted)
                           Padding(
                             padding: const EdgeInsets.only(right: 4),
-                            child: Icon(Icons.notifications_off_outlined,
-                                size: 13, color: c.faint),
+                            child: Icon(
+                              Icons.notifications_off_outlined,
+                              size: 13,
+                              color: c.faint,
+                            ),
                           ),
-                        if (last != null && last.mine && !isGroup)
+                        if (last != null &&
+                            last.mine &&
+                            !isGroup &&
+                            !last.recalled)
                           Padding(
                             padding: const EdgeInsets.only(right: 4),
                             child: Icon(
-                              last.read
+                              last.status == 'queued'
+                                  ? Icons.schedule
+                                  : last.status == 'failed'
+                                  ? Icons.error_outline
+                                  : last.read || last.delivered
                                   ? Icons.done_all
-                                  : last.delivered
-                                      ? Icons.done_all
-                                      : Icons.done,
+                                  : Icons.done,
                               size: 14,
-                              color: last.read ? c.accent : c.faint,
+                              color: last.status == 'failed'
+                                  ? c.danger
+                                  : last.read
+                                  ? c.accent
+                                  : c.faint,
                             ),
                           ),
                         Expanded(
@@ -283,7 +303,9 @@ class _ConversationTile extends StatelessWidget {
         if (await confirmAction(
           context,
           title: L10n.instance.tr('chat.clear_chat_history_2'),
-          message: L10n.instance.tr('chat.messages_on_this_device_will_be_deleted_and_cannot_be_recovered'),
+          message: L10n.instance.tr(
+            'chat.messages_on_this_device_will_be_deleted_and_cannot_be_recovered',
+          ),
           confirm: L10n.instance.tr('ui.clear_3'),
           destructive: true,
         )) {
@@ -294,7 +316,9 @@ class _ConversationTile extends StatelessWidget {
         if (await confirmAction(
           context,
           title: L10n.instance.tr('chat.delete_chat_2'),
-          message: L10n.instance.tr('chat.chats_and_messages_on_this_device_will_be_deleted'),
+          message: L10n.instance.tr(
+            'chat.chats_and_messages_on_this_device_will_be_deleted',
+          ),
           confirm: L10n.instance.tr('ui.delete'),
           destructive: true,
         )) {

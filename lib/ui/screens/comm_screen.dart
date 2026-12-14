@@ -120,7 +120,10 @@ class _CommScreenState extends State<CommScreen> {
               onPressed: () async {
                 await c.restartNetwork();
                 if (context.mounted) {
-                  showAppSnack(context, L10n.instance.tr('device.searching_the_lan_again'));
+                  showAppSnack(
+                    context,
+                    L10n.instance.tr('device.searching_the_lan_again'),
+                  );
                 }
               },
             ),
@@ -136,10 +139,14 @@ class _CommScreenState extends State<CommScreen> {
               child: AdaptiveSegmentedControl(
                 segments: [
                   AdaptiveSegment('chats', L10n.instance.tr('chat.chats')),
-                  AdaptiveSegment('devices', L10n.instance.tr('device.devices_2')),
+                  AdaptiveSegment(
+                    'devices',
+                    L10n.instance.tr('device.devices_2'),
+                  ),
                 ],
                 selected: _segment == 0 ? 'chats' : 'devices',
-                onChanged: (value) => _selectSegment(value == 'devices' ? 1 : 0),
+                onChanged: (value) =>
+                    _selectSegment(value == 'devices' ? 1 : 0),
               ),
             ),
           ),
@@ -159,7 +166,7 @@ class _CommScreenState extends State<CommScreen> {
   }
 
   String _networkLine(ChatController c) {
-    final count = c.peers.values.where((p) => p.connected).length;
+    final count = c.peers.values.where((p) => p.linkOnline).length;
     if (!c.ready) return L10n.instance.tr('ui.starting');
     if (c.settings.discovery) {
       return count == 0

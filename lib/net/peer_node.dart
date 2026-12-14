@@ -11,12 +11,48 @@ import 'socket_reader.dart';
 
 const defaultChatPort = 42224;
 const announceEvery = Duration(seconds: 4);
-const peerTimeout = Duration(seconds: 16);
 const dialEvery = Duration(seconds: 5);
 const dialTimeout = Duration(seconds: 3);
 const handshakeTimeout = Duration(seconds: 8);
 const writeTimeout = Duration(seconds: 15);
 const peerQueueSize = 64;
+// 链路探活：前台按 pingEvery 发 Ping，超过 pongTimeout 无响应判定半开连接。
+const pingEvery = Duration(seconds: 5);
+const pongTimeout = Duration(seconds: 16);
+// 重连退避：1s → 2s → 4s → 8s → 16s → 30s 封顶，连上一次即清零。
+const dialBackoffCap = Duration(seconds: 30);
+
+/// 回前台时一律重连，不复用熄屏期间残留的 socket —— 它可能已半开，
+/// 本地 closed 仍为 false，直接复活会造成「假在线」。
+LinkState resumeLinkState(LinkState current) =>
+    current == LinkState.offline ? LinkState.offline : LinkState.reconnecting;
+
+/// 是否允许登记一条新连接。熄屏/停止期间一律拒绝，既挡住被动入站，
+/// 也挡住「拨号中途熄屏、握手刚好完成」的飞行中连接。
+bool canRegisterConnection({required bool appActive, required bool stopped}) =>
+    appActive && !stopped;
+
+/// 是否允许从已有连接发送帧。休眠/非在线时 socket 可能已被系统静默关闭，
+/// 此时发送会让帧出队丢失、上层却误标「已发送」；应返回 false 走 outbox 补发。
+bool canSendFrame({required bool appActive, required LinkState? linkState}) =>
+    appActive && (linkState == null || linkState == LinkState.online);
+
+/// 连接写出失败时值得回灌补发的帧：聊天消息与送达/已读回执。
+/// 心跳、在线状态、正在输入等实时帧丢即丢，补发无意义甚至会误导对端。
+bool shouldRequeueFrame(Frame f) =>
+    f.type == typeChat || f.type == typeAck || f.type == typeRead;
+
+/// 断线重连的指数退避：1/2/4/8/16 秒，之后封顶 30 秒；0 次表示立即。
+Duration dialBackoffFor(int attempts) {
+  if (attempts <= 0) return Duration.zero;
+  if (attempts > 5) return dialBackoffCap;
+  return Duration(seconds: 1 << (attempts - 1));
+}
+
+/// 固定节流只用于「从未尝试过」的首次探测。已失败过的设备改按退避窗口走，
+/// 否则 1/2/4 秒的退避档位会被 dialEvery=5 秒的下限吞掉。
+bool shouldThrottleDial(int attempts, DateTime? dialedAt, DateTime now) =>
+    attempts == 0 && dialedAt != null && now.difference(dialedAt) < dialEvery;
 
 class _PeerState {
   Peer peer;
@@ -24,11 +60,15 @@ class _PeerState {
   DateTime? dialedAt;
   bool dialing;
   String instance;
+  int reconnectAttempts;
+  DateTime? nextDialAt;
 
   _PeerState(this.peer)
-      : seenAt = DateTime.now(),
-        dialing = false,
-        instance = '';
+    : seenAt = DateTime.now(),
+      dialing = false,
+      instance = '',
+      reconnectAttempts = 0,
+      nextDialAt = null;
 }
 
 class PeerNode {
@@ -48,12 +88,15 @@ class PeerNode {
   Timer? _loop;
   DateTime _lastAnnounce = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastDial = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastPing = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _appActive = true;
   final String instance = newId('boot');
 
   void Function(Peer peer)? onPeer;
   void Function(Peer peer)? onConnect;
   void Function(String peerId)? onDisconnect;
   void Function(String peerId, Frame frame)? onFrame;
+  void Function(String peerId, Frame frame)? onFrameLost;
   void Function(String message)? onError;
 
   PeerNode({
@@ -62,10 +105,10 @@ class PeerNode {
     int port = defaultChatPort,
     int transferPort = 0,
     bool discoveryEnabled = true,
-  })  : _profile = profile,
-        _port = port,
-        _transferPort = transferPort,
-        _discoveryEnabled = discoveryEnabled;
+  }) : _profile = profile,
+       _port = port,
+       _transferPort = transferPort,
+       _discoveryEnabled = discoveryEnabled;
 
   Profile get profile => _profile;
   int get port => _port;
@@ -88,9 +131,12 @@ class PeerNode {
       throw StateError('无法监听 TCP 端口 $_port：$e');
     }
     _port = _server!.port;
-    _acceptSub = _server!.listen(_accept, onError: (Object e) {
-      _report('TCP 接受连接失败：$e');
-    });
+    _acceptSub = _server!.listen(
+      _accept,
+      onError: (Object e) {
+        _report('TCP 接受连接失败：$e');
+      },
+    );
     discovery.selfId = _profile.id;
     discovery.onAnnouncement = _onAnnouncement;
     discovery.onError = _report;
@@ -121,7 +167,12 @@ class PeerNode {
     await discovery.release();
     _conns.clear();
     for (final ps in _peers.values) {
-      ps.peer.connected = false;
+      // 走统一出口：状态变化会同步兼容字段并触发 onPeer，
+      // 否则设置页切换端口/关闭发现后，未连接的设备会在 UI 上残留旧状态。
+      _setLinkState(ps, LinkState.offline);
+      ps.peer.lastPongAt = null;
+      ps.reconnectAttempts = 0;
+      ps.nextDialAt = null;
     }
   }
 
@@ -161,24 +212,84 @@ class PeerNode {
     if (oldId != p.id) {
       _peers.remove(oldId);
     }
-    broadcast(newFrame(p.id, typePresence, {
-      'name': p.name,
-      if (p.signature.isNotEmpty) 'signature': p.signature,
-      if (p.avatar.isNotEmpty) 'avatar': p.avatar,
-      'status': presenceValue(p.status),
-    }));
+    broadcast(
+      newFrame(p.id, typePresence, {
+        'name': p.name,
+        if (p.signature.isNotEmpty) 'signature': p.signature,
+        if (p.avatar.isNotEmpty) 'avatar': p.avatar,
+        'status': presenceValue(p.status),
+      }),
+    );
     announceNow();
   }
 
   void setStatus(Presence status) {
     _profile.status = status;
-    broadcast(newFrame(_profile.id, typePresence, {
-      'name': _profile.name,
-      if (_profile.signature.isNotEmpty) 'signature': _profile.signature,
-      if (_profile.avatar.isNotEmpty) 'avatar': _profile.avatar,
-      'status': presenceValue(status),
-    }));
+    broadcast(
+      newFrame(_profile.id, typePresence, {
+        'name': _profile.name,
+        if (_profile.signature.isNotEmpty) 'signature': _profile.signature,
+        if (_profile.avatar.isNotEmpty) 'avatar': _profile.avatar,
+        'status': presenceValue(status),
+      }),
+    );
     announceNow();
+  }
+
+  /// 链路状态的唯一变更出口：去重、同步兼容字段、按变化刷新 UI。
+  /// 任何状态切换都必须走这里，避免多处各改各的导致显示不一致。
+  void _setLinkState(_PeerState ps, LinkState next) {
+    if (ps.peer.linkState == next) return;
+    ps.peer.linkState = next;
+    // connected 是兼容影子字段：只在真正连通时为真。
+    ps.peer.connected = next == LinkState.online;
+    if (next == LinkState.online) {
+      ps.peer.lastPongAt = DateTime.now();
+      ps.seenAt = DateTime.now();
+      ps.reconnectAttempts = 0;
+      ps.nextDialAt = null;
+    } else if (next == LinkState.reconnecting) {
+      ps.nextDialAt = null; // 断线后立即尝试第一次重连
+      ps.dialedAt = null; // 否则短连接断线仍会被 dialEvery 节流几秒
+    }
+    onPeer?.call(_copyPeer(ps.peer));
+  }
+
+  /// 应用进入/离开前台。离前台（含熄屏）时冻结探活与拨号并把连接标为休眠，
+  /// 回前台时立即恢复发现与重连，让状态在秒级内回到最新。
+  void setAppActive(bool active) {
+    if (_appActive == active) return;
+    _appActive = active;
+    if (!active) {
+      // 停掉 UDP 接收：对端公告不再唤醒 isolate，与 TCP 冻结一起真正静默。
+      discovery.pause();
+      for (final ps in _peers.values) {
+        if (ps.peer.linkState == LinkState.online ||
+            ps.peer.linkState == LinkState.connecting ||
+            ps.peer.linkState == LinkState.reconnecting) {
+          _setLinkState(ps, LinkState.sleeping);
+        }
+        ps.dialing = false;
+        ps.nextDialAt = null;
+      }
+      return;
+    }
+    // 回到前台：清空退避，立刻广播并重连所有已知设备。
+    // 不再信任熄屏期间残留的 socket：系统可能已静默关闭它，本地 closed 仍为 false，
+    // 直接复用会造成「假在线」。一律关闭重拨，用一次局域网握手换状态准确。
+    // 先恢复 UDP 接收，再主动探测——这样才能收到对端回应的 hello。
+    discovery.resume();
+    announceNow();
+    for (final ps in _peers.values) {
+      if (ps.peer.linkState == LinkState.offline) continue;
+      ps.reconnectAttempts = 0;
+      ps.nextDialAt = null;
+      ps.dialedAt = null;
+      final conn = _conns.remove(ps.peer.id);
+      conn?.close();
+      _setLinkState(ps, resumeLinkState(ps.peer.linkState));
+    }
+    _dialDiscovered();
   }
 
   void announceNow() {
@@ -210,6 +321,9 @@ class PeerNode {
 
   Future<void> _tick() async {
     final now = DateTime.now();
+    // 熄屏/后台：停止公告、拨号与探活，把功耗与打扰降到最低。
+    // 状态切换由 setAppActive 在回前台时立即补上，不依赖这里的定时器。
+    if (!_appActive) return;
     if (now.difference(_lastAnnounce) >= announceEvery) {
       _lastAnnounce = now;
       await _announce(announceHello);
@@ -218,7 +332,30 @@ class PeerNode {
       _lastDial = now;
       _dialDiscovered();
     }
-    _expirePeers(now);
+    if (now.difference(_lastPing) >= pingEvery) {
+      _lastPing = now;
+      _pingPeers(now);
+    }
+  }
+
+  /// 主动发 Ping 并清理长时间无 Pong 的半开连接。
+  /// Ping 只占一个极小帧，比反复 TCP 握手省电得多。
+  void _pingPeers(DateTime now) {
+    for (final ps in _peers.values) {
+      if (ps.peer.linkState == LinkState.online) {
+        send(ps.peer.id, newFrame(_profile.id, typePing));
+      }
+    }
+    for (final ps in _peers.values) {
+      if (ps.peer.linkState != LinkState.online) continue;
+      final last = ps.peer.lastPongAt ?? ps.seenAt;
+      if (now.difference(last) > pongTimeout) {
+        // 系统可能在熄屏期间悄悄关闭了 socket —— 判定半开，转入重连。
+        final conn = _conns[ps.peer.id];
+        conn?.close();
+        _setLinkState(ps, LinkState.reconnecting);
+      }
+    }
   }
 
   void _onAnnouncement(Announcement a, String srcIp) {
@@ -241,7 +378,8 @@ class PeerNode {
     p.version = a.version;
     p.platform = a.platform;
     p.lastSeen = DateTime.now();
-    p.connected = _conns.containsKey(a.id) || p.connected;
+    // 公告只证明设备存活，不代表链路连通；connected 严格由链路状态派生。
+    p.connected = p.linkOnline;
     ps.seenAt = DateTime.now();
     ps.instance = a.instance;
     if (a.kind == announceProbe) {
@@ -273,7 +411,10 @@ class PeerNode {
     }
   }
 
-  Future<_Handshake?> _handshake(Socket socket, {required bool outbound}) async {
+  Future<_Handshake?> _handshake(
+    Socket socket, {
+    required bool outbound,
+  }) async {
     socket.setOption(SocketOption.tcpNoDelay, true);
     final reader = SocketReader(socket);
     final selfPeer = await _selfPeer();
@@ -292,8 +433,7 @@ class PeerNode {
       if (data == null || data['peer'] is! Map) {
         throw const FormatException('hello without peer');
       }
-      final p =
-          Peer.fromJson(Map<String, dynamic>.from(data['peer'] as Map));
+      final p = Peer.fromJson(Map<String, dynamic>.from(data['peer'] as Map));
       if (p.id.isEmpty) throw const FormatException('hello without an id');
       if (!outbound) {
         socket.add(utf8.encode(hello.encodeLine()));
@@ -327,19 +467,15 @@ class PeerNode {
     return _profile.asPeer(ip, _port, _transferPort);
   }
 
-  void _register(
-    Socket socket,
-    SocketReader reader,
-    Peer p,
-    bool outbound,
-  ) {
-    if (_stopped) {
+  void _register(Socket socket, SocketReader reader, Peer p, bool outbound) {
+    // 熄屏/停止期间不接受任何新连接：入站与飞行中拨号的握手结果都走这里。
+    // 否则后台公告会把休眠设备顶回在线，既失真又持续耗电。
+    if (!canRegisterConnection(appActive: _appActive, stopped: _stopped)) {
       socket.destroy();
       return;
     }
     final ps = _peers.putIfAbsent(p.id, () => _PeerState(p));
     ps.peer = _mergeLocal(p, ps.peer);
-    ps.peer.connected = true;
     ps.seenAt = DateTime.now();
     final old = _conns[p.id];
     if (old != null) {
@@ -354,8 +490,9 @@ class PeerNode {
     final conn = _PeerConn(this, socket, reader, p.id);
     _conns[p.id] = conn;
     conn.start();
+    _setLinkState(ps, LinkState.online);
+    // 断线重连成功也算一次 connect，用于补发 outbox。
     onConnect?.call(_copyPeer(ps.peer));
-    onPeer?.call(_copyPeer(ps.peer));
   }
 
   Peer _mergeLocal(Peer incoming, Peer existing) {
@@ -366,22 +503,29 @@ class PeerNode {
   }
 
   void _removeConn(String id, _PeerConn conn) {
-    if (_conns[id] == conn) {
+    final wasCurrent = _conns[id] == conn;
+    if (wasCurrent) {
       _conns.remove(id);
     }
     final ps = _peers[id];
-    if (ps != null && !_conns.containsKey(id)) {
-      ps.peer.connected = false;
-    }
-    onDisconnect?.call(id);
-    if (ps != null) {
-      onPeer?.call(_copyPeer(ps.peer));
+    // 只在连接真正消失（而非被更优连接替换）时切换状态、通知上层。
+    if (wasCurrent && ps != null && !_conns.containsKey(id)) {
+      if (_stopped || !_appActive) {
+        _setLinkState(ps, _appActive ? LinkState.offline : LinkState.sleeping);
+      } else if (ps.peer.linkState != LinkState.offline) {
+        _setLinkState(ps, LinkState.reconnecting);
+      }
+      onDisconnect?.call(id);
     }
   }
 
   void _handleFrame(String id, Frame f) {
     final ps = _peers[id];
-    if (ps != null) ps.seenAt = DateTime.now();
+    if (ps != null) {
+      // 任何入站帧都证明链路存活；聊天流量比 Ping/Pong 更能说明问题。
+      ps.seenAt = DateTime.now();
+      ps.peer.lastPongAt = DateTime.now();
+    }
     switch (f.type) {
       case typeBye:
         _markOffline(id);
@@ -405,6 +549,8 @@ class PeerNode {
         send(id, newFrame(_profile.id, typePong));
         return;
       case typePong:
+        // 收到对端回应即证明链路存活，刷新探活时间戳。
+        if (ps != null) ps.peer.lastPongAt = DateTime.now();
         return;
     }
     onFrame?.call(id, f);
@@ -414,23 +560,11 @@ class PeerNode {
     final ps = _peers[id];
     if (ps == null) return;
     ps.peer.status = Presence.offline;
-    ps.peer.connected = false;
-    onPeer?.call(_copyPeer(ps.peer));
-  }
-
-  void _expirePeers(DateTime now) {
-    for (final ps in _peers.values.toList()) {
-      if (ps.peer.connected || ps.peer.status == Presence.offline) continue;
-      if (now.difference(ps.seenAt) > peerTimeout) {
-        ps.peer.status = Presence.offline;
-        ps.peer.connected = false;
-        onPeer?.call(_copyPeer(ps.peer));
-      }
-    }
+    _setLinkState(ps, LinkState.offline);
   }
 
   void _dialDiscovered() {
-    if (_stopped) return;
+    if (_stopped || !_appActive) return;
     final now = DateTime.now();
     final targets = <_PeerState>[];
     for (final ps in _peers.values) {
@@ -440,12 +574,14 @@ class PeerNode {
       }
       if (ps.dialing) continue;
       if (!presenceAvailable(p.status) || p.ip.isEmpty || p.port == 0) continue;
-      if (ps.dialedAt != null &&
-          now.difference(ps.dialedAt!) < dialEvery) {
-        continue;
-      }
+      // 退避窗口内不重复拨号，避免对不可达设备狂拨耗电。
+      if (ps.nextDialAt != null && now.isBefore(ps.nextDialAt!)) continue;
+      if (shouldThrottleDial(ps.reconnectAttempts, ps.dialedAt, now)) continue;
       ps.dialedAt = now;
       ps.dialing = true;
+      if (p.linkState != LinkState.connecting) {
+        _setLinkState(ps, LinkState.connecting);
+      }
       targets.add(ps);
     }
     for (final ps in targets) {
@@ -455,6 +591,7 @@ class PeerNode {
 
   Future<void> _dialOne(_PeerState ps) async {
     Socket? socket;
+    bool ok = false;
     try {
       socket = await Socket.connect(
         ps.peer.ip,
@@ -468,13 +605,28 @@ class PeerNode {
       }
       if (hs.peer.id == _profile.id) {
         socket.destroy();
+        ok = true; // 连到了自己，不再对这台设备退避重试
         return;
       }
       _register(socket, hs.reader, hs.peer, true);
+      ok = true;
     } catch (_) {
       socket?.destroy();
     } finally {
       ps.dialing = false;
+      if (ok) {
+        ps.reconnectAttempts = 0;
+        ps.nextDialAt = null;
+      } else {
+        ps.reconnectAttempts += 1;
+        ps.nextDialAt = DateTime.now().add(
+          dialBackoffFor(ps.reconnectAttempts),
+        );
+        // 首次探测失败不打扰用户：维持原状态；曾连上过的转入重连态。
+        if (ps.peer.linkState == LinkState.connecting) {
+          _setLinkState(ps, LinkState.reconnecting);
+        }
+      }
     }
   }
 
@@ -514,6 +666,14 @@ class PeerNode {
   }
 
   bool send(String id, Frame f) {
+    // 休眠/后台/非在线时不从残留 socket 发：系统可能已静默关闭它，
+    // 帧出队后丢失，上层却误标「已发送」。返回 false 走 outbox，重连后补发。
+    if (!canSendFrame(
+      appActive: _appActive,
+      linkState: _peers[id]?.peer.linkState,
+    )) {
+      return false;
+    }
     final c = _conns[id];
     if (c == null) return false;
     return c.send(f);
@@ -562,6 +722,7 @@ class _PeerConn {
   final SocketReader reader;
   final String id;
   final List<Frame> _queue = [];
+  Frame? _inFlight;
   bool _closed = false;
   bool _flushing = false;
 
@@ -591,6 +752,7 @@ class _PeerConn {
     try {
       while (!_closed && _queue.isNotEmpty) {
         final f = _queue.removeAt(0);
+        _inFlight = f;
         final line = f.encodeLine();
         if (utf8.encode(line).length > maxFrame) {
           close();
@@ -598,6 +760,7 @@ class _PeerConn {
         }
         socket.add(utf8.encode(line));
         await socket.flush().timeout(writeTimeout);
+        _inFlight = null; // 确认写出，才算送达
       }
     } catch (_) {
       close();
@@ -624,7 +787,15 @@ class _PeerConn {
   void close() {
     if (_closed) return;
     _closed = true;
+    // 未成功写出的帧（在途帧 + 队列残留）回灌到 outbox，避免
+    // 「send 返回 true → 上层标已发送 → 写超时丢帧」造成永久丢失。
+    final lost = <Frame>[..._queue];
+    if (_inFlight != null) lost.insert(0, _inFlight!);
     _queue.clear();
+    _inFlight = null;
+    for (final f in lost) {
+      if (shouldRequeueFrame(f)) node.onFrameLost?.call(id, f);
+    }
     try {
       socket.destroy();
     } catch (_) {}

@@ -140,6 +140,8 @@ class ChatController extends ChangeNotifier {
     }
     st.peers.forEach((id, peer) {
       peer.connected = false;
+      peer.linkState = LinkState.offline; // 冷启动一律从未连接开始
+      peer.lastPongAt = null;
       peers[id] = peer;
     });
     outbox = st.outbox;
@@ -226,14 +228,13 @@ class ChatController extends ChangeNotifier {
       _applyPeer(peer);
       flushOutbox(peer.id);
     };
-    n.onDisconnect = (id) {
-      final peer = peers[id];
-      if (peer != null) {
-        peer.connected = false;
-        _scheduleStateSave();
-        _bump();
-      }
+    n.onDisconnect = (_) {
+      // connected 与 linkState 已由 node 的统一出口同步并经 onPeer 刷新，
+      // 这里只负责存盘与界面刷新，不再重复写状态。
+      _scheduleStateSave();
+      _bump();
     };
+    n.onFrameLost = handleFrameLost;
     n.onFrame = _handleFrame;
     n.onError = (message) {
       _setToast(message);
@@ -430,12 +431,29 @@ class ChatController extends ChangeNotifier {
       connected: incoming.connected,
       alias: existing?.alias ?? '',
       manual: existing?.manual ?? false,
+      linkState: incoming.linkState,
+      lastPongAt: incoming.lastPongAt,
     );
+    // 状态/资料没有实质变化时不触发重绘，减少后台公告带来的频繁刷新。
+    if (existing != null && !_peerChanged(existing, merged)) return;
     peers[merged.id] = merged;
     if (node != null) node!.rememberPeer(merged);
     _scheduleStateSave();
     _bump();
   }
+
+  bool _peerChanged(Peer a, Peer b) =>
+      a.linkState != b.linkState ||
+      a.connected != b.connected ||
+      a.status != b.status ||
+      a.name != b.name ||
+      a.signature != b.signature ||
+      a.avatar != b.avatar ||
+      a.ip != b.ip ||
+      a.port != b.port ||
+      a.transferPort != b.transferPort ||
+      a.version != b.version ||
+      a.platform != b.platform;
 
   Peer peer(String id) => peers[id] ?? Peer(id: id);
 
@@ -646,10 +664,15 @@ class ChatController extends ChangeNotifier {
   }
 
   void setAppVisible(bool visible) {
+    if (appVisible == visible) return;
     appVisible = visible;
+    // 熄屏/后台冻结探活省电；回前台立即恢复并重连，让状态秒级刷新。
+    node?.setAppActive(visible);
     if (visible) {
       _markActiveRead();
       queueActiveImages();
+      // 补发只由 onConnect 驱动：此刻刚关闭全部连接准备重拨，
+      // 立即 flush 只会全部失败空转；连上后 onConnect 会触发真正的补发。
     }
     _bump();
   }
@@ -835,10 +858,19 @@ class ChatController extends ChangeNotifier {
     if (list == null || list.isEmpty) return;
     final time = asInt(data['time']);
     if (time <= 0) return;
-    final at = DateTime.fromMillisecondsSinceEpoch(time);
+    // 水位取「对端声明的阅读时间」与「本机接收时刻」的较早者：既尊重对方读到哪，
+    // 又防止对端时钟超前把刚发出的消息误标已读。
+    final reported = DateTime.fromMillisecondsSinceEpoch(time);
+    final received = DateTime.now();
+    final watermark = reported.isBefore(received) ? reported : received;
     var changed = false;
     for (final m in list) {
-      if (m.mine && !m.sentAt.isAfter(at)) {
+      if (!m.mine || m.sentAt.isAfter(watermark)) continue;
+      // 只有确实发出去的消息才能被回执标已读；queued/failed 从未送达。
+      if (m.status != 'sent' && m.status != 'delivered' && m.status != 'read') {
+        continue;
+      }
+      if (m.status != 'read') {
         m.read = true;
         m.delivered = true;
         m.status = 'read';
@@ -891,7 +923,8 @@ class ChatController extends ChangeNotifier {
     for (final entry in msgs.entries) {
       for (final m in entry.value) {
         if (m.id != messageId) continue;
-        if (m.senderId != from && m.senderId != profile.id) return;
+        // 只有消息的原发送者本人能撤回；否则对端可伪造 recall 撤回我方消息。
+        if (m.senderId != from) return;
         m.recalled = true;
         forgetMessageFiles([m]);
         _scheduleMessageSave(entry.key);
@@ -919,8 +952,11 @@ class ChatController extends ChangeNotifier {
   Future<void> sendText(String text) async {
     final c = convs[activeConvId];
     if (c == null) return;
-    final trimmed = text.trim();
+    var trimmed = text.trim();
     if (trimmed.isEmpty) return;
+    if (trimmed.length > maxTextLength) {
+      trimmed = trimmed.substring(0, maxTextLength);
+    }
     final m = Message(
       id: newId('m'),
       convId: c.id,
@@ -940,8 +976,11 @@ class ChatController extends ChangeNotifier {
   void sendTextTo(String convId, String text) {
     final c = convs[convId];
     if (c == null) return;
-    final trimmed = text.trim();
+    var trimmed = text.trim();
     if (trimmed.isEmpty) return;
+    if (trimmed.length > maxTextLength) {
+      trimmed = trimmed.substring(0, maxTextLength);
+    }
     addLocalMessage(
       c,
       Message(
@@ -1026,9 +1065,56 @@ class ChatController extends ChangeNotifier {
 
   void queueFrame(String peerId, Frame f) {
     final list = outbox.putIfAbsent(peerId, () => []);
-    if (list.length >= 300) list.removeAt(0);
+    Frame? dropped;
+    if (list.length >= 300) {
+      dropped = list.removeAt(0);
+    }
     list.add(f);
+    if (dropped != null) _markDroppedFrameFailed(dropped.id);
     _scheduleStateSave();
+  }
+
+  /// 连接写出失败回灌：把确实没能送出的帧重新写回 outbox，等重连后补发。
+  /// 聊天消息帧还要把气泡从「已发送」退回「等待发送」，避免看着发出去了其实丢了。
+  /// 送达/已读回执帧只回灌、不改气泡状态（对端按 id 幂等处理，重发安全）。
+  void handleFrameLost(String peerId, Frame f) {
+    queueFrame(peerId, f);
+    if (f.type == typeChat && f.id.isNotEmpty) {
+      _markSentBackToQueued(f.id);
+    }
+  }
+
+  /// 帧写出失败：把仍停在「已发送」的消息退回「等待发送」。
+  /// 已读/送达等更靠后的状态不回退，避免状态倒流。
+  void _markSentBackToQueued(String messageId) {
+    for (final entry in msgs.entries) {
+      for (final m in entry.value) {
+        if (m.id != messageId || m.status != 'sent') continue;
+        m.status = 'queued';
+        _scheduleMessageSave(entry.key);
+        _bump();
+        return;
+      }
+    }
+  }
+
+  /// outbox 容量已满、最旧的帧被丢弃：若该消息在所有 outbox 中都已无待发副本，
+  /// 就标记为 failed，让用户看到红叹号可手动重发，而不是永远停在「等待发送」。
+  /// 群聊时同一消息会发给多台设备、各有副本，须等最后一个副本也消失才标记。
+  void _markDroppedFrameFailed(String messageId) {
+    if (messageId.isEmpty) return;
+    for (final frames in outbox.values) {
+      if (frames.any((frame) => frame.id == messageId)) return;
+    }
+    for (final entry in msgs.entries) {
+      for (final m in entry.value) {
+        if (m.id != messageId || m.status != 'queued') continue;
+        m.status = 'failed';
+        _scheduleMessageSave(entry.key);
+        _bump();
+        return;
+      }
+    }
   }
 
   void flushOutbox(String peerId) {

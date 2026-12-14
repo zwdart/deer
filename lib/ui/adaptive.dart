@@ -7,6 +7,18 @@ import 'package:flutter/material.dart';
 import '../core/i18n.dart';
 import 'theme.dart';
 
+/// 生命周期变化后是否应让网络进入休眠。
+/// 桌面端窗口失焦（hidden/inactive）不算休眠：PC 不会熄屏断网，
+/// 若强行休眠会出现「TCP 连接还在、消息能发，但状态显示灰色离线」的假象。
+bool shouldSleepForLifecycle(AppLifecycleState state, {required bool desktop}) {
+  if (desktop) {
+    return state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached;
+  }
+  return state != AppLifecycleState.resumed &&
+      state != AppLifecycleState.inactive;
+}
+
 class AppPlatform {
   static bool get isIOS => !kIsWeb && Platform.isIOS;
   static bool get isAndroid => !kIsWeb && Platform.isAndroid;
@@ -62,7 +74,8 @@ class DeerAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Size get preferredSize {
-    final height = toolbarHeight ?? (AppPlatform.usesCupertino ? 48 : kToolbarHeight);
+    final height =
+        toolbarHeight ?? (AppPlatform.usesCupertino ? 48 : kToolbarHeight);
     return Size.fromHeight(height + (bottom?.preferredSize.height ?? 0));
   }
 
@@ -144,16 +157,15 @@ class _CompactSwitch extends StatelessWidget {
                   height: 21,
                   padding: const EdgeInsets.all(2.5),
                   decoration: BoxDecoration(
-                    color: value
-                        ? c.accent
-                        : c.faint.withValues(alpha: 0.32),
+                    color: value ? c.accent : c.faint.withValues(alpha: 0.32),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: AnimatedAlign(
                     duration: const Duration(milliseconds: 160),
                     curve: Curves.easeOutCubic,
-                    alignment:
-                        value ? Alignment.centerRight : Alignment.centerLeft,
+                    alignment: value
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
                     child: Container(
                       width: 16,
                       height: 16,
@@ -281,16 +293,15 @@ class _SegmentChipState extends State<_SegmentChip> {
             color: widget.selected
                 ? c.accent
                 : _hovered
-                    ? c.accent.withValues(alpha: 0.08)
-                    : Colors.transparent,
+                ? c.accent.withValues(alpha: 0.08)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(999),
           ),
           child: AnimatedDefaultTextStyle(
             duration: const Duration(milliseconds: 140),
             style: TextStyle(
               fontSize: 12,
-              fontWeight:
-                  widget.selected ? FontWeight.w600 : FontWeight.w500,
+              fontWeight: widget.selected ? FontWeight.w600 : FontWeight.w500,
               color: widget.selected ? c.onAccent : c.muted,
             ),
             child: Text(widget.label, maxLines: 1),
@@ -325,7 +336,11 @@ bool _startsSection<T>(List<AdaptiveSheetAction<T>> actions, int index) {
   return index == 0 || actions[index - 1].section != section;
 }
 
-Widget _sectionHeader(BuildContext context, String label, {bool cupertino = false}) {
+Widget _sectionHeader(
+  BuildContext context,
+  String label, {
+  bool cupertino = false,
+}) {
   if (cupertino) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
@@ -372,11 +387,7 @@ Future<T?> showAdaptiveActionSheet<T>(
           actions: [
             for (var i = 0; i < actions.length; i++) ...[
               if (_startsSection(actions, i))
-                _sectionHeader(
-                  context,
-                  actions[i].section!,
-                  cupertino: true,
-                ),
+                _sectionHeader(context, actions[i].section!, cupertino: true),
               CupertinoActionSheetAction(
                 isDestructiveAction: actions[i].destructive,
                 onPressed: () => Navigator.pop(context, actions[i].value),
@@ -434,10 +445,7 @@ Future<T?> showAdaptiveActionSheet<T>(
           ],
           SimpleDialogOption(
             onPressed: () => Navigator.pop(dialogContext),
-            child: Text(
-              cancelLabel,
-              style: TextStyle(color: c.faint),
-            ),
+            child: Text(cancelLabel, style: TextStyle(color: c.faint)),
           ),
         ];
         return SimpleDialog(
