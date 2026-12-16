@@ -36,6 +36,9 @@ class PeerAvatar extends StatelessWidget {
   final bool showStatus;
   final bool isGroup;
 
+  /// 覆盖状态点颜色（设备列表按可达性着色时用）。
+  final Color? dotColor;
+
   const PeerAvatar({
     super.key,
     required this.name,
@@ -45,6 +48,7 @@ class PeerAvatar extends StatelessWidget {
     this.size = 44,
     this.showStatus = true,
     this.isGroup = false,
+    this.dotColor,
   });
 
   @override
@@ -82,6 +86,7 @@ class PeerAvatar extends StatelessWidget {
               child: StatusDot(
                 status: status,
                 linkState: linkState,
+                dotColor: dotColor,
                 size: (size * 0.27).clamp(9.0, 14.0),
                 borderColor: Theme.of(context).scaffoldBackgroundColor,
               ),
@@ -111,20 +116,26 @@ class StatusDot extends StatelessWidget {
   final double size;
   final Color? borderColor;
 
+  /// 显式指定圆点颜色，优先级高于 status/linkState 推导。
+  final Color? dotColor;
+
   const StatusDot({
     super.key,
     required this.status,
     this.linkState,
     this.size = 10,
     this.borderColor,
+    this.dotColor,
   });
 
   @override
   Widget build(BuildContext context) {
     final c = appColors(context);
-    final color = linkState != null
-        ? linkStateColor(linkState!, c)
-        : presenceColor(status, c);
+    final color =
+        dotColor ??
+        (linkState != null
+            ? linkStateColor(linkState!, c)
+            : presenceColor(status, c));
     return Container(
       width: size,
       height: size,

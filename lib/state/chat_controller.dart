@@ -76,6 +76,7 @@ class ChatController extends ChangeNotifier {
 
   Timer? _stateTimer;
   Timer? _toastTimer;
+  Timer? _peersBumpTimer;
   final Map<String, Timer> _msgTimers = {};
   final Map<String, Timer> _typingTimers = {};
   bool _disposed = false;
@@ -91,6 +92,7 @@ class ChatController extends ChangeNotifier {
     _disposed = true;
     _stateTimer?.cancel();
     _toastTimer?.cancel();
+    _peersBumpTimer?.cancel();
     for (final t in _msgTimers.values) {
       t.cancel();
     }
@@ -255,6 +257,9 @@ class ChatController extends ChangeNotifier {
       for (final p in peers.values) {
         p.connected = false;
         p.linkState = LinkState.offline;
+        // 重启网络会清空网络层里的「主动断开」，界面副本也必须一起清，
+        // 否则会残留「已断开」标识却仍在后台重连。
+        p.paused = false;
         // 交给网络层一份副本，避免它内部改状态时绕开 UI 刷新。
         n.rememberPeer(Peer.fromJson(p.toJson(runtime: true)));
       }
@@ -317,6 +322,17 @@ class ChatController extends ChangeNotifier {
 
   void _bump() {
     if (!_disposed) notifyListeners();
+  }
+
+  /// 设备状态类变化做合并刷新：一轮扫描会给每台设备各推一次，
+  /// 逐条通知会让列表在几百毫秒内反复重排，看起来像状态在「交错」。
+  void _schedulePeerBump() {
+    if (_disposed) return;
+    if (_peersBumpTimer?.isActive ?? false) return;
+    _peersBumpTimer = Timer(const Duration(milliseconds: 150), () {
+      _peersBumpTimer = null;
+      _bump();
+    });
   }
 
   void _setToast(String message) {
@@ -448,18 +464,20 @@ class ChatController extends ChangeNotifier {
       manual: existing?.manual ?? false,
       linkState: incoming.linkState,
       lastPongAt: incoming.lastPongAt,
+      paused: incoming.paused,
     );
     // 状态/资料没有实质变化时不触发重绘，减少后台公告带来的频繁刷新。
     if (existing != null && !_peerChanged(existing, merged)) return;
     peers[merged.id] = merged;
     if (node != null) node!.rememberPeer(merged);
     _scheduleStateSave();
-    _bump();
+    _schedulePeerBump();
   }
 
   bool _peerChanged(Peer a, Peer b) =>
       a.linkState != b.linkState ||
       a.connected != b.connected ||
+      a.paused != b.paused ||
       a.status != b.status ||
       a.name != b.name ||
       a.signature != b.signature ||
@@ -504,12 +522,13 @@ class ChatController extends ChangeNotifier {
   }
 
   List<Peer> sortedPeers() {
+    final now = DateTime.now();
     final list = peers.values.toList();
     list.sort((a, b) {
-      if (a.connected != b.connected) return a.connected ? -1 : 1;
-      final aa = presenceAvailable(a.status);
-      final bb = presenceAvailable(b.status);
-      if (aa != bb) return aa ? -1 : 1;
+      // 在线 → 附近 → 离线 分组，组内按名称。
+      final ra = reachabilityOf(a, now).index;
+      final rb = reachabilityOf(b, now).index;
+      if (ra != rb) return ra.compareTo(rb);
       return a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
     });
     return list;
@@ -561,6 +580,17 @@ class ChatController extends ChangeNotifier {
     if (_nearbyWatch == value) return;
     _nearbyWatch = value;
     if (value) node?.dialNow();
+  }
+
+  /// 用户下拉刷新设备列表：立刻广播并拨一轮，不等周期性扫描。
+  Future<void> refreshPeers() async {
+    node?.announceNow();
+    node?.dialNow();
+  }
+
+  /// 用户主动断开某台设备：暂停自动重连，聊天/设备信息会显示离线。
+  void disconnectPeer(String peerId) {
+    node?.disconnectPeer(peerId);
   }
 
   /// 打开会话时补一次连接：绕过退避立即拨号，失败静默交给消息状态显示。
@@ -2723,6 +2753,8 @@ class ChatController extends ChangeNotifier {
     if (existing.connected) return existing;
     final n = node;
     if (n == null) throw StateError('网络尚未启动');
+    // 用户显式连接即撤销「主动断开」：若这次拨号失败，后续按常规退避继续重试。
+    n.resumePeer(peerId);
     final peer = await n.connectAddress(existing.addr);
     _applyPeer(peer);
     return peer;

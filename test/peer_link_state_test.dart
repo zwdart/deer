@@ -119,6 +119,13 @@ void main() {
     });
   });
 
+  group('断链状态判定', () {
+    test('设备还在附近显示重连中，已经听不到显示离线', () {
+      expect(offlineOrReconnecting(recentlySeen: true), LinkState.reconnecting);
+      expect(offlineOrReconnecting(recentlySeen: false), LinkState.offline);
+    });
+  });
+
   group('链路状态持久化', () {
     test('runtime 序列化保留链路状态与探活时间', () {
       final t = DateTime(2026, 12, 14, 12);
@@ -196,6 +203,168 @@ void main() {
 
       expect(connects, 0);
       expect(node.peer('a')!.linkState, LinkState.reconnecting);
+    });
+  });
+
+  group('列表可达性', () {
+    final now = DateTime(2026, 12, 15, 12, 0);
+
+    test('链路在线即为在线，与社交状态无关', () {
+      final busy = linkPeer(
+        'busy',
+        linkState: LinkState.online,
+        status: Presence.busy,
+      )..lastSeen = now;
+      final invisible = linkPeer(
+        'inv',
+        linkState: LinkState.online,
+        status: Presence.invisible,
+      )..lastSeen = now;
+
+      expect(reachabilityOf(busy, now), Reachability.online);
+      expect(reachabilityOf(invisible, now), Reachability.online);
+    });
+
+    test('链路未通但近期有公告算附近，超时算离线', () {
+      final fresh = linkPeer('fresh', linkState: LinkState.reconnecting)
+        ..lastSeen = now.subtract(const Duration(seconds: 5));
+      final stale = linkPeer('stale', linkState: LinkState.reconnecting)
+        ..lastSeen = now.subtract(const Duration(seconds: 21));
+      final never = linkPeer('never', linkState: LinkState.offline);
+
+      expect(reachabilityOf(fresh, now), Reachability.nearby);
+      expect(reachabilityOf(stale, now), Reachability.offline);
+      expect(reachabilityOf(never, now), Reachability.offline);
+    });
+
+    test('窗口边界仍算附近，可自定义窗口', () {
+      final p = linkPeer('edge', linkState: LinkState.connecting)
+        ..lastSeen = now.subtract(const Duration(seconds: 20));
+
+      expect(reachabilityOf(p, now), Reachability.nearby);
+      expect(
+        reachabilityOf(p, now, nearbyWindow: const Duration(seconds: 10)),
+        Reachability.offline,
+      );
+    });
+  });
+
+  group('相对活跃时间', () {
+    final now = DateTime(2026, 12, 15, 12, 0);
+
+    test('按分钟/小时/天给出自然文案', () {
+      expect(
+        relativeSeenText(now.subtract(const Duration(seconds: 8)), now),
+        '刚刚',
+      );
+      expect(
+        relativeSeenText(now.subtract(const Duration(minutes: 5)), now),
+        '5 分钟前',
+      );
+      expect(
+        relativeSeenText(now.subtract(const Duration(hours: 3)), now),
+        '3 小时前',
+      );
+      expect(
+        relativeSeenText(now.subtract(const Duration(days: 2)), now),
+        '2 天前',
+      );
+      expect(relativeSeenText(null, now), '尚未连接');
+    });
+  });
+
+  group('主动断开', () {
+    test('断开后保持离线，扫描不再自动重连', () {
+      final node = idleNode();
+      node.rememberPeer(
+        Peer(
+          id: 'a',
+          name: 'a',
+          ip: '127.0.0.1',
+          port: 1,
+          status: Presence.online,
+          linkState: LinkState.online,
+        ),
+      );
+
+      node.disconnectPeer('a');
+      expect(node.peer('a')!.linkState, LinkState.offline);
+      expect(node.peer('a')!.paused, isTrue);
+
+      // 暂停状态下扫描直接跳过，不会把设备顶回「连接中」。
+      node.dialNow();
+      expect(node.peer('a')!.linkState, LinkState.offline);
+    });
+
+    test('打开会话不会撤销主动断开', () {
+      final node = idleNode();
+      node.rememberPeer(
+        Peer(
+          id: 'a',
+          name: 'a',
+          ip: '127.0.0.1',
+          port: 1,
+          status: Presence.online,
+          linkState: LinkState.online,
+        ),
+      );
+
+      node.disconnectPeer('a');
+      node.wakePeer('a');
+      expect(node.peer('a')!.linkState, LinkState.offline);
+      expect(node.peer('a')!.paused, isTrue);
+    });
+
+    test('断开状态只影响被断开的设备', () {
+      final node = idleNode();
+      node.rememberPeer(linkPeer('a', linkState: LinkState.online));
+      node.rememberPeer(linkPeer('b', linkState: LinkState.online));
+
+      node.disconnectPeer('a');
+      expect(node.peer('a')!.paused, isTrue);
+      expect(node.peer('b')!.paused, isFalse);
+      expect(node.peer('b')!.linkState, LinkState.online);
+    });
+
+    test('显式连接解除暂停并交回常规重试', () {
+      final node = idleNode();
+      node.rememberPeer(
+        Peer(
+          id: 'a',
+          name: 'a',
+          ip: '127.0.0.1',
+          port: 1,
+          status: Presence.online,
+          linkState: LinkState.online,
+        ),
+      );
+
+      node.disconnectPeer('a');
+      node.resumePeer('a');
+      expect(node.peer('a')!.paused, isFalse);
+
+      // 解除暂停后扫描重新接管，失败也只会退回常规退避，不会卡在「已断开」。
+      node.dialNow();
+      expect(node.peer('a')!.linkState, LinkState.connecting);
+    });
+  });
+
+  group('断开标识', () {
+    test('paused 只走运行时序列化，冷启动不保留', () {
+      final p = linkPeer('x', linkState: LinkState.offline)..paused = true;
+      final runtime = Peer.fromJson(p.toJson(runtime: true));
+      expect(runtime.paused, isTrue);
+      final persisted = Peer.fromJson(p.toJson());
+      expect(persisted.paused, isFalse);
+    });
+
+    test('主动断开的设备即使还在附近也按离线展示', () {
+      final now = DateTime(2026, 12, 15, 12, 0);
+      final p = linkPeer('x', linkState: LinkState.offline)
+        ..lastSeen = now.subtract(const Duration(seconds: 2))
+        ..paused = true;
+
+      expect(reachabilityOf(p, now), Reachability.offline);
     });
   });
 }

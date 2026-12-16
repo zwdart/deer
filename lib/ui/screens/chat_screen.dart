@@ -331,6 +331,15 @@ class _ChatScreenState extends State<ChatScreen> {
 
   AppColors c0(BuildContext context) => appColors(context);
 
+  /// 链路在线时展示的社交状态：隐身/离线这类不可见状态统一显示「已连接」，
+  /// 避免出现「绿点却写着离线」的矛盾，也不泄露对方的隐身设置。
+  String _peerStatusText(Peer peer) {
+    if (!presenceAvailable(peer.status)) {
+      return L10n.instance.tr('device.connected');
+    }
+    return L10n.instance.tr(presenceLabelKey(peer.status));
+  }
+
   String _subtitle(
     ChatController c,
     Conversation conv,
@@ -344,19 +353,17 @@ class _ChatScreenState extends State<ChatScreen> {
       return trf('chat.arg_0__members', [conv.members.length]);
     }
     if (peer == null) return L10n.instance.tr('device.device_info_unavailable');
-    switch (peer.linkState) {
-      case LinkState.online:
-        return L10n.instance.tr(presenceLabelKey(peer.status));
-      case LinkState.connecting:
-        return L10n.instance.tr('device.connecting');
-      case LinkState.reconnecting:
-        return L10n.instance.tr('device.reconnecting');
-      case LinkState.sleeping:
-        return L10n.instance.tr('device.sleeping');
-      case LinkState.offline:
-        return L10n.instance.tr(
-          'chat.offline_messages_will_be_sent_after_connecting',
-        );
+    if (peer.paused) return L10n.instance.tr('device.disconnected');
+    final now = DateTime.now();
+    switch (reachabilityOf(peer, now)) {
+      case Reachability.online:
+        return _peerStatusText(peer);
+      case Reachability.nearby:
+        // 设备还在附近：显示连接中/重连中这类真实中间态。
+        return L10n.instance.tr(linkStateLabelKey(peer.linkState));
+      case Reachability.offline:
+        return '${L10n.instance.tr('ui.offline')} · '
+            '${relativeSeenText(peer.lastSeen, now)}';
     }
   }
 
@@ -749,155 +756,188 @@ class _ChatScreenState extends State<ChatScreen> {
       context: context,
       isScrollControlled: true,
       builder: (context) {
-        final colors = appColors(context);
-        return SafeArea(
-          child: DraggableScrollableSheet(
-            expand: false,
-            initialChildSize: 0.72,
-            maxChildSize: 0.92,
-            minChildSize: 0.4,
-            builder: (context, scroll) {
-              return ListView(
-                controller: scroll,
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
-                children: [
-                  Center(
-                    child: PeerAvatar(
-                      name: peer.displayName,
-                      avatar: peer.avatar,
-                      status: peer.status,
-                      linkState: peer.linkState,
-                      size: 84,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    peer.displayName,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (peer.signature.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      peer.signature,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: colors.muted, height: 1.4),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  SectionCard(
-                    child: Column(
-                      children: [
-                        InfoRow(
-                          label: L10n.instance.tr('ui.status'),
-                          value: L10n.instance.tr(
-                            presenceLabelKey(peer.status),
-                          ),
-                        ),
-                        InfoRow(
-                          label: L10n.instance.tr('device.address'),
-                          value: peer.addr.isEmpty
-                              ? L10n.instance.tr('ui.unknown')
-                              : peer.addr,
-                        ),
-                        if (peer.platform.isNotEmpty)
-                          InfoRow(
-                            label: L10n.instance.tr('ui.platform'),
-                            value: peer.platform,
-                          ),
-                        if (peer.version.isNotEmpty)
-                          InfoRow(
-                            label: L10n.instance.tr('ui.version'),
-                            value: peer.version,
-                          ),
-                        InfoRow(
-                          label: L10n.instance.tr('ui.status'),
-                          value: L10n.instance.tr(
-                            linkStateLabelKey(peer.linkState),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
+        // 与群信息一致：监听控制器，断开/重连后按钮与状态行立即跟着变。
+        return ListenableBuilder(
+          listenable: c,
+          builder: (context, _) {
+            final peer = c.peers[conv.peerId];
+            if (peer == null) return const SizedBox.shrink();
+            final colors = appColors(context);
+            return SafeArea(
+              child: DraggableScrollableSheet(
+                expand: false,
+                initialChildSize: 0.72,
+                maxChildSize: 0.92,
+                minChildSize: 0.4,
+                builder: (context, scroll) {
+                  return ListView(
+                    controller: scroll,
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
                     children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final name = await promptText(
-                              context,
-                              title: L10n.instance.tr('ui.edit_alias'),
-                              label: L10n.instance.tr('ui.alias_2'),
-                              initial: peer.alias,
-                            );
-                            if (name == null) return;
-                            c.setAlias(peer.id, name);
-                          },
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          label: Text(L10n.instance.tr('ui.alias')),
+                      Center(
+                        child: PeerAvatar(
+                          name: peer.displayName,
+                          avatar: peer.avatar,
+                          status: peer.status,
+                          linkState: peer.linkState,
+                          size: 84,
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton.icon(
-                          // 已连接时禁用：connectPeer 对在线设备是空操作，
-                          // 留着「刷新连接」会让人以为没生效。
-                          onPressed: peer.connected
-                              ? null
-                              : () async {
-                                  try {
-                                    await c.connectPeer(peer.id);
-                                    if (context.mounted) {
+                      const SizedBox(height: 14),
+                      Text(
+                        peer.displayName,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (peer.signature.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          peer.signature,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: colors.muted, height: 1.4),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      SectionCard(
+                        child: Column(
+                          children: [
+                            InfoRow(
+                              label: L10n.instance.tr('ui.status'),
+                              value: _peerStatusText(peer),
+                            ),
+                            InfoRow(
+                              label: L10n.instance.tr('device.address'),
+                              value: peer.addr.isEmpty
+                                  ? L10n.instance.tr('ui.unknown')
+                                  : peer.addr,
+                            ),
+                            if (peer.platform.isNotEmpty)
+                              InfoRow(
+                                label: L10n.instance.tr('ui.platform'),
+                                value: peer.platform,
+                              ),
+                            if (peer.version.isNotEmpty)
+                              InfoRow(
+                                label: L10n.instance.tr('ui.version'),
+                                value: peer.version,
+                              ),
+                            InfoRow(
+                              label: L10n.instance.tr('device.connection'),
+                              value: L10n.instance.tr(
+                                linkStateLabelKey(peer.linkState),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final name = await promptText(
+                                  context,
+                                  title: L10n.instance.tr('ui.edit_alias'),
+                                  label: L10n.instance.tr('ui.alias_2'),
+                                  initial: peer.alias,
+                                );
+                                if (name == null) return;
+                                c.setAlias(peer.id, name);
+                              },
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              label: Text(L10n.instance.tr('ui.alias')),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: peer.linkOnline
+                                ? OutlinedButton.icon(
+                                    onPressed: () {
+                                      c.disconnectPeer(peer.id);
+                                      showAppSnack(
+                                        context,
+                                        L10n.instance.tr('device.disconnected'),
+                                      );
+                                    },
+                                    icon: const Icon(Icons.link_off, size: 18),
+                                    label: Text(
+                                      L10n.instance.tr('device.disconnect'),
+                                    ),
+                                  )
+                                : FilledButton.icon(
+                                    onPressed: () async {
+                                      // 先提示「正在连接」，成功后改为「已连接」，
+                                      // 避免提示在拨号结束后才出现、看起来像是滞后一步。
                                       showAppSnack(
                                         context,
                                         L10n.instance.tr('device.connecting'),
                                       );
-                                    }
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      showAppSnack(context, '$e');
-                                    }
-                                  }
-                                },
-                          icon: const Icon(Icons.wifi_tethering, size: 18),
-                          label: Text(
-                            peer.connected
-                                ? L10n.instance.tr('device.connected')
-                                : L10n.instance.tr('device.connect'),
+                                      try {
+                                        await c.connectPeer(peer.id);
+                                        if (context.mounted) {
+                                          showAppSnack(
+                                            context,
+                                            L10n.instance.tr(
+                                              'device.connected',
+                                            ),
+                                          );
+                                        }
+                                      } catch (e) {
+                                        if (context.mounted) {
+                                          showAppSnack(
+                                            context,
+                                            trf(
+                                              'device.connection_failed__arg_0',
+                                              ['$e'],
+                                            ),
+                                          );
+                                        }
+                                      }
+                                    },
+                                    icon: const Icon(
+                                      Icons.wifi_tethering,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      L10n.instance.tr('device.connect'),
+                                    ),
+                                  ),
                           ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: colors.danger,
                         ),
+                        onPressed: () async {
+                          if (await confirmAction(
+                            context,
+                            title: L10n.instance.tr('chat.delete_chat_2'),
+                            message: L10n.instance.tr(
+                              'chat.messages_on_this_device_will_be_deleted_the_device_will_remain_in_discover',
+                            ),
+                            confirm: L10n.instance.tr('ui.delete'),
+                            destructive: true,
+                          )) {
+                            c.deleteConversation(conv.id);
+                            if (context.mounted) Navigator.of(context).pop();
+                            if (context.mounted) Navigator.of(context).pop();
+                          }
+                        },
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        label: Text(L10n.instance.tr('chat.delete_chat')),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextButton.icon(
-                    style: TextButton.styleFrom(foregroundColor: colors.danger),
-                    onPressed: () async {
-                      if (await confirmAction(
-                        context,
-                        title: L10n.instance.tr('chat.delete_chat_2'),
-                        message: L10n.instance.tr(
-                          'chat.messages_on_this_device_will_be_deleted_the_device_will_remain_in_discover',
-                        ),
-                        confirm: L10n.instance.tr('ui.delete'),
-                        destructive: true,
-                      )) {
-                        c.deleteConversation(conv.id);
-                        if (context.mounted) Navigator.of(context).pop();
-                        if (context.mounted) Navigator.of(context).pop();
-                      }
-                    },
-                    icon: const Icon(Icons.delete_outline, size: 18),
-                    label: Text(L10n.instance.tr('chat.delete_chat')),
-                  ),
-                ],
-              );
-            },
-          ),
+                  );
+                },
+              ),
+            );
+          },
         );
       },
     );
@@ -1031,9 +1071,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   member.id == c.profile.id
                                       ? L10n.instance.tr('chat.owner')
                                       : member.linkOnline
-                                      ? L10n.instance.tr(
-                                          presenceLabelKey(member.status),
-                                        )
+                                      ? _peerStatusText(member)
                                       : L10n.instance.tr(
                                           linkStateLabelKey(member.linkState),
                                         ),

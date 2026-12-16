@@ -1,4 +1,5 @@
 import 'helpers.dart';
+import 'i18n.dart';
 
 /// 单条文本消息的长度上限（字符数）。留出余量，避免编码后逼近 maxFrame 顶掉连接。
 const maxTextLength = 2000;
@@ -40,6 +41,41 @@ String linkStateLabelKey(LinkState s) {
     case LinkState.offline:
       return 'ui.offline';
   }
+}
+
+/// 设备列表展示的三档可达性。连接中/重连中这类中间态不进列表，
+/// 只在聊天页与设备详情展示，避免列表状态来回跳。
+enum Reachability { online, nearby, offline }
+
+/// 列表可达性：链路真正连通 → 在线；近期还听得到公告/帧 → 附近；
+/// 都收不到 → 离线。纯函数，方便单测与按当前时间即时计算。
+Reachability reachabilityOf(
+  Peer p,
+  DateTime now, {
+  Duration nearbyWindow = const Duration(seconds: 20),
+}) {
+  // 用户主动断开中：即使设备还在附近也只按离线展示，避免「断了又像没断」。
+  if (p.paused) return Reachability.offline;
+  if (p.linkState == LinkState.online) return Reachability.online;
+  final last = p.lastSeen;
+  if (last != null && now.difference(last) <= nearbyWindow) {
+    return Reachability.nearby;
+  }
+  return Reachability.offline;
+}
+
+/// 相对时间文案：刚刚 / N 分钟前 / N 小时前 / N 天前。
+String relativeSeenText(DateTime? t, DateTime now) {
+  if (t == null) return tr('device.not_connected_yet');
+  final diff = now.difference(t);
+  if (diff.inSeconds < 60) return tr('device.just_now');
+  if (diff.inMinutes < 60) {
+    return trf('device.minutes_ago__arg_0__', [diff.inMinutes]);
+  }
+  if (diff.inHours < 24) {
+    return trf('device.hours_ago__arg_0__', [diff.inHours]);
+  }
+  return trf('device.days_ago__arg_0__', [diff.inDays]);
 }
 
 const presenceOptions = [
@@ -107,6 +143,9 @@ class Peer {
   LinkState linkState;
   DateTime? lastPongAt;
 
+  /// 用户主动断开中（仅运行时）：暂停自动重连，界面上显示「已断开」。
+  bool paused;
+
   Peer({
     required this.id,
     this.name = '',
@@ -124,6 +163,7 @@ class Peer {
     this.manual = false,
     this.linkState = LinkState.offline,
     this.lastPongAt,
+    this.paused = false,
   });
 
   String get displayName {
@@ -164,6 +204,7 @@ class Peer {
     if (runtime) {
       m['connected'] = connected;
       m['linkState'] = linkState.name;
+      if (paused) m['paused'] = true;
       if (lastPongAt != null) m['lastPongAt'] = rfc3339(lastPongAt!);
     }
     return m;
@@ -187,6 +228,7 @@ class Peer {
       manual: asBool(m['manual']),
       linkState: linkStateFrom(m['linkState']),
       lastPongAt: parseTime(m['lastPongAt']),
+      paused: asBool(m['paused']),
     );
   }
 }

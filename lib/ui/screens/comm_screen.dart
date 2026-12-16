@@ -176,16 +176,23 @@ class _CommScreenState extends State<CommScreen> {
   }
 
   String _networkLine(ChatController c) {
-    final count = c.peers.values.where((p) => p.linkOnline).length;
     if (!c.ready) return L10n.instance.tr('ui.starting');
-    if (c.settings.discovery) {
-      return count == 0
-          ? L10n.instance.tr('device.auto_discovery_on')
-          : '$count ${L10n.instance.tr('device.devices_online')}';
+    final now = DateTime.now();
+    var nearby = 0;
+    var online = 0;
+    for (final p in c.peers.values) {
+      if (p.id == c.profile.id) continue;
+      final reach = reachabilityOf(p, now);
+      if (reach == Reachability.online) online++;
+      if (reach != Reachability.offline) nearby++;
     }
-    return count == 0
-        ? L10n.instance.tr('device.auto_discovery_off_2')
-        : '$count ${L10n.instance.tr('device.devices_connected')}';
+    if (nearby == 0) {
+      return c.settings.discovery
+          ? L10n.instance.tr('device.auto_discovery_on')
+          : L10n.instance.tr('device.auto_discovery_off_2');
+    }
+    // 与设备列表同一口径：附近 N（能看到的所有设备）· 已连接 M。
+    return trf('device.nearby_connected__arg_0____arg_1__', [nearby, online]);
   }
 }
 

@@ -241,6 +241,19 @@ Color linkStateColor(LinkState state, AppColors c) {
   }
 }
 
+/// 设备列表的三档可达性配色：绿=在线、蓝=附近、灰=离线。
+/// 中间态（连接中/重连中）不进列表，所以这里只需要三档。
+Color reachabilityColor(Reachability r, AppColors c) {
+  switch (r) {
+    case Reachability.online:
+      return const Color(0xFF32C46B);
+    case Reachability.nearby:
+      return const Color(0xFF4C8DFF);
+    case Reachability.offline:
+      return c.faint;
+  }
+}
+
 Color avatarColor(String seed, AppColors c) {
   const palette = [
     Color(0xFF4C6FFF),

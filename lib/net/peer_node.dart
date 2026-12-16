@@ -25,6 +25,14 @@ const probeEvery = Duration(seconds: 30);
 // 重连退避：1s → 2s → 4s → 8s → 16s → 30s 封顶，连上一次即清零。
 const dialBackoffCap = Duration(seconds: 30);
 
+/// 还能收到对端公告/帧的时限：超过这个时间说明设备已不在附近，
+/// UI 应显示「离线」而不是一直「重连中」（重试仍在后台按退避继续）。
+const seenStaleAfter = Duration(seconds: 20);
+
+/// 断链或拨号失败后该显示什么：设备还在附近 → 重连中；已经听不到了 → 离线。
+LinkState offlineOrReconnecting({required bool recentlySeen}) =>
+    recentlySeen ? LinkState.reconnecting : LinkState.offline;
+
 /// 回前台时一律重连，不复用熄屏期间残留的 socket —— 它可能已半开，
 /// 本地 closed 仍为 false，直接复活会造成「假在线」。
 LinkState resumeLinkState(LinkState current) =>
@@ -78,6 +86,9 @@ class PeerNode {
   final Discovery discovery = Discovery();
   final Map<String, _PeerState> _peers = {};
   final Map<String, _PeerConn> _conns = {};
+
+  /// 用户主动断开、暂不自动重连的设备。扫描时跳过，手动连接/打开会话时解除。
+  final Set<String> _paused = {};
 
   Profile _profile;
   int _port = 0;
@@ -173,11 +184,13 @@ class PeerNode {
     } catch (_) {}
     await discovery.release();
     _conns.clear();
+    _paused.clear();
     for (final ps in _peers.values) {
       // 走统一出口：状态变化会同步兼容字段并触发 onPeer，
       // 否则设置页切换端口/关闭发现后，未连接的设备会在 UI 上残留旧状态。
       _setLinkState(ps, LinkState.offline);
       ps.peer.lastPongAt = null;
+      ps.peer.paused = false;
       ps.reconnectAttempts = 0;
       ps.nextDialAt = null;
     }
@@ -255,9 +268,6 @@ class PeerNode {
       ps.seenAt = DateTime.now();
       ps.reconnectAttempts = 0;
       ps.nextDialAt = null;
-    } else if (next == LinkState.reconnecting) {
-      ps.nextDialAt = null; // 断线后立即尝试第一次重连
-      ps.dialedAt = null; // 否则短连接断线仍会被 dialEvery 节流几秒
     }
     onPeer?.call(_copyPeer(ps.peer));
   }
@@ -288,6 +298,12 @@ class PeerNode {
     discovery.resume();
     announceNow();
     for (final ps in _peers.values) {
+      if (ps.peer.linkState == LinkState.sleeping ||
+          ps.peer.linkState == LinkState.offline) {
+        // 离线设备也清退避：回前台后允许立刻重试一次，不必等退避窗口。
+        ps.reconnectAttempts = 0;
+        ps.nextDialAt = null;
+      }
       if (ps.peer.linkState == LinkState.offline) continue;
       ps.reconnectAttempts = 0;
       ps.nextDialAt = null;
@@ -359,7 +375,10 @@ class PeerNode {
       if (idle > pongTimeout) {
         // 系统可能在熄屏期间悄悄关闭了 socket —— 判定半开，转入重连。
         _conns[ps.peer.id]?.close();
-        _setLinkState(ps, LinkState.reconnecting);
+        _setLinkState(
+          ps,
+          offlineOrReconnecting(recentlySeen: _recentlySeen(ps, now)),
+        );
         continue;
       }
       if (idle < pingEvery) continue;
@@ -483,6 +502,11 @@ class PeerNode {
       socket.destroy();
       return;
     }
+    // 用户主动断开中：拒绝对方的自动重连，否则「断开」几秒后就会被拨回来。
+    if (!outbound && _paused.contains(p.id)) {
+      socket.destroy();
+      return;
+    }
     final ps = _peers.putIfAbsent(p.id, () => _PeerState(p));
     ps.peer = _mergeLocal(p, ps.peer);
     ps.seenAt = DateTime.now();
@@ -499,6 +523,8 @@ class PeerNode {
     final conn = _PeerConn(this, socket, reader, p.id);
     _conns[p.id] = conn;
     conn.start();
+    // 只有用户显式发起的连接才解除暂停；被动入站已在上面被拒绝。
+    if (outbound) _paused.remove(p.id);
     _setLinkState(ps, LinkState.online);
     // 断线重连成功也算一次 connect，用于补发 outbox。
     onConnect?.call(_copyPeer(ps.peer));
@@ -522,7 +548,15 @@ class PeerNode {
       if (_stopped || !_appActive) {
         _setLinkState(ps, _appActive ? LinkState.offline : LinkState.sleeping);
       } else if (ps.peer.linkState != LinkState.offline) {
-        _setLinkState(ps, LinkState.reconnecting);
+        // 意外断链：清空退避，让扫描在几秒内立即重试，
+        // 而不是沿用上一次拨号失败累积的几十秒等待。
+        ps.reconnectAttempts = 0;
+        ps.nextDialAt = null;
+        ps.dialedAt = null;
+        _setLinkState(
+          ps,
+          offlineOrReconnecting(recentlySeen: _recentlySeen(ps)),
+        );
       }
       onDisconnect?.call(id);
     }
@@ -555,7 +589,8 @@ class PeerNode {
         if (ps != null) onPeer?.call(_copyPeer(ps.peer));
         return;
       case typePing:
-        send(id, newFrame(_profile.id, typePong));
+        // 回 pong 不涉及业务数据，后台也要回，否则对端会误判本机已离线。
+        _conns[id]?.send(newFrame(_profile.id, typePong));
         return;
       case typePong:
         // 收到对端回应即证明链路存活，刷新探活时间戳。
@@ -568,7 +603,7 @@ class PeerNode {
   void _markOffline(String id) {
     final ps = _peers[id];
     if (ps == null) return;
-    ps.peer.status = Presence.offline;
+    // 只改链路：对端主动退出，社交状态由它自己的公告决定，不能替它改成离线。
     _setLinkState(ps, LinkState.offline);
   }
 
@@ -581,17 +616,24 @@ class PeerNode {
       if (p.id == _profile.id || p.connected || _conns.containsKey(p.id)) {
         continue;
       }
+      if (_paused.contains(p.id)) continue;
       if (ps.dialing) continue;
-      if (!presenceAvailable(p.status) || p.ip.isEmpty || p.port == 0) continue;
-      // 只主动连用户关心的设备，避免把局域网里每台设备都连一遍。
+      if (p.ip.isEmpty || p.port == 0) continue;
+      // 对端明确隐身/离线时不后台打扰；用户主动打开会话仍会 wakePeer 补连。
+      if (!presenceAvailable(p.status)) continue;
       final allow = shouldAutoDial;
-      if (allow != null && !allow(p)) continue;
+      if (allow != null && !allow(p)) {
+        // 只主动连用户关心的设备，避免把局域网里每台设备都连一遍。
+        continue;
+      }
       // 退避窗口内不重复拨号，避免对不可达设备狂拨耗电。
       if (ps.nextDialAt != null && now.isBefore(ps.nextDialAt!)) continue;
       if (shouldThrottleDial(ps.reconnectAttempts, ps.dialedAt, now)) continue;
       ps.dialedAt = now;
       ps.dialing = true;
-      if (p.linkState != LinkState.connecting) {
+      if (p.linkState != LinkState.connecting && _recentlySeen(ps, now)) {
+        // 设备还在附近、只是链路没通才显示「连接中」；
+        // 已经离线/离开的设备静默重试，避免状态来回跳。
         _setLinkState(ps, LinkState.connecting);
       }
       targets.add(ps);
@@ -635,9 +677,11 @@ class PeerNode {
           dialBackoffFor(ps.reconnectAttempts),
         );
         // 首次探测失败不打扰用户：维持原状态；曾连上过的转入重连态。
-        if (ps.peer.linkState == LinkState.connecting) {
-          _setLinkState(ps, LinkState.reconnecting);
-        }
+        // 设备已经听不到时直接显示离线，后台仍按退避静默重试。
+        _setLinkState(
+          ps,
+          offlineOrReconnecting(recentlySeen: _recentlySeen(ps)),
+        );
       }
     }
   }
@@ -669,14 +713,47 @@ class PeerNode {
     return hs.peer;
   }
 
+  /// 用户主动断开某台设备：暂停自动重连、关闭现有连接并立即显示离线。
+  /// 只有用户再次显式「连接」才会解除暂停；打开会话不会自动拨回来。
+  void disconnectPeer(String id) {
+    _paused.add(id);
+    final ps = _peers[id];
+    final conn = _conns.remove(id);
+    conn?.close();
+    if (ps == null) return;
+    ps.reconnectAttempts = 0;
+    ps.nextDialAt = null;
+    ps.dialedAt = null;
+    ps.peer.paused = true;
+    final wasOffline = ps.peer.linkState == LinkState.offline;
+    _setLinkState(ps, LinkState.offline);
+    // 本来就是离线：状态未变化不会触发 onPeer，这里补一次让界面显示「已断开」。
+    if (wasOffline) onPeer?.call(_copyPeer(ps.peer));
+  }
+
+  /// 用户显式点「连接」：解除主动断开并清空退避，本次拨号失败后
+  /// 会回到常规的按需重试，而不是让设备一直停在「已断开」。
+  void resumePeer(String id) {
+    if (!_paused.remove(id)) return;
+    final ps = _peers[id];
+    if (ps == null) return;
+    ps.peer.paused = false;
+    ps.reconnectAttempts = 0;
+    ps.nextDialAt = null;
+    ps.dialedAt = null;
+    onPeer?.call(_copyPeer(ps.peer));
+  }
+
   /// 立刻拨一轮已发现设备（例如用户切换到「设备」页时）。
   void dialNow() => _dialDiscovered();
 
   /// 用户打开会话时补一次连接：清掉退避立即拨号，不等周期性扫描。
   /// 不受设备在线状态限制 —— 是用户明确要发消息，值得试一次。
+  /// 但不会撤销用户主动「断开」：那需要显式点连接。
   void wakePeer(String id) {
     final ps = _peers[id];
     if (ps == null || _stopped || !_appActive) return;
+    if (_paused.contains(id)) return;
     if (ps.peer.connected || ps.dialing) return;
     if (ps.peer.ip.isEmpty || ps.peer.port == 0) return;
     ps.reconnectAttempts = 0;
@@ -691,10 +768,18 @@ class PeerNode {
 
   void rememberPeer(Peer p) {
     if (p.id.isEmpty) return;
-    final ps = _peers.putIfAbsent(p.id, () => _PeerState(p));
-    ps.peer = _mergeLocal(p, ps.peer);
-    ps.seenAt = DateTime.now();
-    ps.dialedAt = null;
+    final existing = _peers[p.id];
+    if (existing == null) {
+      final ps = _PeerState(p);
+      // 用持久化的最后活跃时间判断设备是否还在附近，避免重启后全显示「重连中」。
+      final last = p.lastSeen;
+      if (last != null) ps.seenAt = last;
+      _peers[p.id] = ps;
+      return;
+    }
+    existing.peer = _mergeLocal(p, existing.peer);
+    existing.seenAt = DateTime.now();
+    existing.dialedAt = null;
   }
 
   bool send(String id, Frame f) {
@@ -735,6 +820,13 @@ class PeerNode {
   }
 
   Peer _copyPeer(Peer p) => Peer.fromJson(p.toJson(runtime: true));
+
+  /// 最近是否听到过这台设备的任何消息（公告或链路帧）。
+  /// 用它区分「设备在附近但 TCP 没通」和「设备已经离开」。
+  bool _recentlySeen(_PeerState ps, [DateTime? at]) {
+    final now = at ?? DateTime.now();
+    return now.difference(ps.seenAt) <= seenStaleAfter;
+  }
 
   void _report(String message) {
     if (message.contains('use of closed network connection')) return;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -11,17 +13,68 @@ import '../theme.dart';
 import '../widgets/avatar.dart';
 import '../widgets/common.dart';
 
-class DiscoverScreen extends StatelessWidget {
+class DiscoverScreen extends StatefulWidget {
   const DiscoverScreen({super.key});
 
   @override
+  State<DiscoverScreen> createState() => _DiscoverScreenState();
+}
+
+class _DiscoverScreenState extends State<DiscoverScreen> {
+  ChatController? _controller;
+  Timer? _ticker;
+  bool _refreshQueued = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 「N 分钟前」需要随时间自然变化，但不必每秒重绘，10 秒一跳足够。
+    _ticker = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final c = context.read<ChatController>();
+    if (identical(c, _controller)) return;
+    _controller?.removeListener(_onControllerChanged);
+    _controller = c;
+    c.addListener(_onControllerChanged);
+  }
+
+  /// 一轮扫描会给多台设备各推一次状态，250ms 合并重绘，
+  /// 避免列表在几百毫秒内反复重排。
+  void _onControllerChanged() {
+    if (_refreshQueued || !mounted) return;
+    _refreshQueued = true;
+    Future.delayed(const Duration(milliseconds: 250), () {
+      _refreshQueued = false;
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller?.removeListener(_onControllerChanged);
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final c = context.watch<ChatController>();
+    final c = context.read<ChatController>();
     final colors = appColors(context);
+    final now = DateTime.now();
     final peers = c.sortedPeers().where((p) => p.id != c.profile.id).toList();
+    final nearbyCount = peers
+        .where((p) => reachabilityOf(p, now) != Reachability.offline)
+        .length;
+    final onlineCount = peers.where((p) => p.linkOnline).length;
 
     return RefreshIndicator(
-      onRefresh: c.restartNetwork,
+      onRefresh: c.refreshPeers,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
         children: [
@@ -39,9 +92,9 @@ class DiscoverScreen extends StatelessWidget {
               ),
               const Spacer(),
               Text(
-                trf('ui.arg_0___arg_1__online', [
-                  peers.where((p) => p.linkOnline).length,
-                  peers.length,
+                trf('device.nearby_connected__arg_0____arg_1__', [
+                  nearbyCount,
+                  onlineCount,
                 ]),
                 style: TextStyle(fontSize: 11.5, color: colors.faint),
               ),
@@ -83,6 +136,7 @@ class DiscoverScreen extends StatelessWidget {
               _PeerTile(
                 controller: c,
                 peer: peer,
+                now: now,
                 onTap: () => _openChat(context, c, peer),
                 onSecondaryTap: () => _openPeer(context, c, peer),
                 onMore: () => _openPeer(context, c, peer),
@@ -107,15 +161,22 @@ class DiscoverScreen extends StatelessWidget {
     ChatController c,
     Peer peer,
   ) async {
+    final now = DateTime.now();
+    final reach = reachabilityOf(peer, now);
     final action = await showAdaptiveActionSheet<String>(
       context,
       title: peer.displayName,
-      message: peer.linkOnline
-          ? '${peer.addr} · ${L10n.instance.tr(presenceLabelKey(peer.status))}'
-          : '${peer.displayName} · ${L10n.instance.tr(linkStateLabelKey(peer.linkState))}',
+      message: peerSubtitleText(peer, reach, now),
       actions: [
-        // 已连接时不再提供「刷新连接」：connectPeer 对在线设备是空操作。
-        if (!peer.connected)
+        // 在线给「断开」，否则给「连接」：与聊天页设备信息保持一致。
+        if (reach == Reachability.online)
+          AdaptiveSheetAction(
+            value: 'disconnect',
+            icon: Icons.link_off,
+            label: L10n.instance.tr('device.disconnect'),
+            destructive: true,
+          )
+        else
           AdaptiveSheetAction(
             value: 'connect',
             icon: Icons.wifi_tethering,
@@ -137,13 +198,26 @@ class DiscoverScreen extends StatelessWidget {
     if (action == null || !context.mounted) return;
     switch (action) {
       case 'connect':
+        // 拨号前先给反馈，成功后改为「已连接」。
+        showAppSnack(context, L10n.instance.tr('device.connecting'));
         try {
           await c.connectPeer(peer.id);
           if (context.mounted) {
-            showAppSnack(context, L10n.instance.tr('device.connecting'));
+            showAppSnack(context, L10n.instance.tr('device.connected'));
           }
         } catch (e) {
-          if (context.mounted) showAppSnack(context, '$e');
+          if (context.mounted) {
+            showAppSnack(
+              context,
+              trf('device.connection_failed__arg_0', ['$e']),
+            );
+          }
+        }
+        break;
+      case 'disconnect':
+        c.disconnectPeer(peer.id);
+        if (context.mounted) {
+          showAppSnack(context, L10n.instance.tr('device.disconnected'));
         }
         break;
       case 'alias':
@@ -278,6 +352,7 @@ class _NetworkCard extends StatelessWidget {
 class _PeerTile extends StatelessWidget {
   final ChatController controller;
   final Peer peer;
+  final DateTime now;
   final VoidCallback onTap;
   final VoidCallback? onSecondaryTap;
   final VoidCallback onMore;
@@ -285,6 +360,7 @@ class _PeerTile extends StatelessWidget {
   const _PeerTile({
     required this.controller,
     required this.peer,
+    required this.now,
     required this.onTap,
     required this.onMore,
     this.onSecondaryTap,
@@ -293,6 +369,7 @@ class _PeerTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = appColors(context);
+    final reach = reachabilityOf(peer, now);
     return Padding(
       padding: const EdgeInsets.only(bottom: 3),
       child: InkWell(
@@ -308,6 +385,7 @@ class _PeerTile extends StatelessWidget {
                 avatar: peer.avatar,
                 status: peer.status,
                 linkState: peer.linkState,
+                dotColor: reachabilityColor(reach, c),
                 size: 46,
               ),
               const SizedBox(width: 12),
@@ -340,11 +418,7 @@ class _PeerTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      peer.signature.isNotEmpty
-                          ? peer.signature
-                          : peer.addr.isEmpty
-                          ? L10n.instance.tr('device.address_unknown')
-                          : peer.addr,
+                      peerSubtitleText(peer, reach, now),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 11.5, color: c.muted),
@@ -352,7 +426,7 @@ class _PeerTile extends StatelessWidget {
                   ],
                 ),
               ),
-              // 状态由头像上的 StatusDot 表达，这里只留操作入口，避免重复。
+              // 状态由头像上的圆点表达，这里只留操作入口，避免重复。
               IconButton(
                 tooltip: L10n.instance.tr('ui.more'),
                 icon: Icon(Icons.more_horiz, size: 20, color: c.faint),
@@ -363,5 +437,23 @@ class _PeerTile extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// 设备列表的副标题：在线显示地址，附近/离线显示相对活跃时间。
+/// 连接中/重连中这类中间态不进列表，只在聊天页展示。
+String peerSubtitleText(Peer peer, Reachability reach, DateTime now) {
+  // 主动断开的设备：明确告诉用户是「你断的」，而不是网络掉线。
+  if (peer.paused) return L10n.instance.tr('device.disconnected');
+  switch (reach) {
+    case Reachability.online:
+      final connected = L10n.instance.tr('device.connected');
+      return peer.addr.isEmpty ? connected : '${peer.addr} · $connected';
+    case Reachability.nearby:
+      return '${L10n.instance.tr('device.nearby')} · '
+          '${relativeSeenText(peer.lastSeen, now)}';
+    case Reachability.offline:
+      return '${L10n.instance.tr('ui.offline')} · '
+          '${relativeSeenText(peer.lastSeen, now)}';
   }
 }
