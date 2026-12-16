@@ -18,7 +18,7 @@ KeepAwakeMode keepAwakeModeFrom(Object? value, KeepAwakeMode fallback) {
 }
 
 int normalizeKeepAwakeMinutes(int minutes) =>
-    keepAwakeMinuteOptions.contains(minutes) ? minutes : 10;
+    keepAwakeMinuteOptions.contains(minutes) ? minutes : 1;
 
 class Settings {
   String appearance;
@@ -66,28 +66,28 @@ class Settings {
   }) : customFonts = customFonts ?? [];
 
   Map<String, dynamic> toJson() => {
-        'appearance': appearance,
-        if (language.isNotEmpty) 'language': language,
-        'fontFamily': fontFamily,
-        if (customFonts.isNotEmpty)
-          'customFonts': [for (final f in customFonts) f.toJson()],
-        'status': presenceValue(status),
-        'notifications': notifications,
-        'autoDownloadImages': autoDownloadImages,
-        'closeToTray': closeToTray,
-        'discovery': discovery,
-        'port': port,
-        'transferPort': transferPort,
-        if (downloadDir.isNotEmpty) 'downloadDir': downloadDir,
-        if (shareDir.isNotEmpty) 'shareDir': shareDir,
-        if (uploadDir.isNotEmpty) 'uploadDir': uploadDir,
-        'sharePort': sharePort,
-        'shareOnStart': shareOnStart,
-        'haptics': haptics,
-        'notifyPreview': notifyPreview,
-        'keepAwakeMode': keepAwakeMode.name,
-        'keepAwakeMinutes': keepAwakeMinutes,
-      };
+    'appearance': appearance,
+    if (language.isNotEmpty) 'language': language,
+    'fontFamily': fontFamily,
+    if (customFonts.isNotEmpty)
+      'customFonts': [for (final f in customFonts) f.toJson()],
+    'status': presenceValue(status),
+    'notifications': notifications,
+    'autoDownloadImages': autoDownloadImages,
+    'closeToTray': closeToTray,
+    'discovery': discovery,
+    'port': port,
+    'transferPort': transferPort,
+    if (downloadDir.isNotEmpty) 'downloadDir': downloadDir,
+    if (shareDir.isNotEmpty) 'shareDir': shareDir,
+    if (uploadDir.isNotEmpty) 'uploadDir': uploadDir,
+    'sharePort': sharePort,
+    'shareOnStart': shareOnStart,
+    'haptics': haptics,
+    'notifyPreview': notifyPreview,
+    'keepAwakeMode': keepAwakeMode.name,
+    'keepAwakeMinutes': keepAwakeMinutes,
+  };
 
   factory Settings.fromJson(Map<String, dynamic> m, Settings defaults) {
     // 旧版本只有布尔开关：true 迁移为智能常亮，false 迁移为关闭。
@@ -97,10 +97,10 @@ class Settings {
     final mode = m.containsKey('keepAwakeMode')
         ? keepAwakeModeFrom(m['keepAwakeMode'], defaults.keepAwakeMode)
         : legacy == null
-            ? defaults.keepAwakeMode
-            : legacy
-                ? KeepAwakeMode.smart
-                : KeepAwakeMode.off;
+        ? defaults.keepAwakeMode
+        : legacy
+        ? KeepAwakeMode.smart
+        : KeepAwakeMode.off;
     final fonts = <CustomFont>[];
     final rawFonts = m['customFonts'];
     if (rawFonts is List) {
@@ -117,8 +117,10 @@ class Settings {
       customFonts: fonts,
       status: presenceFrom(m['status']),
       notifications: asBool(m['notifications'], defaults.notifications),
-      autoDownloadImages:
-          asBool(m['autoDownloadImages'], defaults.autoDownloadImages),
+      autoDownloadImages: asBool(
+        m['autoDownloadImages'],
+        defaults.autoDownloadImages,
+      ),
       closeToTray: asBool(m['closeToTray'], defaults.closeToTray),
       discovery: asBool(m['discovery'], defaults.discovery),
       port: asInt(m['port'], defaults.port),
@@ -167,6 +169,9 @@ class SettingsStore {
   }
 
   Future<void> save(Settings s) async {
-    await writeAtomic(path, utf8.encode(const JsonEncoder.withIndent('  ').convert(s.toJson())));
+    await writeAtomic(
+      path,
+      utf8.encode(const JsonEncoder.withIndent('  ').convert(s.toJson())),
+    );
   }
 }

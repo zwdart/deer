@@ -2,12 +2,14 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/i18n.dart';
+import '../../core/image_utils.dart';
 import '../../services/image_store.dart';
 import '../adaptive.dart';
 
@@ -615,6 +617,14 @@ class _GalleryPageState extends State<_GalleryPage> {
                         ),
                       ),
                     ],
+                  );
+                }
+                // 徽章/logo 的 SVG 不能被位图解码器处理，交给矢量渲染。
+                if (isSvgBytes(bytes)) {
+                  return SvgPicture.memory(
+                    bytes,
+                    fit: BoxFit.contain,
+                    width: MediaQuery.sizeOf(context).width,
                   );
                 }
                 return Image.memory(

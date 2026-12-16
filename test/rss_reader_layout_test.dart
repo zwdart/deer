@@ -9,6 +9,7 @@ import 'package:deer/ui/theme.dart';
 import 'package:deer/ui/widgets/rss_cards.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -39,6 +40,30 @@ RssArticle _imageArticle() => RssArticle(
       title: '带图的文章',
       imageUrl: 'https://img.test/cover.png',
       content: '<p>正文第一段。</p><img src="https://img.test/body.png" />',
+    );
+
+/// Hugo（Chroma）导出的正文：行号表格包着的代码块 + 一张表 + 一条分割线。
+RssArticle _hugoArticle() => RssArticle(
+      id: 3,
+      feedId: 1,
+      title: '带代码与表格的文章',
+      content:
+          '<p>前文</p>'
+          '<hr>'
+          '<div class="highlight"><div class="chroma">'
+          '<table class="lntable"><tr>'
+          '<td class="lntd"><pre class="chroma"><code>'
+          '<span class="lnt"> 1\n</span><span class="lnt"> 2\n</span>'
+          '</code></pre></td>'
+          '<td class="lntd"><pre class="chroma">'
+          '<code class="language-go" data-lang="go">'
+          '<span class="line">package main\n</span>'
+          '<span class="line">func main() {}\n</span>'
+          '</code></pre></td>'
+          '</tr></table></div></div>'
+          '<table><tr><th>名字</th><th>说明</th></tr>'
+          '<tr><td>A</td><td>第一行</td></tr></table>'
+          '<p>后文</p>',
     );
 
 Future<void> _pumpReader(
@@ -154,5 +179,54 @@ void main() {
 
     expect(find.byType(ImageGalleryScreen), findsOneWidget);
     expect(find.text('2 / 2'), findsOneWidget);
+  });
+
+  testWidgets('代码块与表格完整显示，行号不混进代码', (tester) async {
+    await _pumpReader(tester, _hugoArticle());
+
+    // 之前代码块被排成一片空白：整段文本都不见了。
+    expect(find.text('package main\nfunc main() {}'), findsOneWidget);
+    // 表格内容之前会被整块吞掉。
+    expect(find.textContaining('名字', findRichText: true), findsOneWidget);
+    expect(find.textContaining('第一行', findRichText: true), findsOneWidget);
+    // 代码与表格都能横向滚动，长行不会被截断。
+    final horizontal = find.byWidgetPredicate(
+      (w) =>
+          w is SingleChildScrollView &&
+          w.scrollDirection == Axis.horizontal,
+    );
+    expect(horizontal, findsNWidgets(2));
+  });
+
+  testWidgets('SVG 徽章走矢量渲染，不再落到破图占位', (tester) async {
+    await _pumpReader(
+      tester,
+      RssArticle(
+        id: 4,
+        feedId: 1,
+        title: '带徽章的文章',
+        // 这个地址返回 image/svg+xml，且没有 .svg 后缀。
+        content:
+            '<p>正文</p>'
+            '<img src="https://img.shields.io/badge/-Go-00ADD8?style=flat">',
+      ),
+      settle: false,
+    );
+
+    expect(find.byType(SvgPicture), findsOneWidget);
+  });
+
+  testWidgets('分割线用主题色细线，不再是一条黑边', (tester) async {
+    await _pumpReader(tester, _hugoArticle());
+
+    final divider = find.byWidgetPredicate((w) {
+      if (w is! Container) return false;
+      final decoration = w.decoration;
+      return decoration is BoxDecoration &&
+          decoration.border ==
+              Border(bottom: BorderSide(color: AppColors.light.border));
+    });
+    expect(divider, findsOneWidget);
+    expect(tester.getSize(divider).height, 1);
   });
 }

@@ -1,11 +1,13 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/i18n.dart';
 import '../../core/image_cache.dart';
+import '../../core/image_utils.dart';
 import '../../core/rss_models.dart';
 import '../../rss/rss_offline.dart';
 import '../../services/image_store.dart';
@@ -176,54 +178,58 @@ class _DetailImageState extends State<DetailImage> {
   Widget build(BuildContext context) {
     final c = appColors(context);
     final offline = RssOfflineImages.instance.fileFor(widget.url);
+    // 徽章/logo 这类 SVG 走矢量渲染；其余图片仍是原有位图链路。
+    final svg = isSvgUrl(widget.url);
+    final broken = Container(
+      height: 160,
+      color: c.panel,
+      alignment: Alignment.center,
+      child: Icon(Icons.broken_image_outlined, color: c.muted, size: 32),
+    );
+    final loading = Container(
+      height: 160,
+      color: c.panel,
+      alignment: Alignment.center,
+      child: SizedBox(
+        width: 24,
+        height: 24,
+        child: CircularProgressIndicator(strokeWidth: 2, color: c.accent),
+      ),
+    );
     final image = ClipRRect(
       borderRadius: BorderRadius.circular(widget.radius),
       child: offline != null
-          ? Image.file(
-              offline,
-              width: double.infinity,
-              fit: BoxFit.fitWidth,
-              errorBuilder: (_, _, _) => Container(
-                height: 160,
-                color: c.panel,
-                alignment: Alignment.center,
-                child: Icon(
-                  Icons.broken_image_outlined,
-                  color: c.muted,
-                  size: 32,
-                ),
-              ),
-            )
-          : CachedNetworkImage(
-              imageUrl: widget.url,
-              cacheManager: ImageCacheService.instance.manager,
-              memCacheWidth: 1080,
-              width: double.infinity,
-              fit: BoxFit.fitWidth,
-              placeholder: (_, _) => Container(
-                height: 160,
-                color: c.panel,
-                alignment: Alignment.center,
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: c.accent,
-                  ),
-                ),
-              ),
-              errorWidget: (_, _, _) => Container(
-                height: 160,
-                color: c.panel,
-                alignment: Alignment.center,
-                child: Icon(
-                  Icons.broken_image_outlined,
-                  color: c.muted,
-                  size: 32,
-                ),
-              ),
-            ),
+          ? (svg
+                ? SvgPicture.file(
+                    offline,
+                    fit: BoxFit.contain,
+                    alignment: Alignment.centerLeft,
+                    placeholderBuilder: (_) => loading,
+                    errorBuilder: (_, _, _) => broken,
+                  )
+                : Image.file(
+                    offline,
+                    width: double.infinity,
+                    fit: BoxFit.fitWidth,
+                    errorBuilder: (_, _, _) => broken,
+                  ))
+          : (svg
+                ? SvgPicture.network(
+                    widget.url,
+                    fit: BoxFit.contain,
+                    alignment: Alignment.centerLeft,
+                    placeholderBuilder: (_) => loading,
+                    errorBuilder: (_, _, _) => broken,
+                  )
+                : CachedNetworkImage(
+                    imageUrl: widget.url,
+                    cacheManager: ImageCacheService.instance.manager,
+                    memCacheWidth: 1080,
+                    width: double.infinity,
+                    fit: BoxFit.fitWidth,
+                    placeholder: (_, _) => loading,
+                    errorWidget: (_, _, _) => broken,
+                  )),
     );
 
     return GestureDetector(

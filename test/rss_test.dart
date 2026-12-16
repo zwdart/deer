@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:deer/core/image_utils.dart';
 import 'package:deer/core/rss_models.dart';
 import 'package:deer/core/rss_settings.dart';
 import 'package:deer/rss/pubrss_client.dart';
@@ -224,6 +225,35 @@ void main() {
     });
   });
 
+  group('矢量图判断', () {
+    test('按后缀和徽章站点识别 SVG 地址', () {
+      expect(isSvgUrl('https://e.com/logo.svg'), isTrue);
+      expect(isSvgUrl('https://e.com/logo.SVG?v=2'), isTrue);
+      // 徽章地址没有 .svg 后缀，只能按域名判断。
+      expect(
+        isSvgUrl(
+          'https://img.shields.io/badge/-Go-00ADD8?style=flat&logo=go',
+        ),
+        isTrue,
+      );
+      expect(isSvgUrl('https://e.com/photo.jpg'), isFalse);
+      expect(isSvgUrl(''), isFalse);
+    });
+
+    test('按字节头识别 SVG 内容', () {
+      expect(isSvgBytes(Uint8List.fromList('<svg xmlns="...">'.codeUnits)), isTrue);
+      expect(
+        isSvgBytes(
+          Uint8List.fromList('<?xml version="1.0"?><svg></svg>'.codeUnits),
+        ),
+        isTrue,
+      );
+      // PNG 文件头不是 SVG。
+      expect(isSvgBytes(Uint8List.fromList([0x89, 0x50, 0x4E, 0x47])), isFalse);
+      expect(isSvgBytes(Uint8List(0)), isFalse);
+    });
+  });
+
   group('splitRssHtml', () {
     test('pulls images into their own block and keeps order', () {
       final blocks = splitRssHtml(
@@ -299,6 +329,78 @@ void main() {
 
     test('returns no blocks when the article is all placeholders', () {
       expect(splitRssHtml('<p><br/></p><p> </p>'), isEmpty);
+    });
+
+    test('turns Hugo line-number code blocks into plain code', () {
+      final blocks = splitRssHtml(
+        '<p>前文</p>'
+        '<div class="highlight"><div class="chroma">'
+        '<table class="lntable"><tr>'
+        '<td class="lntd"><pre class="chroma"><code>'
+        '<span class="lnt"> 1\n</span><span class="lnt"> 2\n</span>'
+        '</code></pre></td>'
+        '<td class="lntd"><pre class="chroma">'
+        '<code class="language-go" data-lang="go">'
+        '<span class="line">package main\n</span>'
+        '<span class="line">func main() {}\n</span>'
+        '</code></pre></td>'
+        '</tr></table></div></div>',
+      );
+      final code = blocks.whereType<RssCodeBlock>().single;
+      expect(code.language, 'go');
+      // 行号列不能混进代码，换行与缩进要原样保留。
+      expect(code.code, 'package main\nfunc main() {}');
+      expect((blocks.first as RssTextBlock).html, contains('前文'));
+    });
+
+    test('turns standalone pre into a code block', () {
+      final blocks = splitRssHtml(
+        '<p>说明</p><pre><code>go build ./...</code></pre>',
+      );
+      final code = blocks.whereType<RssCodeBlock>().single;
+      expect(code.code, 'go build ./...');
+      expect(code.language, isEmpty);
+    });
+
+    test('leaves text-only .highlight blocks as normal text', () {
+      final blocks = splitRssHtml(
+        '<div class="highlight"><p>只是高亮底色的普通段落</p></div>',
+      );
+      expect(blocks.whereType<RssCodeBlock>(), isEmpty);
+      expect((blocks.single as RssTextBlock).html, contains('普通段落'));
+    });
+
+    test('keeps inline code inside text blocks', () {
+      final blocks = splitRssHtml('<p>用 <code>go test</code> 跑测试</p>');
+      final html = (blocks.single as RssTextBlock).html;
+      expect(html, contains('<code>'));
+      expect(html, contains('go test'));
+    });
+
+    test('keeps tables as rows and cells', () {
+      final blocks = splitRssHtml(
+        '<table><thead><tr><th>名字</th><th>说明</th></tr></thead>'
+        '<tbody><tr><td><strong>A</strong></td><td>第一</td></tr>'
+        '<tr><td>B</td><td>第二</td></tr></tbody></table>',
+      );
+      final table = blocks.whereType<RssTableBlock>().single;
+      expect(table.rows.length, 3);
+      expect(table.rows.first.first.header, isTrue);
+      expect(table.rows.first.first.html, contains('名字'));
+      expect(table.rows[1][1].html, contains('第一'));
+      // 列数不齐时补空单元格，渲染时才能按同一套列宽对齐。
+      expect(table.rows.every((row) => row.length == 2), isTrue);
+    });
+
+    test('does not duplicate rows of a nested table', () {
+      final blocks = splitRssHtml(
+        '<table><tr><td>外层</td><td>'
+        '<table><tr><td>内层甲</td></tr><tr><td>内层乙</td></tr></table>'
+        '</td></tr></table>',
+      );
+      final table = blocks.whereType<RssTableBlock>().single;
+      expect(table.rows.length, 1);
+      expect(table.rows.first[1].html, contains('内层甲'));
     });
   });
 
