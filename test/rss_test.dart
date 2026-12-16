@@ -160,6 +160,17 @@ void main() {
       );
       expect(feed!.articles.length, RssParser.maxArticlesPerFeed);
     });
+
+    test('firstImageOf prefers the lazy real image over placeholders', () {
+      expect(
+        RssParser.firstImageOf(
+          '<p><img src="data:image/gif;base64,R0lGOD" '
+          'data-src="https://e.com/real.png"></p>',
+        ),
+        'https://e.com/real.png',
+      );
+      expect(RssParser.firstImageOf('<p>没有图片</p>'), isNull);
+    });
   });
 
   group('RssFetcher decoding', () {
@@ -329,6 +340,42 @@ void main() {
 
     test('returns no blocks when the article is all placeholders', () {
       expect(splitRssHtml('<p><br/></p><p> </p>'), isEmpty);
+    });
+
+    test('reads lazy image attributes, srcset and picture sources', () {
+      final blocks = splitRssHtml(
+        '<img src="data:image/gif;base64,R0lGOD" '
+        'data-actualsrc="https://e.com/actual.png" alt="示意图">'
+        '<img srcset="https://e.com/s1.png 1x, https://e.com/s2.png 2x">'
+        '<picture><source srcset="https://e.com/p2.png 2x">'
+        '<img src="data:image/gif;base64,R0lGOD"></picture>',
+      );
+      final images = blocks.whereType<RssImageBlock>().toList();
+      expect(images.length, 3);
+      // src 只是占位图时，真图要从 data-* 里取；alt 一并带出。
+      expect(images[0].url, 'https://e.com/actual.png');
+      expect(images[0].alt, '示意图');
+      // srcset 取分辨率最高的一项。
+      expect(images[1].url, 'https://e.com/s2.png');
+      // <picture> 里的 source 比 img 的占位图更可信。
+      expect(images[2].url, 'https://e.com/p2.png');
+    });
+
+    test('keeps video embeds as open-in-browser cards', () {
+      final blocks = splitRssHtml(
+        '<p>视频</p>'
+        '<iframe src="https://www.youtube.com/embed/abc"></iframe>'
+        '<iframe src="https://analytics.example.com/track"></iframe>'
+        '<video src="https://cdn.e.com/a.mp4"></video>'
+        '<video><source src="https://cdn.e.com/b.mp4"></video>',
+      );
+      final embeds = blocks.whereType<RssEmbedBlock>().toList();
+      expect(embeds.map((e) => e.url).toList(), [
+        'https://www.youtube.com/embed/abc',
+        // 广告/统计类 iframe 不占正文空间。
+        'https://cdn.e.com/a.mp4',
+        'https://cdn.e.com/b.mp4',
+      ]);
     });
 
     test('turns Hugo line-number code blocks into plain code', () {

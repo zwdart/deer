@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -107,10 +109,19 @@ class DetailImage extends StatefulWidget {
   final String url;
   final double radius;
 
+  /// 图片的 alt/title：加载失败时显示出来，说明这张图原本是什么。
+  final String alt;
+
   /// 点击图片的回调；为空时只保留右键保存。
   final VoidCallback? onTap;
 
-  const DetailImage({super.key, required this.url, this.radius = 12, this.onTap});
+  const DetailImage({
+    super.key,
+    required this.url,
+    this.radius = 12,
+    this.alt = '',
+    this.onTap,
+  });
 
   @override
   State<DetailImage> createState() => _DetailImageState();
@@ -180,12 +191,34 @@ class _DetailImageState extends State<DetailImage> {
     final offline = RssOfflineImages.instance.fileFor(widget.url);
     // 徽章/logo 这类 SVG 走矢量渲染；其余图片仍是原有位图链路。
     final svg = isSvgUrl(widget.url);
-    final broken = Container(
-      height: 160,
+    // 破图时把 alt 显示出来，比一个孤零零的图标更能说明内容。
+    final brokenLabel = widget.alt.trim();
+    Widget brokenBox(double height) => Container(
+      height: height,
       color: c.panel,
       alignment: Alignment.center,
-      child: Icon(Icons.broken_image_outlined, color: c.muted, size: 32),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.broken_image_outlined, color: c.muted, size: 24),
+          if (brokenLabel.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                brokenLabel,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: c.muted),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
+    final broken = brokenBox(160);
+    // SVG 多是徽章，占位和失败都按小尺寸处理，避免顶开正文。
+    final svgBroken = brokenBox(40);
     final loading = Container(
       height: 160,
       color: c.panel,
@@ -196,40 +229,63 @@ class _DetailImageState extends State<DetailImage> {
         child: CircularProgressIndicator(strokeWidth: 2, color: c.accent),
       ),
     );
-    final image = ClipRRect(
-      borderRadius: BorderRadius.circular(widget.radius),
+    final svgLoading = Container(
+      height: 40,
+      color: c.panel,
+      alignment: Alignment.center,
+      child: SizedBox(
+        width: 16,
+        height: 16,
+        child: CircularProgressIndicator(strokeWidth: 2, color: c.accent),
+      ),
+    );
+    // SvgPicture 内部是 FittedBox，在「宽度撑满、高度不限」的约束下会把
+    // 43×20 的徽章按比例放大成几百像素。套一层 Align 给它松约束，就能按
+    // 原始尺寸显示；超大的矢量图也会自动缩到可用宽度内。
+    final svgImage = Align(
+      alignment: Alignment.centerLeft,
       child: offline != null
-          ? (svg
-                ? SvgPicture.file(
-                    offline,
-                    fit: BoxFit.contain,
-                    alignment: Alignment.centerLeft,
-                    placeholderBuilder: (_) => loading,
-                    errorBuilder: (_, _, _) => broken,
-                  )
-                : Image.file(
-                    offline,
-                    width: double.infinity,
-                    fit: BoxFit.fitWidth,
-                    errorBuilder: (_, _, _) => broken,
-                  ))
-          : (svg
-                ? SvgPicture.network(
-                    widget.url,
-                    fit: BoxFit.contain,
-                    alignment: Alignment.centerLeft,
-                    placeholderBuilder: (_) => loading,
-                    errorBuilder: (_, _, _) => broken,
-                  )
-                : CachedNetworkImage(
-                    imageUrl: widget.url,
-                    cacheManager: ImageCacheService.instance.manager,
-                    memCacheWidth: 1080,
-                    width: double.infinity,
-                    fit: BoxFit.fitWidth,
-                    placeholder: (_, _) => loading,
-                    errorWidget: (_, _, _) => broken,
-                  )),
+          ? SvgPicture.file(
+              offline,
+              fit: BoxFit.contain,
+              alignment: Alignment.centerLeft,
+              placeholderBuilder: (_) => svgLoading,
+              errorBuilder: (_, _, _) => svgBroken,
+            )
+          : SvgPicture.network(
+              widget.url,
+              fit: BoxFit.contain,
+              alignment: Alignment.centerLeft,
+              placeholderBuilder: (_) => svgLoading,
+              errorBuilder: (_, _, _) => svgBroken,
+            ),
+    );
+    // 位图解码失败后再嗅一次内容：有些站点返回 SVG，但地址既没有 .svg 后缀，
+    // 也不是已知的徽章域名，只有拿到字节才能判断。
+    final sniffed = _SvgSniffedImage(url: widget.url, failed: broken);
+    final rasterImage = offline != null
+        ? Image.file(
+            offline,
+            width: double.infinity,
+            fit: BoxFit.fitWidth,
+            errorBuilder: (_, _, _) => sniffed,
+          )
+        : CachedNetworkImage(
+            imageUrl: widget.url,
+            cacheManager: ImageCacheService.instance.manager,
+            memCacheWidth: 1080,
+            width: double.infinity,
+            fit: BoxFit.fitWidth,
+            placeholder: (_, _) => loading,
+            errorWidget: (_, _, _) => sniffed,
+          );
+    final image = Semantics(
+      label: brokenLabel,
+      image: true,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(widget.radius),
+        child: svg ? svgImage : rasterImage,
+      ),
     );
 
     return GestureDetector(
@@ -261,6 +317,48 @@ class _DetailImageState extends State<DetailImage> {
         });
       },
       child: image,
+    );
+  }
+}
+
+/// 位图解码失败后的兜底：读回原图字节，确认是 SVG 就改用矢量渲染。
+/// CachedNetworkImage 失败时文件通常已经落到磁盘缓存，这里基本不会再走网络。
+class _SvgSniffedImage extends StatefulWidget {
+  final String url;
+  final Widget failed;
+
+  const _SvgSniffedImage({required this.url, required this.failed});
+
+  @override
+  State<_SvgSniffedImage> createState() => _SvgSniffedImageState();
+}
+
+class _SvgSniffedImageState extends State<_SvgSniffedImage> {
+  Uint8List? _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _sniff();
+  }
+
+  Future<void> _sniff() async {
+    final bytes = await loadImageBytes(widget.url);
+    if (!mounted || bytes == null || !isSvgBytes(bytes)) return;
+    setState(() => _bytes = bytes);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = _bytes;
+    if (bytes == null) return widget.failed;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: SvgPicture.memory(
+        bytes,
+        fit: BoxFit.contain,
+        alignment: Alignment.centerLeft,
+      ),
     );
   }
 }

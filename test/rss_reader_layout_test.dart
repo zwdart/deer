@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:deer/core/i18n.dart';
 import 'package:deer/core/paths.dart';
 import 'package:deer/core/rss_models.dart';
 import 'package:deer/state/rss_controller.dart';
@@ -214,6 +215,83 @@ void main() {
     );
 
     expect(find.byType(SvgPicture), findsOneWidget);
+  });
+
+  testWidgets('正文里的 SVG 按原始尺寸显示，不被撑满整行', (tester) async {
+    // 43×20 的徽章：外面必须套一层 Align 给松约束，
+    // 否则 SvgPicture 内部的 FittedBox 会把它按比例放大到整列宽。
+    const badge =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="43" height="20" '
+        'viewBox="0 0 43 20"><rect width="43" height="20" fill="#00ADD8"/></svg>';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 390,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SvgPicture.string(
+                    badge,
+                    fit: BoxFit.contain,
+                    alignment: Alignment.centerLeft,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.getSize(find.byType(SvgPicture)), const Size(43, 20));
+  });
+
+  testWidgets('SVG 徽章不会被当成封面大图', (tester) async {
+    await _pumpReader(
+      tester,
+      RssArticle(
+        id: 5,
+        feedId: 1,
+        title: '徽章封面',
+        imageUrl: 'https://img.shields.io/badge/-Go-00ADD8?style=flat',
+        content: '<p>正文</p><img src="https://img.test/body.png" />',
+      ),
+      settle: false,
+    );
+
+    // 封面位置不再摆徽章，正文里的位图照常渲染。
+    expect(find.byType(SvgPicture), findsNothing);
+    expect(find.byType(DetailImage), findsOneWidget);
+  });
+
+  testWidgets('代码块可以一键复制', (tester) async {
+    await _pumpReader(tester, _hugoArticle());
+
+    await tester.tap(find.byIcon(Icons.content_copy_outlined));
+    await tester.pump();
+
+    expect(find.byType(SnackBar), findsOneWidget);
+  });
+
+  testWidgets('视频嵌入降级成可点击的卡片，不占正文空间', (tester) async {
+    await _pumpReader(
+      tester,
+      RssArticle(
+        id: 6,
+        feedId: 1,
+        title: '带视频的文章',
+        content:
+            '<p>正文</p>'
+            '<iframe src="https://www.youtube.com/embed/abc"></iframe>',
+      ),
+    );
+
+    expect(find.textContaining('youtube.com'), findsOneWidget);
+    expect(find.text(tr('ui.open_in_browser')), findsOneWidget);
   });
 
   testWidgets('分割线用主题色细线，不再是一条黑边', (tester) async {

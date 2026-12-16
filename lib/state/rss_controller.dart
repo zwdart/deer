@@ -669,6 +669,8 @@ class RssController extends ChangeNotifier {
   /// 写内存很便宜，所以滚动时持续记录，而不是等 dispose。
   final Map<int, double> readOffsets = {};
 
+  /// 阅读位置直接记滚动偏移（像素）：不依赖懒加载列表按已构建块估算的总高度，
+  /// 存多少回多少，行为比按比例换算更可预测。
   void saveReadOffset(int id, double offset) => readOffsets[id] = offset;
 
   double? readOffset(int id) => readOffsets[id];

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
+import '../../core/image_utils.dart';
 import '../../core/rss_models.dart';
 import '../../services/keep_awake_service.dart';
 import '../../state/rss_controller.dart';
@@ -79,6 +80,8 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
     final max = position.maxScrollExtent;
     final next = max <= 0 ? 1.0 : (position.pixels / max).clamp(0.0, 1.0);
     // 滚动过程中持续记录，退出或切到下一篇后重进可回到这里。
+    // 记录的是滚动偏移本身：不依赖懒加载估算出的总高度，回位更稳；
+    // 回到顶部时存 0，下次进来就是从顶部开始。
     final id = widget.article.id;
     if (id != null && _rss != null) {
       _rss!.saveReadOffset(id, position.pixels);
@@ -104,6 +107,7 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
       if (!mounted || !_scroller.hasClients) return;
       final max = _scroller.position.maxScrollExtent;
       if (max <= 0) return;
+      // 存的就是滚动偏移，夹到当前有效范围内直接用。
       _scroller.jumpTo(saved.clamp(0.0, max));
       _onScroll();
     });
@@ -333,12 +337,15 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
                   return CustomScrollView(
                     controller: _scroller,
                     slivers: [
-                      if (showImages && imageUrl.isNotEmpty)
+                      // 封面是整宽大图的位置，SVG 多是徽章/logo：按原始尺寸摆在这里
+                      // 只是一个小角标，不如不显示；正文里仍会正常渲染。
+                      if (showImages && imageUrl.isNotEmpty && !isSvgUrl(imageUrl))
                         SliverToBoxAdapter(
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 0),
                             child: DetailImage(
                               url: imageUrl,
+                              alt: article.title,
                               radius: 0,
                               // 封面点击进全屏看图，序列里含正文的所有图。
                               onTap: () => _openGallery(

@@ -1,16 +1,20 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/i18n.dart';
+import '../../core/image_urls.dart';
 import '../theme.dart';
 import 'rss_cards.dart';
 
 const String _imgMarker = 'deer-img-src';
 const String _codeMarker = 'deer-code-block';
 const String _tableMarker = 'deer-table-block';
+const String _embedMarker = 'deer-embed-src';
 
 /// 空白、零宽空格等不可见字符：只含这些字符的 <p> 视作占位段落。
 final RegExp _invisibleChars = RegExp(r'[\s\u200b]');
@@ -23,10 +27,12 @@ bool _hasVisibleContent(dom.Node node) {
     return node.text.replaceAll(_invisibleChars, '').isNotEmpty;
   }
   if (node is dom.Element) {
-    // 图片/代码/表格在上面已被换成占位元素，必须算内容，否则会连内容一起丢掉。
+    // 图片/代码/表格/嵌入内容在上面已被换成占位元素，必须算内容，
+    // 否则会连内容一起丢掉。
     if (node.localName == _imgMarker ||
         node.localName == _codeMarker ||
-        node.localName == _tableMarker) {
+        node.localName == _tableMarker ||
+        node.localName == _embedMarker) {
       return true;
     }
     // 这些元素自身就是有意义的内容。
@@ -63,7 +69,18 @@ class RssTextBlock implements RssBlock {
 class RssImageBlock implements RssBlock {
   final String url;
 
-  RssImageBlock(this.url);
+  /// 原始 alt/title：加载失败时能说明这张图是什么，不至于只剩一个破图标。
+  final String alt;
+
+  RssImageBlock(this.url, [this.alt = '']);
+}
+
+/// 站外视频/播放器：flutter_html 不支持 iframe，整块内容会被丢掉，
+/// 这里降级成一张「在浏览器中打开」的卡片。
+class RssEmbedBlock implements RssBlock {
+  final String url;
+
+  RssEmbedBlock(this.url);
 }
 
 /// 单独成块的代码：Hugo（Chroma）把代码排成「行号列 + 代码列」的双 pre 表格，
@@ -94,17 +111,21 @@ class RssTableBlock implements RssBlock {
   RssTableBlock(this.rows);
 }
 
-/// 图片地址：懒加载站点的 src 常是 data: 占位图，真图在 data-src / data-original。
+/// 图片地址：懒加载站点的 src 常是 data: 占位图，真图在 data-src / srcset 里。
 /// 优先选能解析成 http(s) 的地址，离线仓库存的也是同一地址。
 String? _imageUrl(dom.Element img, String? baseUrl) {
-  final candidates = [
-    img.attributes['src'],
-    img.attributes['data-src'],
-    img.attributes['data-original'],
-  ];
+  final candidates = imageSrcCandidates(img.attributes);
+  // <picture><source srcset> 里的地址比 img 自己的 src 更可信，补在候选末尾。
+  final picture = img.parent;
+  if (picture != null && picture.localName == 'picture') {
+    for (final source in picture.querySelectorAll('source')) {
+      final fromSet = imageSrcFromSrcset(source.attributes['srcset']);
+      if (fromSet != null) candidates.add(fromSet);
+    }
+  }
   var raw = '';
   for (final candidate in candidates) {
-    final value = (candidate ?? '').trim();
+    final value = candidate.trim();
     if (value.isEmpty) continue;
     final resolved = _absolute(value, baseUrl);
     final uri = Uri.tryParse(resolved);
@@ -180,6 +201,39 @@ void _resolveImages(dom.Element root, String? baseUrl) {
       ..attributes.remove('data-src')
       ..attributes.remove('data-original');
   }
+}
+
+/// iframe / video / audio 的播放地址。
+String? _mediaSrc(dom.Element element) {
+  final direct = (element.attributes['src'] ?? '').trim();
+  if (direct.isNotEmpty) return direct;
+  for (final source in element.querySelectorAll('source')) {
+    final src = (source.attributes['src'] ?? '').trim();
+    if (src.isNotEmpty) return src;
+  }
+  return null;
+}
+
+/// 已知视频站点的域名后缀：只有这些 iframe 才值得降级成卡片，
+/// 统计/广告类 iframe 直接丢掉，不占正文空间。
+const List<String> _videoHosts = [
+  'youtube.com',
+  'youtu.be',
+  'youtube-nocookie.com',
+  'vimeo.com',
+  'bilibili.com',
+  'youku.com',
+  'v.qq.com',
+  'ixigua.com',
+];
+
+bool _isVideoFrame(String url) {
+  final host = (Uri.tryParse(url)?.host ?? '').toLowerCase();
+  if (host.isEmpty) return false;
+  for (final suffix in _videoHosts) {
+    if (host == suffix || host.endsWith('.$suffix')) return true;
+  }
+  return false;
 }
 
 /// 把正文拆成「文本 / 图片 / 代码 / 表格」四种块：
@@ -281,7 +335,29 @@ List<RssBlock> splitRssHtml(String input, {String? baseUrl}) {
       img.remove();
       continue;
     }
-    img.replaceWith(dom.Element.tag(_imgMarker)..attributes['src'] = url);
+    img.replaceWith(
+      dom.Element.tag(_imgMarker)
+        ..attributes['src'] = url
+        ..attributes['alt'] =
+            (img.attributes['alt'] ?? img.attributes['title'] ?? '').trim(),
+    );
+  }
+
+  // 5. 嵌入内容：video/audio 一律保留；iframe 只在确认是视频播放器时才
+  // 降级成卡片，广告/统计类 iframe 直接丢掉（本来也不会显示）。
+  for (final element
+      in fragment.querySelectorAll('iframe, video, audio').toList()) {
+    final src = _mediaSrc(element);
+    final resolved = src == null ? null : _absolute(src, baseUrl);
+    final keep = resolved != null &&
+        (element.localName != 'iframe' || _isVideoFrame(resolved));
+    if (!keep || element.parentNode == null) {
+      element.remove();
+      continue;
+    }
+    element.replaceWith(
+      dom.Element.tag(_embedMarker)..attributes['src'] = resolved,
+    );
   }
 
   // 只含 <br>/空白的占位段落会独占一整行，是公众号源正文间隔过大的主因。
@@ -308,7 +384,15 @@ List<RssBlock> splitRssHtml(String input, {String? baseUrl}) {
       if (node.localName == _imgMarker) {
         flush();
         final url = node.attributes['src'] ?? '';
-        if (url.isNotEmpty) blocks.add(RssImageBlock(url));
+        if (url.isNotEmpty) {
+          blocks.add(RssImageBlock(url, node.attributes['alt'] ?? ''));
+        }
+        return;
+      }
+      if (node.localName == _embedMarker) {
+        flush();
+        final url = node.attributes['src'] ?? '';
+        if (url.isNotEmpty) blocks.add(RssEmbedBlock(url));
         return;
       }
       if (node.localName == _codeMarker) {
@@ -329,7 +413,8 @@ List<RssBlock> splitRssHtml(String input, {String? baseUrl}) {
       }
       if (node.querySelector(_imgMarker) != null ||
           node.querySelector(_codeMarker) != null ||
-          node.querySelector(_tableMarker) != null) {
+          node.querySelector(_tableMarker) != null ||
+          node.querySelector(_embedMarker) != null) {
         for (final child in node.nodes.toList()) {
           walk(child);
         }
@@ -489,10 +574,22 @@ class _RssHtmlSliverState extends State<RssHtmlSliver> {
               padding: EdgeInsets.symmetric(vertical: fontSize * 0.6),
               child: DetailImage(
                 url: block.url,
+                alt: block.alt,
                 radius: 12,
                 onTap: tap == null
                     ? null
                     : () => tap(_imageUrls, _imageUrls.indexOf(block.url)),
+              ),
+            );
+          }
+          if (block is RssEmbedBlock) {
+            return Padding(
+              padding: EdgeInsets.symmetric(vertical: fontSize * 0.5),
+              child: _EmbedCard(
+                url: block.url,
+                fontSize: fontSize,
+                colors: c,
+                onTap: () => _openLink(block.url),
               ),
             );
           }
@@ -537,11 +634,78 @@ class _RssHtmlSliverState extends State<RssHtmlSliver> {
   }
 
   void _openLink(String? link) {
-    final value = link;
-    if (value == null) return;
-    final uri = Uri.tryParse(value);
-    if (uri == null || !uri.hasScheme) return;
+    final value = link?.trim();
+    // 文内锚点没有对应的滚动实现，点了也不会有反应，直接忽略。
+    if (value == null || value.isEmpty || value.startsWith('#')) return;
+    // 相对地址（含 //host/x 这种协议相对写法）用文章地址补全。
+    final resolved = _absolute(value, widget.baseUrl);
+    final uri = Uri.tryParse(resolved);
+    if (uri == null) return;
+    // 只放行常见的可打开协议，避免 javascript: 之类被直接交给系统。
+    const allowed = {'http', 'https', 'mailto', 'tel'};
+    if (!allowed.contains(uri.scheme)) return;
     launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+}
+
+/// 站外视频/播放器：flutter_html 渲染不了 iframe，这里给一张可点击的卡片，
+/// 至少能带着用户去浏览器里看。
+class _EmbedCard extends StatelessWidget {
+  final String url;
+  final double fontSize;
+  final AppColors colors;
+  final VoidCallback onTap;
+
+  const _EmbedCard({
+    required this.url,
+    required this.fontSize,
+    required this.colors,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final host = Uri.tryParse(url)?.host ?? url;
+    return Material(
+      color: colors.panel,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.border),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.play_circle_outline, size: 22, color: colors.accent),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      host,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: fontSize * 0.86, color: colors.text),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      tr('ui.open_in_browser'),
+                      style: TextStyle(fontSize: fontSize * 0.78, color: colors.muted),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.open_in_new, size: 16, color: colors.muted),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -566,45 +730,76 @@ class _CodeBlockView extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: colors.border),
       ),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (block.language.isNotEmpty) ...[
-            Text(
-              block.language,
-              style: TextStyle(
-                fontSize: fontSize * 0.7,
-                color: colors.faint,
-                letterSpacing: 0.6,
+          // 标题行：左边是语言，右边是复制。长按代码本身也能复制。
+          Row(
+            children: [
+              if (block.language.isNotEmpty)
+                Text(
+                  block.language,
+                  style: TextStyle(
+                    fontSize: fontSize * 0.7,
+                    color: colors.faint,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+              const Spacer(),
+              IconButton(
+                onPressed: () => _copy(context),
+                icon: const Icon(Icons.content_copy_outlined),
+                iconSize: 15,
+                color: colors.muted,
+                tooltip: tr('ui.copy'),
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
               ),
-            ),
-            const SizedBox(height: 6),
-          ],
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Text(
-              block.code,
-              softWrap: false,
-              style: TextStyle(
-                // Flutter 只认小写的通用族名，桌面端再退回常见的等宽字体。
-                fontFamily: 'monospace',
-                fontFamilyFallback: const [
-                  'Menlo',
-                  'Consolas',
-                  'DejaVu Sans Mono',
-                  'Liberation Mono',
-                  'Courier New',
-                ],
-                fontSize: fontSize * 0.86,
-                height: 1.5,
-                color: colors.text,
+            ],
+          ),
+          const SizedBox(height: 4),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPress: () => _copy(context),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Text(
+                block.code,
+                softWrap: false,
+                style: TextStyle(
+                  // Flutter 只认小写的通用族名，桌面端再退回常见的等宽字体。
+                  fontFamily: 'monospace',
+                  fontFamilyFallback: const [
+                    'Menlo',
+                    'Consolas',
+                    'DejaVu Sans Mono',
+                    'Liberation Mono',
+                    'Courier New',
+                  ],
+                  fontSize: fontSize * 0.86,
+                  height: 1.5,
+                  color: colors.text,
+                ),
               ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  void _copy(BuildContext context) {
+    Clipboard.setData(ClipboardData(text: block.code));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(tr('ui.copied')),
+          duration: const Duration(seconds: 2),
+        ),
+      );
   }
 }
 

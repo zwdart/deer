@@ -1,8 +1,10 @@
 import 'dart:convert';
 
+import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:xml/xml.dart';
 
+import '../core/image_urls.dart';
 import '../core/rss_models.dart';
 
 class ParsedFeed {
@@ -377,13 +379,29 @@ class RssParser {
     return text.trim();
   }
 
+  /// 正文里的第一张图：优先真图地址（data-src / srcset 等），跳过 data: 占位图。
   static String? firstImageOf(String html) {
     if (html.isEmpty || !html.contains('<img')) return null;
-    final match = RegExp(r"""<img[^>]+src\s*=\s*["']([^"']+)["']""",
-            caseSensitive: false)
-        .firstMatch(html);
-    final src = match?.group(1)?.trim();
-    return (src == null || src.isEmpty) ? null : src;
+    late final dom.DocumentFragment fragment;
+    try {
+      fragment = html_parser.parseFragment(html);
+    } catch (_) {
+      return null;
+    }
+    for (final img in fragment.querySelectorAll('img')) {
+      final candidates = imageSrcCandidates(img.attributes);
+      // <picture><source srcset> 里的地址比 img 自己的 src 更可信。
+      final picture = img.parent;
+      if (picture != null && picture.localName == 'picture') {
+        for (final source in picture.querySelectorAll('source')) {
+          final fromSet = imageSrcFromSrcset(source.attributes['srcset']);
+          if (fromSet != null) candidates.add(fromSet);
+        }
+      }
+      final src = preferredImageSrc(candidates);
+      if (src != null) return src;
+    }
+    return null;
   }
 
   static String _clip(String value, int max) {
