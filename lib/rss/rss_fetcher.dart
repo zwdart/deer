@@ -11,6 +11,7 @@ class FeedResponse {
   final String? body;
   final String? error;
   final String? etag;
+  final String? lastModified;
   final String? contentType;
 
   const FeedResponse._({
@@ -18,14 +19,25 @@ class FeedResponse {
     this.body,
     this.error,
     this.etag,
+    this.lastModified,
     this.contentType,
   });
 
   factory FeedResponse.notModifiedResponse() =>
       const FeedResponse._(notModified: true);
 
-  factory FeedResponse.of(String body, {String? etag, String? contentType}) =>
-      FeedResponse._(body: body, etag: etag, contentType: contentType);
+  factory FeedResponse.of(
+    String body, {
+    String? etag,
+    String? lastModified,
+    String? contentType,
+  }) =>
+      FeedResponse._(
+        body: body,
+        etag: etag,
+        lastModified: lastModified,
+        contentType: contentType,
+      );
 
   factory FeedResponse.failed(String error) => FeedResponse._(error: error);
 }
@@ -80,10 +92,12 @@ class RssFetcher {
     // 只有 https 需要证书信任策略；http 源（含局域网地址）直接走默认
     // HttpClient，避免资产问题波及明文源。
     final context = uri.isScheme('https') ? await _loadTrust() : null;
-    final client = IOClient(
-      (context == null ? HttpClient() : HttpClient(context: context))
-        ..userAgent = userAgent,
-    );
+    final httpClient = context == null ? HttpClient() : HttpClient(context: context);
+    httpClient
+      ..userAgent = userAgent
+      ..connectionTimeout = timeout
+      ..idleTimeout = timeout;
+    final client = IOClient(httpClient);
     try {
       final request = http.Request('GET', uri)
         ..followRedirects = true
@@ -118,6 +132,7 @@ class RssFetcher {
       return FeedResponse.of(
         decodeBody(Uint8List.fromList(bytes), headers['content-type']),
         etag: headers['etag'],
+        lastModified: headers['last-modified'],
         contentType: headers['content-type'],
       );
     } catch (error) {

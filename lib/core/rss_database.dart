@@ -103,6 +103,11 @@ CREATE TABLE IF NOT EXISTS feed_sources (
     // v1 库是「永远执行建表」不是 onUpgrade，旧库要靠列探测补新列。
     await _ensureColumn(
         db, 'feed_sources', 'offline_enabled', 'INTEGER NOT NULL DEFAULT 0');
+    // 条件请求头：老库升级后为空，下一次同步会重新拿到完整响应并记录。
+    await _ensureColumn(
+        db, 'feed_sources', 'etag', "TEXT NOT NULL DEFAULT ''");
+    await _ensureColumn(
+        db, 'feed_sources', 'last_modified_header', "TEXT NOT NULL DEFAULT ''");
 
     await db.execute('''
 CREATE TABLE IF NOT EXISTS articles (
@@ -228,6 +233,25 @@ WHERE rowid NOT IN (SELECT MIN(rowid) FROM rss_folder_items GROUP BY source_id)'
       {
         'last_synced_at': DateTime.now().millisecondsSinceEpoch,
         'last_sync_error': error,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// 记录服务端下发的条件请求头，供下次同步走 304。
+  Future<void> noteFetchHeaders(
+    int id, {
+    String? etag,
+    String? lastModified,
+  }) async {
+    final db = _db;
+    if (db == null) return;
+    await db.update(
+      'feed_sources',
+      {
+        'etag': etag ?? '',
+        'last_modified_header': lastModified ?? '',
       },
       where: 'id = ?',
       whereArgs: [id],
@@ -364,37 +388,54 @@ WHERE rowid NOT IN (SELECT MIN(rowid) FROM rss_folder_items GROUP BY source_id)'
   }
 
   /// 按 (feed_source_id, guid) 去重写入，同时维护订阅源未读计数。
-  /// 返回 true 表示确实是新文章。
-  Future<bool> insertArticle(RssArticle article) async {
+  /// 返回 true 表示确实是新文章。写入与计数在同一事务里，避免中途异常导致漂移。
+  Future<bool> insertArticle(RssArticle article) async =>
+      await insertArticles([article]) > 0;
+
+  /// 批量写入：整批一个事务，逐条按 (feed_source_id, guid) 忽略重复。
+  /// 返回实际新增条数，供同步统计使用。
+  Future<int> insertArticles(List<RssArticle> list) async {
     final db = _db;
-    if (db == null || article.feedId == 0) return false;
-    final map = article.toMap();
-    final id = await db.insert('articles', map,
-        conflictAlgorithm: ConflictAlgorithm.ignore);
-    if (id == 0) return false;
-    if (!article.isRead) {
-      await db.rawUpdate(
-        'UPDATE feed_sources SET unread_count = unread_count + 1 WHERE id = ?',
-        [article.feedId],
-      );
-    }
-    return true;
+    if (db == null) return 0;
+    final articles = list.where((a) => a.feedId != 0).toList();
+    if (articles.isEmpty) return 0;
+    return db.transaction((txn) async {
+      var added = 0;
+      for (final article in articles) {
+        final id = await txn.insert(
+          'articles',
+          article.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        if (id == 0) continue;
+        if (!article.isRead) {
+          await txn.rawUpdate(
+            'UPDATE feed_sources SET unread_count = unread_count + 1 WHERE id = ?',
+            [article.feedId],
+          );
+        }
+        added++;
+      }
+      return added;
+    });
   }
 
   Future<void> markRead(int articleId, {bool read = true}) async {
     final db = _db;
     if (db == null) return;
-    final rows = await db.query('articles',
-        where: 'id = ?', whereArgs: [articleId], limit: 1);
-    if (rows.isEmpty) return;
-    final current = asBool(rows.first['is_read']);
-    if (current == read) return;
-    await db.update('articles', {'is_read': read ? 1 : 0},
-        where: 'id = ?', whereArgs: [articleId]);
-    await db.rawUpdate(
-      'UPDATE feed_sources SET unread_count = MAX(0, unread_count ${read ? '- 1' : '+ 1'}) WHERE id = ?',
-      [rows.first['feed_source_id']],
-    );
+    await db.transaction((txn) async {
+      final rows = await txn.query('articles',
+          where: 'id = ?', whereArgs: [articleId], limit: 1);
+      if (rows.isEmpty) return;
+      final current = asBool(rows.first['is_read']);
+      if (current == read) return;
+      await txn.update('articles', {'is_read': read ? 1 : 0},
+          where: 'id = ?', whereArgs: [articleId]);
+      await txn.rawUpdate(
+        'UPDATE feed_sources SET unread_count = MAX(0, unread_count ${read ? '- 1' : '+ 1'}) WHERE id = ?',
+        [rows.first['feed_source_id']],
+      );
+    });
   }
 
   Future<void> markFeedRead(int feedId) async {
@@ -422,16 +463,18 @@ WHERE rowid NOT IN (SELECT MIN(rowid) FROM rss_folder_items GROUP BY source_id)'
   Future<void> deleteArticle(int articleId) async {
     final db = _db;
     if (db == null) return;
-    final rows = await db.query('articles',
-        where: 'id = ?', whereArgs: [articleId], limit: 1);
-    if (rows.isEmpty) return;
-    await db.delete('articles', where: 'id = ?', whereArgs: [articleId]);
-    if (!asBool(rows.first['is_read'])) {
-      await db.rawUpdate(
-        'UPDATE feed_sources SET unread_count = MAX(0, unread_count - 1) WHERE id = ?',
-        [rows.first['feed_source_id']],
-      );
-    }
+    await db.transaction((txn) async {
+      final rows = await txn.query('articles',
+          where: 'id = ?', whereArgs: [articleId], limit: 1);
+      if (rows.isEmpty) return;
+      await txn.delete('articles', where: 'id = ?', whereArgs: [articleId]);
+      if (!asBool(rows.first['is_read'])) {
+        await txn.rawUpdate(
+          'UPDATE feed_sources SET unread_count = MAX(0, unread_count - 1) WHERE id = ?',
+          [rows.first['feed_source_id']],
+        );
+      }
+    });
   }
 
   Future<void> clearFeedArticles(int feedId) async {

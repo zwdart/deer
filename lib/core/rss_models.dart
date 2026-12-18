@@ -15,6 +15,10 @@ class FeedSource {
   int unreadCount;
   DateTime? lastSyncedAt;
   String? lastSyncError;
+
+  /// 服务端返回的原始条件请求头，命中 304 时沿用，避免重复下载。
+  String etag;
+  String lastModifiedHeader;
   DateTime createdAt;
 
   FeedSource({
@@ -31,6 +35,8 @@ class FeedSource {
     this.unreadCount = 0,
     this.lastSyncedAt,
     this.lastSyncError,
+    this.etag = '',
+    this.lastModifiedHeader = '',
     DateTime? createdAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
@@ -72,6 +78,8 @@ class FeedSource {
         'unread_count': unreadCount,
         'last_synced_at': lastSyncedAt?.millisecondsSinceEpoch,
         'last_sync_error': lastSyncError,
+        'etag': etag,
+        'last_modified_header': lastModifiedHeader,
         'created_at': createdAt.millisecondsSinceEpoch,
       };
 
@@ -90,6 +98,8 @@ class FeedSource {
         lastSyncedAt: storedTime(m['last_synced_at']),
         lastSyncError:
             m['last_sync_error'] == null ? null : asString(m['last_sync_error']),
+        etag: asString(m['etag']),
+        lastModifiedHeader: asString(m['last_modified_header']),
         createdAt: storedTime(m['created_at']) ?? DateTime.now(),
       );
 }

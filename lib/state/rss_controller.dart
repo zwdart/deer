@@ -173,6 +173,8 @@ class RssController extends ChangeNotifier {
         before: DateTime.now().subtract(Duration(days: settings.keepDays)),
       );
     }
+    // 历史版本把文章与未读计数分两步写，异常中断可能留下漂移；启动时校准一次。
+    await db.recountAllUnread();
     await refreshCounters();
     await loadFeeds();
     await loadFolders();
@@ -343,7 +345,8 @@ class RssController extends ChangeNotifier {
     if (id == null) return 0;
     final result = await RssFetcher.fetch(
       source.url,
-      ifModifiedSince: source.lastSyncedAt,
+      etag: source.etag,
+      ifModifiedSince: _httpDate(source.lastModifiedHeader) ?? source.lastSyncedAt,
     );
     if (result.notModified) {
       await db.noteSyncResult(id);
@@ -364,11 +367,8 @@ class RssController extends ChangeNotifier {
       return 0;
     }
 
-    var added = 0;
-    // 旧→新写入，未读计数与入库顺序一致
-    for (final article in parsed.articles.reversed) {
-      if (await db.insertArticle(article)) added++;
-    }
+    // 旧→新写入，整批一个事务；逐条 await 的往返次数从 2N 降到 1 次事务。
+    final added = await db.insertArticles(parsed.articles.reversed.toList());
 
     if (source.iconUrl.isEmpty && parsed.imageUrl.isNotEmpty) {
       source.iconUrl = parsed.imageUrl;
@@ -383,9 +383,24 @@ class RssController extends ChangeNotifier {
       await db.updateFeedSource(source);
     }
 
+    await db.noteFetchHeaders(
+      id,
+      etag: result.etag,
+      lastModified: result.lastModified,
+    );
     await db.noteSyncResult(id);
     _failures[id] = 0;
     return added;
+  }
+
+  /// 服务端 Last-Modified 是 RFC 1123 字符串；解析失败时退回本机同步时间。
+  DateTime? _httpDate(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return HttpDate.parse(raw);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// 拉取单个源的文章，返回本次新增条数（失败或无更新为 0）。
@@ -410,7 +425,8 @@ class RssController extends ChangeNotifier {
     syncTarget = null;
     await loadFeeds();
     await refreshCounters();
-    await reload();
+    // 列表非空时不重建：后台/单源同步不该把用户正在看的位置顶回顶部。
+    if (articles.isEmpty) await reload();
     notifyListeners();
     _scheduleOfflinePrefetch(delay: const Duration(seconds: 1));
     return added;
@@ -458,7 +474,9 @@ class RssController extends ChangeNotifier {
     syncTarget = null;
     await loadFeeds();
     await refreshCounters();
-    await reload();
+    // 用户正在阅读列表时只更新角标/计数，不重建列表、不清分页游标。
+    // 新文章由未读数和下拉刷新承接，避免同步定时器把阅读位置顶掉。
+    if (articles.isEmpty) await reload();
     if (scope == RssScope.folder && scopeFolderId != null) {
       _folderMembers[scopeFolderId!] = await db.folderSources(scopeFolderId!);
     }

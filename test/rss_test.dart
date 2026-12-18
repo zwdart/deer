@@ -653,4 +653,28 @@ void main() {
       expect(json['discoverUrl'], 'https://d.test');
     });
   });
+
+  group('条件请求元数据', () {
+    test('FeedResponse 保留服务端 Last-Modified', () {
+      final response = FeedResponse.of(
+        '<rss/>',
+        etag: '"v1"',
+        lastModified: 'Tue, 25 Nov 2025 08:00:00 GMT',
+      );
+      expect(response.etag, '"v1"');
+      expect(response.lastModified, 'Tue, 25 Nov 2025 08:00:00 GMT');
+    });
+
+    test('FeedSource 往返保留 ETag 与 Last-Modified', () {
+      final source = FeedSource(
+        title: '源',
+        url: 'https://example.com/feed',
+        etag: '"abc"',
+        lastModifiedHeader: 'Tue, 25 Nov 2025 08:00:00 GMT',
+      );
+      final restored = FeedSource.fromMap(source.toMap());
+      expect(restored.etag, '"abc"');
+      expect(restored.lastModifiedHeader, 'Tue, 25 Nov 2025 08:00:00 GMT');
+    });
+  });
 }
