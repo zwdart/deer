@@ -95,6 +95,7 @@ class UpdateService {
       release.assets,
       target,
       architecture: architecture,
+      preferredExtension: target.preferredPackageExtension,
     );
     return UpdateCheckResult(
       localVersion: local,
@@ -109,6 +110,7 @@ class UpdateService {
     List<UpdateAsset> assets,
     UpdatePlatform platform, {
     String? architecture,
+    String? preferredExtension,
   }) {
     if (assets.isEmpty) return null;
 
@@ -142,6 +144,12 @@ class UpdateService {
       if (extensionIndex < 0) return null;
 
       var score = 1000 - extensionIndex * 20;
+      // 和当前安装方式同格式的包优先：deb 安装的用户不该被推一个 AppImage，
+      // 否则系统里会同时存在两份应用。
+      if (preferredExtension != null &&
+          name.endsWith(preferredExtension.toLowerCase())) {
+        score += 200;
+      }
       for (final hint in nameHints) {
         if (name.contains(hint)) {
           score += 220;

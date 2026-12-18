@@ -38,6 +38,49 @@ enum UpdatePlatform {
     return '';
   }
 
+  /// 当前应用是以哪种安装包运行的（目前只对 Linux 有意义）。
+  ///
+  /// 用来优先推同格式的更新：deb/rpm 用户被推 AppImage 后，系统里会多出
+  /// 一份独立程序，设置和自启动都不一致；AppImage 用户也不该被推 deb。
+  String? get preferredPackageExtension {
+    if (this != UpdatePlatform.linux) return null;
+    // AppImage 运行时会注入 APPIMAGE 环境变量，值是 AppImage 文件路径。
+    final appImage = Platform.environment['APPIMAGE'];
+    if (appImage != null && appImage.isNotEmpty) return '.appimage';
+    // deb / rpm 都装在 /opt/<app>/ 下，只能按发行版区分。
+    if (Platform.resolvedExecutable.startsWith('/opt/')) {
+      return _linuxDistroPackage;
+    }
+    return null;
+  }
+
+  /// deb 和 rpm 的安装位置相同，按发行版决定该推哪种包。
+  String get _linuxDistroPackage {
+    try {
+      final text = File('/etc/os-release').readAsStringSync();
+      String field(String key) {
+        final match = RegExp('^$key=(.*)\$', multiLine: true).firstMatch(text);
+        return (match?.group(1) ?? '').replaceAll('"', '').toLowerCase();
+      }
+
+      final os = '${field('ID')} ${field('ID_LIKE')}';
+      if (os.contains('arch')) return '.pkg.tar.zst';
+      const rpmLike = [
+        'fedora',
+        'rhel',
+        'centos',
+        'suse',
+        'rocky',
+        'almalinux',
+        'amzn',
+      ];
+      if (rpmLike.any(os.contains)) return '.rpm';
+    } catch (_) {
+      // 读不到 os-release 时按最常见的 deb 处理。
+    }
+    return '.deb';
+  }
+
   /// Asset extensions that can be installed or unpacked on this platform.
   List<String> get extensions => switch (this) {
         UpdatePlatform.android => const ['.apk'],

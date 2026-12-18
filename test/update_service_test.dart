@@ -169,6 +169,56 @@ void main() {
       );
     });
 
+    test('prefers the package format the app was installed with', () {
+      const linuxAssets = [
+        UpdateAsset(
+          name: 'deer-1.2.3-linux-x64-portable.AppImage',
+          url: 'https://x/portable.AppImage',
+        ),
+        UpdateAsset(
+          name: 'deer-1.2.3-linux-x64.deb',
+          url: 'https://x/deer.deb',
+        ),
+        UpdateAsset(
+          name: 'deer-1.2.3-linux-x64.rpm',
+          url: 'https://x/deer.rpm',
+        ),
+      ];
+      // 识别不出安装方式时保持原有默认：AppImage。
+      expect(
+        UpdateService.selectAsset(linuxAssets, UpdatePlatform.linux)?.name,
+        'deer-1.2.3-linux-x64-portable.AppImage',
+      );
+      // 按当前安装方式优先同格式的包，避免系统里出现两份应用。
+      expect(
+        UpdateService.selectAsset(
+          linuxAssets,
+          UpdatePlatform.linux,
+          preferredExtension: '.deb',
+        )?.name,
+        'deer-1.2.3-linux-x64.deb',
+      );
+      expect(
+        UpdateService.selectAsset(
+          linuxAssets,
+          UpdatePlatform.linux,
+          preferredExtension: '.appimage',
+        )?.name,
+        'deer-1.2.3-linux-x64-portable.AppImage',
+      );
+      // 发布包里没有对应格式时仍能回退，不会拿不到更新。
+      expect(
+        UpdateService.selectAsset(
+          const [
+            UpdateAsset(name: 'deer-linux-x64.AppImage', url: 'https://x/a'),
+          ],
+          UpdatePlatform.linux,
+          preferredExtension: '.deb',
+        )?.name,
+        'deer-linux-x64.AppImage',
+      );
+    });
+
     test('prefers full installer over portable single-file build', () {
       const windowsAssets = [
         UpdateAsset(
