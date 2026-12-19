@@ -4,10 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
-import 'package:url_launcher/url_launcher.dart';
-
 import '../../core/i18n.dart';
 import '../../core/image_urls.dart';
+import '../../services/url_opener.dart';
 import '../theme.dart';
 import 'rss_cards.dart';
 
@@ -633,7 +632,7 @@ class _RssHtmlSliverState extends State<RssHtmlSliver> {
     );
   }
 
-  void _openLink(String? link) {
+  Future<void> _openLink(String? link) async {
     final value = link?.trim();
     // 文内锚点没有对应的滚动实现，点了也不会有反应，直接忽略。
     if (value == null || value.isEmpty || value.startsWith('#')) return;
@@ -644,7 +643,7 @@ class _RssHtmlSliverState extends State<RssHtmlSliver> {
     // 只放行常见的可打开协议，避免 javascript: 之类被直接交给系统。
     const allowed = {'http', 'https', 'mailto', 'tel'};
     if (!allowed.contains(uri.scheme)) return;
-    launchUrl(uri, mode: LaunchMode.externalApplication);
+    await openUrl(resolved);
   }
 }
 

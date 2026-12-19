@@ -3,9 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
-
 import '../services/folder_opener.dart';
+import '../services/url_opener.dart';
 import '../services/update/update_models.dart';
 import '../services/update/update_platform.dart';
 import '../services/update/update_service.dart';
@@ -184,10 +183,7 @@ class UpdateViewModel extends ChangeNotifier {
     final value = link;
     if (value == null || value.isEmpty) return '没有可用的下载链接';
     try {
-      final ok = await launchUrl(
-        Uri.parse(value),
-        mode: LaunchMode.externalApplication,
-      );
+      final ok = await openUrl(value);
       return ok ? null : '无法打开浏览器';
     } catch (_) {
       return '无法打开浏览器';

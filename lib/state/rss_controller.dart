@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/helpers.dart';
 import '../core/i18n.dart';
 import '../core/paths.dart';
+import '../core/recommended_feeds.dart';
 import '../core/rss_database.dart';
 import '../core/rss_models.dart';
 import '../core/rss_settings.dart';
@@ -69,8 +71,8 @@ class RssController extends ChangeNotifier {
   Timer? _offlineTimer;
   bool _disposed = false;
 
-  /// 内置精选，仅在「推荐」页和「添加订阅」里作为候选，不会自动写入数据库或联网。
-  static const List<RecommendedFeed> recommended = [
+  /// 内置兜底精选，仅在 JSON asset 不可用时生效。
+  static const List<RecommendedFeed> _builtInRecommended = [
     RecommendedFeed(
       '虎嗅网',
       'https://rss.huxiu.com',
@@ -120,6 +122,19 @@ class RssController extends ChangeNotifier {
       description: '消费科技、数码产品与行业新闻。',
     ),
   ];
+
+  /// 当前精选，仅在「推荐」页和「添加订阅」里作为候选，不会自动写入数据库或联网。
+  /// 启动时由 [loadRecommended] 从 JSON asset 覆盖；失败则保留内置兜底。
+  static List<RecommendedFeed> recommended = _builtInRecommended;
+
+  /// 在 runApp 前调用一次。加载失败或内容为空时不改动当前列表。
+  static Future<void> loadRecommended({
+    AssetBundle? bundle,
+    String asset = recommendedFeedsAsset,
+  }) async {
+    final loaded = await loadRecommendedFeeds(bundle: bundle, asset: asset);
+    if (loaded != null) recommended = loaded;
+  }
 
   bool get disposed => _disposed;
 

@@ -13,12 +13,11 @@ import 'package:provider/provider.dart';
 import 'package:flutter/services.dart'
     show Clipboard, ClipboardData, rootBundle;
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
-
 import '../../core/i18n.dart';
 import '../../core/image_cache.dart';
 import '../../core/notes.dart';
 import '../../core/rss_models.dart';
+import '../../services/url_opener.dart';
 import '../../rss/pubrss_client.dart';
 import '../../rss/rss_probe.dart';
 import '../../state/home_view_model.dart';
@@ -941,7 +940,7 @@ Future<void> openInBrowser(BuildContext context, String url) async {
     }
     return;
   }
-  await launchUrl(uri, mode: LaunchMode.externalApplication);
+  await openUrl(url);
 }
 
 // ==================== 订阅源二维码 ====================

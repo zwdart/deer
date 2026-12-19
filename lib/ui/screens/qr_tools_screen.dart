@@ -8,11 +8,10 @@ import 'package:gal/gal.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
-
 import '../../core/i18n.dart';
 import '../../core/qr_style.dart';
 import '../../services/keep_awake_service.dart';
+import '../../services/url_opener.dart';
 import '../../state/rss_controller.dart';
 import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
@@ -242,9 +241,7 @@ class _QrToolsScreenState extends State<QrToolsScreen> {
   }
 
   Future<void> _openLink(String text) async {
-    final uri = Uri.tryParse(text);
-    if (uri == null) return;
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+    await openUrl(text);
   }
 
   @override

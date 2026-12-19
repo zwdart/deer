@@ -13,6 +13,7 @@ import '../../core/i18n.dart';
 import '../../core/image_cache.dart';
 import '../../core/models.dart';
 import '../../core/settings.dart';
+import '../../services/url_opener.dart';
 import '../../state/chat_controller.dart';
 import '../../state/rss_controller.dart';
 import '../../state/update_view_model.dart';
@@ -270,10 +271,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _AboutIconButton(
                       icon: Icons.public,
                       tooltip: L10n.instance.tr('ui.project_page'),
-                      onTap: () => launchUrl(
-                        Uri.parse('https://github.com/zwdart/deer'),
-                        mode: LaunchMode.externalApplication,
-                      ),
+                      onTap: () => openUrl('https://github.com/zwdart/deer'),
                     ),
                     const SizedBox(width: 18),
                     _AboutIconButton(

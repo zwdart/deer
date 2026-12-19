@@ -32,6 +32,7 @@ Future<void> main() async {
     ..maximumSize = 800
     ..maximumSizeBytes = 128 << 20;
   await RssOfflineImages.instance.init(paths.rssOfflineImagesDir);
+  await RssController.loadRecommended();
   final rss = RssController(paths);
   await rss.init();
   final home = HomeViewModel();

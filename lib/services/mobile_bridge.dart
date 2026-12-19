@@ -80,6 +80,19 @@ class MobileBridge {
     }
   }
 
+  /// Android 上弹出系统选择器，让用户挑选浏览器打开网页链接。
+  /// 返回 false 表示没有可用应用或通道不可用，调用方应回退 url_launcher。
+  static Future<bool> openUrlWithChooser(String url) async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await _channel.invokeMethod<bool>('openUrlWithChooser', {
+        'url': url,
+      }) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 打开接收文件所在目录。Android 打开公共 `Download/deer`，
   /// iOS 打开应用 Documents 目录（需在 Files 中显示）。
   static Future<bool> openFolder(String path) async {

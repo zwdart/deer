@@ -70,6 +70,40 @@ class MainActivity : FlutterActivity() {
                     }.start()
                 }
 
+                "openUrlWithChooser" -> {
+                    val raw = call.argument<String>("url").orEmpty()
+                    val uri = try {
+                        Uri.parse(raw)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (uri == null ||
+                        (uri.scheme != "http" && uri.scheme != "https")
+                    ) {
+                        result.success(false)
+                    } else {
+                        val view = Intent(Intent.ACTION_VIEW, uri)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        val hasHandler = try {
+                            packageManager.queryIntentActivities(view, 0).isNotEmpty()
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (!hasHandler) {
+                            result.success(false)
+                        } else {
+                            val chooser = Intent.createChooser(view, null)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            try {
+                                startActivity(chooser)
+                                result.success(true)
+                            } catch (_: Exception) {
+                                result.success(false)
+                            }
+                        }
+                    }
+                }
+
                 "openFolder" -> {
                     try {
                         val uri = DocumentsContract.buildDocumentUri(

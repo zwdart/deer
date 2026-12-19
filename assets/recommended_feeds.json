@@ -1,0 +1,32 @@
+[
+  {
+    "title": "美团技术团队",
+    "url": "https://tech.meituan.com/rss.xml",
+    "category": "技术博客",
+    "description": "一线工程师分享的架构、算法与工程实践。"
+  },
+  {
+    "title": "阮一峰的网络日志",
+    "url": "https://www.ruanyifeng.com/blog/atom.xml",
+    "category": "技术博客",
+    "description": "每周分享科技、编程与互联网的观察。"
+  },
+  {
+    "title": "Nature",
+    "url": "https://www.nature.com/nature.rss",
+    "category": "科学",
+    "description": "国际顶级科学期刊的最新研究摘要。"
+  },
+  {
+    "title": "虎嗅网",
+    "url": "https://rss.huxiu.com",
+    "category": "商业科技",
+    "description": "聚焦科技与商业的深度报道和观点。"
+  },
+  {
+    "title": "钛媒体",
+    "url": "https://www.tmtpost.com/feed",
+    "category": "商业科技",
+    "description": "TMT 领域的产业资讯、公司动态与评论。"
+  }
+]

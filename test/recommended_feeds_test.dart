@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:deer/core/paths.dart';
+import 'package:deer/core/recommended_feeds.dart';
 import 'package:deer/core/rss_models.dart';
 import 'package:deer/core/rss_settings.dart';
 import 'package:deer/state/discovery_feed_state.dart';
@@ -12,6 +15,7 @@ import 'package:deer/ui/screens/feeds_screen.dart';
 import 'package:deer/ui/screens/recommended_feeds_screen.dart';
 import 'package:deer/ui/theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -79,6 +83,19 @@ class _FakeRssController extends RssController {
   Future<void> update(void Function(RssSettings) edit) async {
     edit(settings);
     notifyListeners();
+  }
+}
+
+class _FakeAssetBundle extends AssetBundle {
+  _FakeAssetBundle(this._assets);
+
+  final Map<String, String> _assets;
+
+  @override
+  Future<ByteData> load(String key) async {
+    final text = _assets[key];
+    if (text == null) throw FlutterError('missing asset: $key');
+    return ByteData.sublistView(Uint8List.fromList(utf8.encode(text)));
   }
 }
 
@@ -633,6 +650,37 @@ void main() {
     expect(rss.settings.appKey, 'ak-123');
     expect(rss.settings.appSecret, 'sk-456');
     expect(find.byType(Dialog), findsNothing);
+  });
+
+  test('精选从 JSON asset 加载，缺项/重复被过滤，失败时保留当前列表', () async {
+    final original = RssController.recommended;
+    addTearDown(() => RssController.recommended = original);
+
+    const raw = '''
+    [
+      {"title": "测试源", "url": "https://example.com/feed", "category": "科技", "description": "描述"},
+      {"title": "缺地址", "url": ""},
+      {"title": "重复源", "url": "https://example.com/feed"}
+    ]
+    ''';
+    await RssController.loadRecommended(
+      bundle: _FakeAssetBundle({recommendedFeedsAsset: raw}),
+    );
+    expect(RssController.recommended, hasLength(1));
+    expect(RssController.recommended.single.name, '测试源');
+    expect(RssController.recommended.single.category, '科技');
+
+    // asset 缺失、JSON 损坏、空列表：都不改动当前列表。
+    await RssController.loadRecommended(bundle: _FakeAssetBundle({}));
+    expect(RssController.recommended.single.name, '测试源');
+    await RssController.loadRecommended(
+      bundle: _FakeAssetBundle({recommendedFeedsAsset: 'not json'}),
+    );
+    expect(RssController.recommended.single.name, '测试源');
+    await RssController.loadRecommended(
+      bundle: _FakeAssetBundle({recommendedFeedsAsset: '[]'}),
+    );
+    expect(RssController.recommended.single.name, '测试源');
   });
 
   test('加载更多追加时按 url 去重', () {

@@ -88,5 +88,14 @@
         <intent>
             <action android:name="android.settings.MANAGE_UNKNOWN_APP_SOURCES"/>
         </intent>
+        <!-- 让浏览器等对 ACTION_VIEW 可见，系统选择器才能列出它们 -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="http"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
     </queries>
 </manifest>

@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
-
 import '../../core/i18n.dart';
+import '../../services/url_opener.dart';
 import '../../state/rss_controller.dart';
 import '../adaptive.dart';
 import '../navigation.dart';
@@ -155,8 +154,7 @@ Widget _linkButton(
   return Expanded(
     child: InkWell(
       borderRadius: BorderRadius.circular(12),
-      onTap: () =>
-          launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+      onTap: () => openUrl(url),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Column(

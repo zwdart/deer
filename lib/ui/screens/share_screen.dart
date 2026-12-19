@@ -5,9 +5,8 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
-
 import '../../core/i18n.dart';
+import '../../services/url_opener.dart';
 import '../../state/chat_controller.dart';
 import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
@@ -202,14 +201,7 @@ class ShareScreen extends StatelessWidget {
                     children: [
                       Expanded(
                         child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final uri = Uri.tryParse(urls.first);
-                            if (uri == null) return;
-                            await launchUrl(
-                              uri,
-                              mode: LaunchMode.externalApplication,
-                            );
-                          },
+                          onPressed: () => openUrl(urls.first),
                           icon: const Icon(Icons.open_in_browser, size: 18),
                           label: Text(L10n.instance.tr('ui.open_web_page')),
                         ),
@@ -467,13 +459,9 @@ class _ScanResultScreen extends StatelessWidget {
   }
 
   Future<void> _open(BuildContext context) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null) return;
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (e) {
-      if (!context.mounted) return;
-      showAppSnack(context, L10n.instance.trf('ui.could_not_write__arg_0', ['$e']));
+    final ok = await openUrl(url);
+    if (!ok && context.mounted) {
+      showAppSnack(context, L10n.instance.tr('ui.could_not_open_the_browser'));
     }
   }
 

@@ -2,10 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
-
 import '../../core/i18n.dart';
 import '../../core/notes.dart';
+import '../../services/url_opener.dart';
 import '../../state/notes_controller.dart';
 import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
@@ -157,9 +156,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   Future<void> _openSource() async {
-    final uri = Uri.tryParse(_sourceUrl);
-    if (uri == null || !uri.hasScheme) return;
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+    await openUrl(_sourceUrl);
   }
 
   @override
