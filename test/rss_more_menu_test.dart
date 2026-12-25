@@ -78,6 +78,8 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('news-scope-filter')));
     await tester.pumpAndSettle();
+    // 弹框只保留一处标题，避免与分组头重复（AppBar 标题 + 弹框标题共 2 处）
+    expect(find.text('资讯'), findsNWidgets(2));
     await tester.tap(find.text('待读').last);
     await tester.pumpAndSettle();
 

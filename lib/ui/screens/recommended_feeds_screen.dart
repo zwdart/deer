@@ -121,14 +121,12 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
           icon: _feed.query.category.isEmpty
               ? Icons.check
               : Icons.all_inclusive,
-          section: tr('rss.category'),
         ),
         for (final facet in _feed.categories)
           AdaptiveSheetAction(
             value: facet.name,
             label: '${tr(facet.name)} · ${facet.count}',
             icon: _feed.query.category == facet.name ? Icons.check : null,
-            section: tr('rss.category'),
           ),
       ],
     );

@@ -88,7 +88,6 @@ class _RssScreenState extends State<RssScreen> {
           icon: rss.scope == RssScope.all
               ? Icons.check
               : Icons.all_inclusive,
-          section: tr('rss.news'),
         ),
         AdaptiveSheetAction(
           value: RssScope.unread,
@@ -96,7 +95,6 @@ class _RssScreenState extends State<RssScreen> {
               ? '${tr('ui.to_read')} · ${rss.totalUnread > 99 ? '99+' : rss.totalUnread}'
               : tr('ui.to_read'),
           icon: rss.scope == RssScope.unread ? Icons.check : Icons.done_all,
-          section: tr('rss.news'),
         ),
       ],
     );

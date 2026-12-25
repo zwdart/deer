@@ -469,8 +469,8 @@ Future<T?> showAdaptiveActionSheet<T>(
                     ],
                   ],
                 ),
-          // 分组菜单行数较多，限制高度并内部滚动，避免小窗口溢出。
-          children: actions.any((a) => a.section != null)
+          // 选项或分组较多时限制高度并内部滚动，避免小窗口溢出。
+          children: actions.length > 6 || actions.any((a) => a.section != null)
               ? [
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 520),

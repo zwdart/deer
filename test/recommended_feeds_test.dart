@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:deer/core/paths.dart';
 import 'package:deer/core/recommended_feeds.dart';

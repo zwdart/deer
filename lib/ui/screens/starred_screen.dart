@@ -95,20 +95,18 @@ class _StarredScreenState extends State<StarredScreen> {
     // -1 表示「全部」，因为 null 已被 showAdaptiveActionSheet 用作取消。
     final selected = await showAdaptiveActionSheet<int>(
       context,
-      // 统一分组，桌面端列表才会走内部滚动，来源很多时不会溢出。
+      title: tr('rss.feed'),
       actions: [
         AdaptiveSheetAction(
           value: -1,
           label: '${tr('ui.all')} · ${_all.length}',
           icon: _feedId == null ? Icons.check : Icons.all_inclusive,
-          section: tr('rss.feed'),
         ),
         for (final feed in feeds)
           AdaptiveSheetAction(
             value: feed.id!,
             label: '${feed.title} · ${counts[feed.id] ?? 0}',
             icon: _feedId == feed.id ? Icons.check : Icons.rss_feed_outlined,
-            section: tr('rss.feed'),
           ),
       ],
     );
