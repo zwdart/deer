@@ -196,6 +196,60 @@ class IconAction extends StatelessWidget {
   }
 }
 
+/// 标题即筛选：把二级筛选收进 AppBar 标题，顶部不再占用独立筛选行。
+/// 显示「页面名 · 当前筛选 ▾」，点击触发 [onTap] 打开选项弹框。
+class FilterTitle extends StatelessWidget {
+  final String title;
+  final String value;
+  final VoidCallback onTap;
+  final Key? buttonKey;
+
+  const FilterTitle({
+    super.key,
+    required this.title,
+    required this.value,
+    required this.onTap,
+    this.buttonKey,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return InkWell(
+      key: buttonKey,
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            ),
+            Text(' · ', style: TextStyle(fontSize: 15, color: c.faint)),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 150),
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: c.accent,
+                ),
+              ),
+            ),
+            Icon(Icons.arrow_drop_down, size: 19, color: c.accent),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class UnreadBadge extends StatelessWidget {
   final int count;
   final bool muted;

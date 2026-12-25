@@ -47,4 +47,41 @@ void main() {
 
     expect(find.byType(FeedsScreen), findsOneWidget);
   });
+
+  testWidgets('资讯页标题即筛选可切换全部与待读', (tester) async {
+    tester.view.physicalSize = const Size(1000, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final dir = Directory.systemTemp.createTempSync('deer_rss_title_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+
+    final rss = RssController(AppPaths()..dataDir = dir.path);
+    addTearDown(rss.dispose);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<RssController>.value(
+        value: rss,
+        child: MaterialApp(
+          theme: buildAppTheme(
+            brightness: Brightness.light,
+            platform: TargetPlatform.linux,
+          ),
+          home: const RssScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('资讯'), findsOneWidget);
+    expect(find.text('全部'), findsWidgets);
+
+    await tester.tap(find.byKey(const ValueKey('news-scope-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('待读').last);
+    await tester.pumpAndSettle();
+
+    expect(rss.scope, RssScope.unread);
+    expect(find.text('待读'), findsWidgets);
+  });
 }

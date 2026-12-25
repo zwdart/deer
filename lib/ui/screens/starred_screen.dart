@@ -154,9 +154,11 @@ class _StarredScreenState extends State<StarredScreen> {
     return Scaffold(
       appBar: DeerAppBar(
         automaticallyImplyLeading: false,
-        title: Text(
-          tr('rss.saved'),
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        title: FilterTitle(
+          title: tr('rss.saved'),
+          value: selectedFeed?.title ?? tr('ui.all'),
+          onTap: () => _pickFeedFilter(feeds),
+          buttonKey: const ValueKey('starred-filter'),
         ),
         actions: [
           IconAction(
@@ -173,20 +175,6 @@ class _StarredScreenState extends State<StarredScreen> {
           child: CustomScrollView(
             slivers: [
               const SliverPadding(padding: EdgeInsets.only(top: 10)),
-              if (_all.isNotEmpty)
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                  sliver: SliverToBoxAdapter(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: _FilterButton(
-                        label: selectedFeed?.title ?? tr('ui.all'),
-                        count: visible.length,
-                        onTap: () => _pickFeedFilter(feeds),
-                      ),
-                    ),
-                  ),
-                ),
               if (_loading && _all.isEmpty)
                 const SliverToBoxAdapter(
                   child: Padding(
@@ -238,69 +226,6 @@ class _StarredScreenState extends State<StarredScreen> {
                   ),
                 ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 来源筛选入口：横向 chip 在来源多时放不下，改成单个胶囊打开弹框列表。
-class _FilterButton extends StatelessWidget {
-  final String label;
-  final int count;
-  final VoidCallback onTap;
-
-  const _FilterButton({
-    required this.label,
-    required this.count,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = appColors(context);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 260),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(999),
-        child: InkWell(
-          key: const ValueKey('starred-filter'),
-          borderRadius: BorderRadius.circular(999),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 6, 7, 6),
-            decoration: BoxDecoration(
-              color: c.panel,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: c.border),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.filter_list_rounded, size: 15, color: c.muted),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: c.text,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '$count',
-                  style: TextStyle(fontSize: 11.5, color: c.faint),
-                ),
-                Icon(Icons.arrow_drop_down, size: 18, color: c.faint),
-              ],
-            ),
           ),
         ),
       ),

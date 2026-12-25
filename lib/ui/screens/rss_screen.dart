@@ -77,6 +77,33 @@ class _RssScreenState extends State<RssScreen> {
     }
   }
 
+  Future<void> _pickScope(RssController rss) async {
+    final scope = await showAdaptiveActionSheet<RssScope>(
+      context,
+      title: tr('rss.news'),
+      actions: [
+        AdaptiveSheetAction(
+          value: RssScope.all,
+          label: tr('ui.all'),
+          icon: rss.scope == RssScope.all
+              ? Icons.check
+              : Icons.all_inclusive,
+          section: tr('rss.news'),
+        ),
+        AdaptiveSheetAction(
+          value: RssScope.unread,
+          label: rss.totalUnread > 0
+              ? '${tr('ui.to_read')} · ${rss.totalUnread > 99 ? '99+' : rss.totalUnread}'
+              : tr('ui.to_read'),
+          icon: rss.scope == RssScope.unread ? Icons.check : Icons.done_all,
+          section: tr('rss.news'),
+        ),
+      ],
+    );
+    if (scope == null || !mounted) return;
+    rss.openScope(scope);
+  }
+
   @override
   Widget build(BuildContext context) {
     final rss = context.watch<RssController>();
@@ -84,7 +111,11 @@ class _RssScreenState extends State<RssScreen> {
         rss.scope == RssScope.feed ||
         rss.scope == RssScope.folder ||
         rss.scope == RssScope.search;
-    final scopeChipsVisible = !inSubScope && !_searching;
+    final scopeLabel = rss.scope == RssScope.unread
+        ? rss.totalUnread > 0
+            ? '${tr('ui.to_read')} · ${rss.totalUnread > 99 ? '99+' : rss.totalUnread}'
+            : tr('ui.to_read')
+        : tr('ui.all');
 
     return Scaffold(
       appBar: DeerAppBar(
@@ -97,12 +128,19 @@ class _RssScreenState extends State<RssScreen> {
                 icon: Icon(adaptiveBackIcon, size: 21),
               )
             : null,
-        title: Text(
-          inSubScope ? rss.scopeTitle : tr('rss.news'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-        ),
+        title: inSubScope
+            ? Text(
+                rss.scopeTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              )
+            : FilterTitle(
+                title: tr('rss.news'),
+                value: scopeLabel,
+                onTap: () => _pickScope(rss),
+                buttonKey: const ValueKey('news-scope-filter'),
+              ),
         actions: [
           IconAction(
             icon: _searching ? Icons.close : Icons.search,
@@ -125,49 +163,31 @@ class _RssScreenState extends State<RssScreen> {
           ),
           const SizedBox(width: 4),
         ],
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(
-            _searching ? 72 : (scopeChipsVisible ? 64 : 12),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_searching)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: TextField(
-                      controller: _search,
-                      autofocus: true,
-                      decoration: InputDecoration(
-                        hintText: tr('ui.search_titles_and_text'),
-                        prefixIcon: const Icon(Icons.search, size: 19),
-                        isDense: true,
-                        suffixIcon: IconButton(
-                          icon: const Icon(Icons.close, size: 18),
-                          onPressed: () => rss.openScope(RssScope.all),
-                        ),
+        bottom: _searching
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(72),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: TextField(
+                    controller: _search,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      hintText: tr('ui.search_titles_and_text'),
+                      prefixIcon: const Icon(Icons.search, size: 19),
+                      isDense: true,
+                      suffixIcon: IconButton(
+                        icon: const Icon(Icons.close, size: 18),
+                        onPressed: () => rss.openScope(RssScope.all),
                       ),
-                      onSubmitted: (value) {
-                        if (value.trim().isEmpty) return;
-                        rss.search(value);
-                      },
                     ),
+                    onSubmitted: (value) {
+                      if (value.trim().isEmpty) return;
+                      rss.search(value);
+                    },
                   ),
-                if (scopeChipsVisible) ...[
-                  const SizedBox(height: 10),
-                  ScopeChips(
-                    scope: rss.scope,
-                    totalUnread: rss.totalUnread,
-                    onChanged: rss.openScope,
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
+                ),
+              )
+            : null,
       ),
       body: _ConstrainedColumn(child: _buildStream(rss)),
     );

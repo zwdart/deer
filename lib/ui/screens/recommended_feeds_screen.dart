@@ -13,6 +13,7 @@ import '../dialogs/dialogs.dart';
 import '../dialogs/rss_dialogs.dart'
     show scanFeedFromQr, showCuratedIntroDialog, showFeedDetailsDialog;
 import '../theme.dart';
+import '../widgets/common.dart';
 
 /// 「推荐」菜单：优先从服务端公共池拉一批 RSS/Atom 订阅源，离线时用本地精选兜底。
 /// 顶部介绍信息改为 AppBar 上的「说明」按钮点击弹框，不再常驻。
@@ -108,11 +109,31 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
     }
   }
 
-  void _selectCategory(String? name) {
-    // 点当前分类 = 取消筛选，回到全部。
-    final target = _feed.chooseCategory(
-      (name != null && name == _feed.query.category) ? '' : name,
+  Future<void> _pickCategory() async {
+    // 用空串代表「全部」，避免 null 与弹框取消冲突。
+    final selected = await showAdaptiveActionSheet<String>(
+      context,
+      title: tr('rss.category'),
+      actions: [
+        AdaptiveSheetAction(
+          value: '',
+          label: tr('ui.all'),
+          icon: _feed.query.category.isEmpty
+              ? Icons.check
+              : Icons.all_inclusive,
+          section: tr('rss.category'),
+        ),
+        for (final facet in _feed.categories)
+          AdaptiveSheetAction(
+            value: facet.name,
+            label: '${tr(facet.name)} · ${facet.count}',
+            icon: _feed.query.category == facet.name ? Icons.check : null,
+            section: tr('rss.category'),
+          ),
+      ],
     );
+    if (selected == null || !mounted) return;
+    final target = _feed.chooseCategory(selected);
     setState(() {});
     _fetch(target);
   }
@@ -170,10 +191,22 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
 
     return Scaffold(
       appBar: DeerAppBar(
-        title: Text(
-          tr('rss.discover'),
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-        ),
+        title: _feed.categories.isEmpty
+            ? Text(
+                tr('rss.discover'),
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
+              )
+            : FilterTitle(
+                title: tr('rss.discover'),
+                value: _feed.query.category.isEmpty
+                    ? tr('ui.all')
+                    : tr(_feed.query.category),
+                onTap: _pickCategory,
+                buttonKey: const ValueKey('discover-category-filter'),
+              ),
         // 右上角三个图标：搜索、扫一扫、说明。
         // 翻页交给列表底部的「加载更多」，说明作为图标放回顶栏，不占列表末尾。
         actions: [
@@ -271,39 +304,8 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                   ),
                 ),
               if (!_feed.loading || _feed.items.isNotEmpty) ...[
-                // 分类 chips：来自服务端分面，数量稳定、切换分类不塌陷。
-                if (_feed.categories.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(0, 14, 0, 4),
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Row(
-                          children: [
-                            _FilterChip(
-                              label: tr('ui.all'),
-                              selected: _feed.isAll ||
-                                  (_feed.query.search.isNotEmpty &&
-                                      _feed.query.category.isEmpty),
-                              onTap: () => _selectCategory(null),
-                            ),
-                            for (final facet in _feed.categories) ...[
-                              const SizedBox(width: 8),
-                              _FilterChip(
-                                label: tr(facet.name),
-                                count: facet.count,
-                                selected: _feed.query.category == facet.name,
-                                onTap: () => _selectCategory(facet.name),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
                   sliver: SliverGrid(
                     gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                       maxCrossAxisExtent: MediaQuery.sizeOf(context).width < 480
@@ -382,62 +384,6 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
               ],
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FilterChip extends StatelessWidget {
-  final String label;
-  final int? count;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _FilterChip({
-    required this.label,
-    this.count,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = appColors(context);
-    return InkWell(
-      borderRadius: BorderRadius.circular(999),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? c.accent : c.panel,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: selected ? c.accent : c.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: selected ? c.onAccent : c.muted,
-              ),
-            ),
-            if (count != null) ...[
-              const SizedBox(width: 6),
-              Text(
-                '$count',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: selected
-                      ? c.onAccent.withValues(alpha: 0.75)
-                      : c.faint,
-                ),
-              ),
-            ],
-          ],
         ),
       ),
     );
