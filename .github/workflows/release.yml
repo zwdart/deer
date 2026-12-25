@@ -417,7 +417,11 @@ jobs:
           set -e
           BUNDLE="${{ matrix.bundle_dir }}"
           ROOTDIR="build/linux/root"
-          APP_ID="com.local.${APP_NAME}"
+          # 必须和 linux/CMakeLists.txt 的 APPLICATION_ID 一致：
+          # 运行器会用 g_set_prgname 把它设成 WM_CLASS，桌面文件对不上，
+          # 运行中的窗口就只能显示系统默认图标。
+          APP_ID=$(sed -n 's/^set(APPLICATION_ID "\(.*\)")$/\1/p' linux/CMakeLists.txt | head -n1)
+          if [ -z "$APP_ID" ]; then echo "missing APPLICATION_ID"; exit 1; fi
 
           rm -rf "$ROOTDIR"
           mkdir -p "$ROOTDIR/opt/${BIN_NAME}"
@@ -439,6 +443,9 @@ jobs:
             echo "Categories=Network;Chat;"
             echo "Terminal=false"
             echo "StartupNotify=true"
+            # 让 GNOME/KDE 把运行中的窗口（WM_CLASS）关联到这个桌面项，
+            # 否则 Dock 里显示的是系统默认的可执行文件图标。
+            echo "StartupWMClass=${APP_ID}"
           } > "$ROOTDIR/usr/share/applications/${APP_ID}.desktop"
 
           cp assets/icon.png "$ROOTDIR/usr/share/icons/hicolor/512x512/apps/${APP_ID}.png"
@@ -483,7 +490,7 @@ jobs:
           set -e
           ROOTDIR="build/linux/root"
           APPDIR="build/linux/AppDir"
-          APP_ID="com.local.${APP_NAME}"
+          APP_ID=$(sed -n 's/^set(APPLICATION_ID "\(.*\)")$/\1/p' linux/CMakeLists.txt | head -n1)
 
           rm -rf "$APPDIR"
           cp -a "$ROOTDIR/." "$APPDIR/"
@@ -532,7 +539,7 @@ jobs:
 
           ROOTDIR="build/linux/root"
           RPMROOT="build/linux/rpm"
-          APP_ID="com.local.${APP_NAME}"
+          APP_ID=$(sed -n 's/^set(APPLICATION_ID "\(.*\)")$/\1/p' linux/CMakeLists.txt | head -n1)
           rm -rf "$RPMROOT"
           mkdir -p "$RPMROOT"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 

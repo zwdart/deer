@@ -535,11 +535,8 @@ class _RecommendCard extends StatelessWidget {
               const SizedBox(height: 12),
               Expanded(
                 child: Text(
-                  feed.description.isEmpty
-                      ? tr(
-                          'rss.add_an_rss_or_atom_url_everything_stays_on_this_device',
-                        )
-                      : tr(feed.description),
+                  // 没有介绍就留空，不塞默认文案。
+                  feed.description.isEmpty ? '' : tr(feed.description),
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

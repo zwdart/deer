@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import '../core/helpers.dart';
 import '../services/mobile_bridge.dart';
 import 'frame.dart';
@@ -72,7 +74,6 @@ class Discovery {
   List<InternetAddress> _broadcasts = const [];
   DateTime? _broadcastsAt;
   void Function(Announcement ann, String ip)? onAnnouncement;
-  void Function(String message)? onError;
 
   bool get active => _active;
 
@@ -122,9 +123,9 @@ class Discovery {
             0,
             reuseAddress: true,
           );
-          onError?.call('UDP $_port 已被占用，自动发现仅能发送');
+          debugPrint('UDP $_port 已被占用，自动发现仅能发送');
         } catch (e) {
-          onError?.call('UDP 启动失败：$e');
+          debugPrint('UDP 启动失败：$e');
           await MobileBridge.releaseMulticast();
           return;
         }
@@ -161,7 +162,7 @@ class Discovery {
         }
       },
       onError: (Object e) {
-        onError?.call('UDP 错误：$e');
+        debugPrint('UDP 错误：$e');
       },
     );
     _active = true;
@@ -223,7 +224,7 @@ class Discovery {
     try {
       socket.send(bytes, group, _port);
     } catch (_) {
-      onError?.call('发送 UDP 组播失败');
+      debugPrint('发送 UDP 组播失败');
     }
     // 组播被 AP 过滤时靠子网广播兜底；广播地址缓存 30 秒，
     // 避免每 10 秒公告都枚举一次网卡。

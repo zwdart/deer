@@ -49,7 +49,7 @@ class RssSettings {
   };
 
   RssSettings({
-    this.autoSync = false,
+    this.autoSync = true,
     this.syncIntervalMinutes = 30,
     this.autoBackup = false,
     this.keepDays = 0,

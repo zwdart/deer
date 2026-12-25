@@ -813,10 +813,32 @@ class _MoveToFolderView extends StatelessWidget {
 // ==================== 文章 ====================
 
 /// 文章操作项：菜单与详情页的其他入口共用同一份定义。
+/// 顺序按使用频率排：分享/复制/浏览这类阅读动作在上，
+/// 写笔记次之，收藏/已读/删除这类管理动作在下。
 List<AdaptiveSheetAction<RssArticleAction>> articleMenuActions(
   RssArticle article,
 ) {
   return [
+    AdaptiveSheetAction(
+      value: RssArticleAction.share,
+      label: tr('share.share_2'),
+      icon: Icons.share_outlined,
+    ),
+    AdaptiveSheetAction(
+      value: RssArticleAction.copy,
+      label: tr('ui.copy_link'),
+      icon: Icons.copy,
+    ),
+    AdaptiveSheetAction(
+      value: RssArticleAction.original,
+      label: tr('ui.open_in_browser_2'),
+      icon: Icons.open_in_new,
+    ),
+    AdaptiveSheetAction(
+      value: RssArticleAction.note,
+      label: tr('notes.write_note'),
+      icon: Icons.edit_note,
+    ),
     AdaptiveSheetAction(
       value: RssArticleAction.star,
       label: article.isStarred ? tr('rss.unstar') : tr('rss.star'),
@@ -826,26 +848,6 @@ List<AdaptiveSheetAction<RssArticleAction>> articleMenuActions(
       value: RssArticleAction.unread,
       label: article.isRead ? tr('ui.mark_unread') : tr('ui.mark_read'),
       icon: article.isRead ? Icons.mark_email_unread_outlined : Icons.done_all,
-    ),
-    AdaptiveSheetAction(
-      value: RssArticleAction.note,
-      label: tr('notes.write_note'),
-      icon: Icons.edit_note,
-    ),
-    AdaptiveSheetAction(
-      value: RssArticleAction.copy,
-      label: tr('ui.copy_link'),
-      icon: Icons.copy,
-    ),
-    AdaptiveSheetAction(
-      value: RssArticleAction.share,
-      label: tr('share.share_2'),
-      icon: Icons.share_outlined,
-    ),
-    AdaptiveSheetAction(
-      value: RssArticleAction.original,
-      label: tr('ui.open_in_browser_2'),
-      icon: Icons.open_in_new,
     ),
     AdaptiveSheetAction(
       value: RssArticleAction.delete,

@@ -105,4 +105,15 @@ void main() {
       hasLength(1),
     );
   });
+
+  test('文章菜单把分享/复制链接/在浏览器打开/写笔记排在最前', () {
+    final article = RssArticle(feedId: 1, title: '标题');
+    final actions = articleMenuActions(article);
+    expect(actions.take(4).map((a) => a.value).toList(), [
+      RssArticleAction.share,
+      RssArticleAction.copy,
+      RssArticleAction.original,
+      RssArticleAction.note,
+    ]);
+  });
 }

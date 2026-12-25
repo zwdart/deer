@@ -157,7 +157,6 @@ class PeerNode {
     );
     discovery.selfId = _profile.id;
     discovery.onAnnouncement = _onAnnouncement;
-    discovery.onError = _report;
     await discovery.start(
       port: discoveryPort,
       selfId: _profile.id,
