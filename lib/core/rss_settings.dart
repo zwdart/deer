@@ -17,7 +17,7 @@ class RssSettings {
   bool newestFirst;
   bool wifiOnlyPrefetch;
 
-  /// 公共源池接口配置：在设置里统一填写，清空凭据时推荐页回退本地精选。
+  /// 正式环境的公共源池接口配置；清空凭据时推荐页回退本地精选。
   String appKey;
   String appSecret;
 
@@ -25,8 +25,26 @@ class RssSettings {
   static const defaultAppSecret =
       'sk-zrss-dnxMmF8QVZjraRWJAZrYyrCyxetb9U6VgtEUBvaQ57oHP9hr';
 
-  /// 公共源池服务地址；默认官方域名，自建服务可在设置里修改。
+  /// 正式环境服务地址；默认官方域名，自建服务可在设置里修改。
   String pubrssBaseUrl;
+
+  /// 测试环境的公共源池接口配置（与正式环境分开保存，互不覆盖）。
+  String testAppKey;
+  String testAppSecret;
+  String testBaseUrl;
+
+  /// 当前激活的公共源池环境：'prod'（正式）或 'test'（测试）。切换即生效。
+  String pubrssEnv;
+
+  /// 当前生效环境的接口参数，所有请求方统一读这里。
+  ({String baseUrl, String appKey, String appSecret}) get activePubrss =>
+      pubrssEnv == 'test'
+          ? (
+              baseUrl: testBaseUrl,
+              appKey: testAppKey,
+              appSecret: testAppSecret,
+            )
+          : (baseUrl: pubrssBaseUrl, appKey: appKey, appSecret: appSecret);
 
   /// 二维码海报导出质量：standard / high / ultra。
   String qrImageQuality;
@@ -63,6 +81,10 @@ class RssSettings {
     this.appKey = defaultAppKey,
     this.appSecret = defaultAppSecret,
     this.pubrssBaseUrl = 'https://www.dart.xin',
+    this.testAppKey = '',
+    this.testAppSecret = '',
+    this.testBaseUrl = '',
+    this.pubrssEnv = 'prod',
     this.qrImageQuality = 'high',
     this.websiteUrl = defaultWebsiteUrl,
     this.homepageUrl = defaultHomepageUrl,
@@ -85,6 +107,10 @@ class RssSettings {
     'appKey': appKey,
     'appSecret': appSecret,
     if (pubrssBaseUrl.isNotEmpty) 'pubrssBaseUrl': pubrssBaseUrl,
+    'testAppKey': testAppKey,
+    'testAppSecret': testAppSecret,
+    'testBaseUrl': testBaseUrl,
+    'pubrssEnv': pubrssEnv,
     'qrImageQuality': qrImageQuality,
     'websiteUrl': websiteUrl,
     'homepageUrl': homepageUrl,
@@ -114,6 +140,13 @@ class RssSettings {
             asString(m['pubrssBaseUrl'], d.pubrssBaseUrl).trim().isEmpty
             ? d.pubrssBaseUrl
             : asString(m['pubrssBaseUrl'], d.pubrssBaseUrl).trim(),
+        testAppKey: asString(m['testAppKey']),
+        testAppSecret: asString(m['testAppSecret']),
+        testBaseUrl: asString(m['testBaseUrl']).trim(),
+        pubrssEnv: switch (asString(m['pubrssEnv'])) {
+          'test' => 'test',
+          _ => 'prod',
+        },
         qrImageQuality: switch (asString(m['qrImageQuality'])) {
           'standard' => 'standard',
           'ultra' => 'ultra',

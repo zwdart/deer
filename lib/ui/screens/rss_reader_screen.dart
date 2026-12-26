@@ -161,18 +161,20 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
             value: _ReaderMenuAction.previous,
             label: tr('rss.previous_article'),
             icon: Icons.keyboard_arrow_up,
-            section: tr('ui.article'),
+            section: tr('rss.menu_section_read'),
           ),
         if (hasNext)
           AdaptiveSheetAction(
             value: _ReaderMenuAction.next,
             label: tr('rss.next_article'),
             icon: Icons.keyboard_arrow_down,
+            section: tr('rss.menu_section_read'),
           ),
         AdaptiveSheetAction(
           value: _ReaderMenuAction.typography,
           label: tr('ui.type_and_display'),
           icon: Icons.text_format,
+          section: tr('rss.menu_section_read'),
         ),
         ...articleMenuActions(article),
       ],

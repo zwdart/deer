@@ -17,6 +17,7 @@ import '../../core/i18n.dart';
 import '../../core/image_cache.dart';
 import '../../core/notes.dart';
 import '../../core/rss_models.dart';
+import '../../core/rss_settings.dart';
 import '../../services/url_opener.dart';
 import '../../rss/pubrss_client.dart';
 import '../../rss/rss_probe.dart';
@@ -813,47 +814,56 @@ class _MoveToFolderView extends StatelessWidget {
 // ==================== 文章 ====================
 
 /// 文章操作项：菜单与详情页的其他入口共用同一份定义。
-/// 顺序按使用频率排：分享/复制/浏览这类阅读动作在上，
-/// 写笔记次之，收藏/已读/删除这类管理动作在下。
+/// 顺序按使用习惯排：收藏/分享/复制/浏览这类内容动作在上，
+/// 写笔记（跳新页）次之，已读/删除这类管理动作在下并单独成组。
 List<AdaptiveSheetAction<RssArticleAction>> articleMenuActions(
   RssArticle article,
 ) {
+  final actions = tr('rss.menu_section_actions');
+  final manage = tr('rss.menu_section_manage');
   return [
+    AdaptiveSheetAction(
+      value: RssArticleAction.star,
+      label: article.isStarred ? tr('rss.unstar') : tr('rss.star'),
+      icon: article.isStarred ? Icons.star : Icons.star_border,
+      section: actions,
+    ),
     AdaptiveSheetAction(
       value: RssArticleAction.share,
       label: tr('share.share_2'),
       icon: Icons.share_outlined,
+      section: actions,
     ),
     AdaptiveSheetAction(
       value: RssArticleAction.copy,
       label: tr('ui.copy_link'),
       icon: Icons.copy,
+      section: actions,
     ),
     AdaptiveSheetAction(
       value: RssArticleAction.original,
       label: tr('ui.open_in_browser_2'),
       icon: Icons.open_in_new,
+      section: actions,
     ),
     AdaptiveSheetAction(
       value: RssArticleAction.note,
       label: tr('notes.write_note'),
       icon: Icons.edit_note,
-    ),
-    AdaptiveSheetAction(
-      value: RssArticleAction.star,
-      label: article.isStarred ? tr('rss.unstar') : tr('rss.star'),
-      icon: article.isStarred ? Icons.star : Icons.star_border,
+      section: actions,
     ),
     AdaptiveSheetAction(
       value: RssArticleAction.unread,
       label: article.isRead ? tr('ui.mark_unread') : tr('ui.mark_read'),
       icon: article.isRead ? Icons.mark_email_unread_outlined : Icons.done_all,
+      section: manage,
     ),
     AdaptiveSheetAction(
       value: RssArticleAction.delete,
       label: tr('ui.delete'),
       icon: Icons.delete_outline,
       destructive: true,
+      section: manage,
     ),
   ];
 }
@@ -2498,16 +2508,34 @@ Future<void> _clearHistory(BuildContext context, RssController rss) async {
 /// 设置页的统一入口：填写公共源池接口的服务地址与 AppKey / AppSecret。
 /// 代码里不再内置凭据，未填写时推荐页请求会直接失败并回退本地精选。
 Future<bool> showPubrssCredentialsDialog(BuildContext context) async {
+  final viewKey = GlobalKey<_PubrssCredentialsViewState>();
   final saved = await showRssSheet<bool>(
     context: context,
     title: tr('rss.pool_api'),
-    child: const _PubrssCredentialsView(),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          onPressed: () => viewKey.currentState?.copyFields(),
+          icon: const Icon(Icons.content_copy, size: 20),
+          tooltip: tr('rss.pool_copy'),
+          visualDensity: VisualDensity.compact,
+        ),
+        IconButton(
+          onPressed: () => viewKey.currentState?.pasteFields(),
+          icon: const Icon(Icons.content_paste, size: 20),
+          tooltip: tr('rss.pool_paste'),
+          visualDensity: VisualDensity.compact,
+        ),
+      ],
+    ),
+    child: _PubrssCredentialsView(key: viewKey),
   );
   return saved ?? false;
 }
 
 class _PubrssCredentialsView extends StatefulWidget {
-  const _PubrssCredentialsView();
+  const _PubrssCredentialsView({super.key});
 
   @override
   State<_PubrssCredentialsView> createState() => _PubrssCredentialsViewState();
@@ -2517,15 +2545,19 @@ class _PubrssCredentialsViewState extends State<_PubrssCredentialsView> {
   late final TextEditingController _base;
   late final TextEditingController _key;
   late final TextEditingController _secret;
+  late String _env;
   bool _busy = false;
+  bool _testing = false;
+  ({bool ok, String message})? _testResult;
 
   @override
   void initState() {
     super.initState();
-    final settings = context.read<RssController>().settings;
-    _base = TextEditingController(text: settings.pubrssBaseUrl);
-    _key = TextEditingController(text: settings.appKey);
-    _secret = TextEditingController(text: settings.appSecret);
+    final s = context.read<RssController>().settings;
+    _env = s.pubrssEnv;
+    _base = TextEditingController(text: s.activePubrss.baseUrl);
+    _key = TextEditingController(text: s.activePubrss.appKey);
+    _secret = TextEditingController(text: s.activePubrss.appSecret);
   }
 
   @override
@@ -2536,17 +2568,116 @@ class _PubrssCredentialsViewState extends State<_PubrssCredentialsView> {
     super.dispose();
   }
 
+  /// 把当前输入框内容写进指定环境的字段。
+  void _writeEnv(RssSettings s, String env) {
+    final base = _base.text.trim();
+    final key = _key.text.trim();
+    final secret = _secret.text.trim();
+    if (env == 'test') {
+      s.testBaseUrl = base;
+      s.testAppKey = key;
+      s.testAppSecret = secret;
+    } else {
+      s.pubrssBaseUrl = base;
+      s.appKey = key;
+      s.appSecret = secret;
+    }
+  }
+
+  /// 切换环境：先落盘当前输入框（避免未保存编辑丢失），再切换激活环境并加载对应参数。
+  Future<void> _switchEnv(String next) async {
+    if (_busy || next == _env) return;
+    setState(() => _busy = true);
+    final rss = context.read<RssController>();
+    await rss.update((s) {
+      _writeEnv(s, _env);
+      s.pubrssEnv = next;
+    });
+    if (!mounted) return;
+    final active = rss.settings.activePubrss;
+    setState(() {
+      _env = next;
+      _testResult = null;
+      _busy = false;
+    });
+    _base.text = active.baseUrl;
+    _key.text = active.appKey;
+    _secret.text = active.appSecret;
+  }
+
   Future<void> _submit() async {
     if (_busy) return;
     setState(() => _busy = true);
     final rss = context.read<RssController>();
     await rss.update((s) {
-      s.pubrssBaseUrl = _base.text.trim();
-      s.appKey = _key.text.trim();
-      s.appSecret = _secret.text.trim();
+      _writeEnv(s, _env);
+      s.pubrssEnv = _env;
     });
     if (!mounted) return;
     Navigator.pop(context, true);
+  }
+
+  /// 用当前输入框的参数试连一次接口，不落盘，结果内联展示。
+  Future<void> _testConnection() async {
+    if (_busy || _testing) return;
+    setState(() {
+      _testing = true;
+      _testResult = null;
+    });
+    try {
+      final result = await PubrssClient(
+        baseUrl: _base.text.trim(),
+        appKey: _key.text.trim(),
+        appSecret: _secret.text.trim(),
+      ).fetchSources(page: 1, size: 1);
+      if (!mounted) return;
+      setState(() {
+        _testing = false;
+        _testResult = (
+          ok: true,
+          message: trf('rss.pool_test_ok', ['${result.total ?? result.items.length}']),
+        );
+      });
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e is PubrssException ? e.message : '$e';
+      setState(() {
+        _testing = false;
+        _testResult = (ok: false, message: trf('rss.pool_test_fail', [msg]));
+      });
+    }
+  }
+
+  /// 复制当前三项参数：按 服务地址 / AppKey / AppSecret 顺序用换行分隔。
+  Future<void> copyFields() async {
+    final text = [
+      _base.text.trim(),
+      _key.text.trim(),
+      _secret.text.trim(),
+    ].join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    showAppSnack(context, tr('rss.pool_copied'));
+  }
+
+  /// 从剪贴板粘贴并覆盖三项参数，只改输入框、不自动落盘。
+  Future<void> pasteFields() async {
+    if (_busy) return;
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text ?? '';
+    if (!mounted) return;
+    if (text.trim().isEmpty) {
+      showAppSnack(context, tr('rss.pool_paste_empty'));
+      return;
+    }
+    final lines = text.split('\n').map((e) => e.trim()).toList();
+    setState(() {
+      _base.text = lines.isNotEmpty ? lines[0] : '';
+      _key.text = lines.length > 1 ? lines[1] : '';
+      _secret.text = lines.length > 2 ? lines[2] : '';
+      _testResult = null;
+    });
+    showAppSnack(context, tr('rss.pool_pasted'));
   }
 
   @override
@@ -2559,6 +2690,36 @@ class _PubrssCredentialsViewState extends State<_PubrssCredentialsView> {
         Text(
           tr('rss.pool_api_desc'),
           style: TextStyle(fontSize: 12, height: 1.5, color: c.muted),
+        ),
+        const SizedBox(height: 14),
+        // 正式 / 测试分段切换：唯一决定当前编辑与生效的环境。
+        Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: c.panel,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: c.border),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _EnvTab(
+                  label: tr('rss.pool_env_prod'),
+                  selected: _env == 'prod',
+                  enabled: !_busy,
+                  onTap: () => _switchEnv('prod'),
+                ),
+              ),
+              Expanded(
+                child: _EnvTab(
+                  label: tr('rss.pool_env_test'),
+                  selected: _env == 'test',
+                  enabled: !_busy,
+                  onTap: () => _switchEnv('test'),
+                ),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 14),
         TextField(
@@ -2596,12 +2757,82 @@ class _PubrssCredentialsViewState extends State<_PubrssCredentialsView> {
           ),
           onSubmitted: (_) => _submit(),
         ),
+        if (_testResult != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            _testResult!.message,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              color: _testResult!.ok ? c.accent : c.danger,
+            ),
+          ),
+        ],
         const SizedBox(height: 18),
-        FilledButton(
-          onPressed: _busy ? null : _submit,
-          child: Text(tr('ui.save')),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: (_busy || _testing) ? null : _testConnection,
+                child: _testing
+                    ? const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(tr('rss.pool_test_connection')),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton(
+                onPressed: _busy ? null : _submit,
+                child: Text(tr('ui.save')),
+              ),
+            ),
+          ],
         ),
       ],
+    );
+  }
+}
+
+/// 正式 / 测试分段切换标签。
+class _EnvTab extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  const _EnvTab({
+    required this.label,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return Material(
+      color: selected ? c.accent : Colors.transparent,
+      borderRadius: BorderRadius.circular(7),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(7),
+        onTap: enabled ? onTap : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: selected ? c.onAccent : c.muted,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

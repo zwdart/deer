@@ -156,6 +156,31 @@ void main() {
     expect(find.text('字号与显示'), findsOneWidget);
   });
 
+  testWidgets('手机端更多菜单按阅读/操作/管理分组排序', (tester) async {
+    await _pumpReader(
+      tester,
+      _longArticle(),
+      size: const Size(390, 844),
+      platform: TargetPlatform.android,
+    );
+
+    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.pumpAndSettle();
+
+    expect(find.text('阅读'), findsOneWidget);
+    expect(find.text('操作'), findsOneWidget);
+    expect(find.text('管理'), findsOneWidget);
+
+    double y(String label) => tester.getTopLeft(find.text(label)).dy;
+    // 阅读组在最上，操作组居中，管理组在底部。
+    expect(y('阅读'), lessThan(y('字号与显示')));
+    expect(y('字号与显示'), lessThan(y('操作')));
+    expect(y('操作'), lessThan(y('收藏')));
+    expect(y('收藏'), lessThan(y('分享')));
+    expect(y('写笔记'), lessThan(y('管理')));
+    expect(y('管理'), lessThan(y('删除')));
+  });
+
   testWidgets('点击封面图进入全屏看图，序列含正文图', (tester) async {
     await _pumpReader(tester, _imageArticle(), settle: false);
 

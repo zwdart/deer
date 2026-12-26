@@ -106,14 +106,20 @@ void main() {
     );
   });
 
-  test('文章菜单把分享/复制链接/在浏览器打开/写笔记排在最前', () {
+  test('文章菜单按收藏/分享/复制/浏览/笔记 → 已读/删除排序并分组', () {
     final article = RssArticle(feedId: 1, title: '标题');
     final actions = articleMenuActions(article);
-    expect(actions.take(4).map((a) => a.value).toList(), [
+    expect(actions.map((a) => a.value).toList(), [
+      RssArticleAction.star,
       RssArticleAction.share,
       RssArticleAction.copy,
       RssArticleAction.original,
       RssArticleAction.note,
+      RssArticleAction.unread,
+      RssArticleAction.delete,
     ]);
+    // 操作组包含前 5 项，管理组包含后 2 项。
+    expect(actions.take(5).every((a) => a.section == '操作'), isTrue);
+    expect(actions.skip(5).every((a) => a.section == '管理'), isTrue);
   });
 }

@@ -81,10 +81,11 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
   Future<void> _fetch(PubrssQuery target, {bool append = false}) async {
     try {
       final settings = context.read<RssController>().settings;
+      final env = settings.activePubrss;
       final result = await PubrssClient(
-        appKey: settings.appKey,
-        appSecret: settings.appSecret,
-        baseUrl: settings.pubrssBaseUrl,
+        appKey: env.appKey,
+        appSecret: env.appSecret,
+        baseUrl: env.baseUrl,
       ).fetchSources(
         search: target.search.isEmpty ? null : target.search,
         category: target.category.isEmpty ? null : target.category,
@@ -178,7 +179,7 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
   /// 网页版公共源列表地址，随用户配置的服务地址走。
   String get _poolListUrl {
     final settings = context.read<RssController>().settings;
-    final origin = settings.pubrssBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final origin = settings.activePubrss.baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
     return '$origin/pubrss';
   }
 
@@ -309,7 +310,8 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                       maxCrossAxisExtent: MediaQuery.sizeOf(context).width < 480
                           ? 420
                           : 360,
-                      mainAxisExtent: 190,
+                      // 紧凑卡片：宽约 360、高 152（宽高比约 2.4:1），优先减少纵向占用。
+                      mainAxisExtent: 152,
                       crossAxisSpacing: 12,
                       mainAxisSpacing: 12,
                     ),
@@ -418,7 +420,7 @@ class _RecommendCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         onTap: busy ? null : onOpen,
         child: Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: c.border),
@@ -429,18 +431,18 @@ class _RecommendCard extends StatelessWidget {
               Row(
                 children: [
                   Container(
-                    width: 42,
-                    height: 42,
+                    width: 38,
+                    height: 38,
                     decoration: BoxDecoration(
                       color: tint.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(11),
                       border: Border.all(color: tint.withValues(alpha: 0.28)),
                     ),
                     alignment: Alignment.center,
                     child: Text(
                       _initialOf(feed.name),
                       style: TextStyle(
-                        fontSize: 18,
+                        fontSize: 16,
                         fontWeight: FontWeight.w700,
                         color: tint,
                       ),
@@ -476,21 +478,23 @@ class _RecommendCard extends StatelessWidget {
                     Icon(Icons.check_circle, size: 18, color: c.accent),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Expanded(
-                child: Text(
-                  // 没有介绍就留空，不塞默认文案。
-                  feed.description.isEmpty ? '' : tr(feed.description),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.45,
-                    color: c.muted,
-                  ),
-                ),
+                child: feed.description.isEmpty
+                    ? const _BrandWatermark()
+                    : Text(
+                        tr(feed.description),
+                        // 最多三行，超出省略，避免卡片被撑高。
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.35,
+                          color: c.muted,
+                        ),
+                      ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 6),
               Row(
                 children: [
                   Expanded(
@@ -505,6 +509,48 @@ class _RecommendCard extends StatelessWidget {
                   if (!subscribed)
                     _SubscribeButton(busy: busy, onPressed: onSubscribe),
                 ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 无介绍时的品牌占位：居中显示 logo + deer，填补卡片中部空白。
+/// 忽略点击，卡片整体仍可打开详情。
+class _BrandWatermark extends StatelessWidget {
+  const _BrandWatermark();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return IgnorePointer(
+      child: Center(
+        child: Opacity(
+          opacity: 0.34,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: Image.asset(
+                  'assets/icon.png',
+                  width: 26,
+                  height: 26,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              const SizedBox(width: 7),
+              Text(
+                'deer',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.4,
+                  color: c.text,
+                ),
               ),
             ],
           ),

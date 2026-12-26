@@ -45,16 +45,17 @@ class _PubrssShareScreenState extends State<PubrssShareScreen> {
     });
     try {
       final settings = context.read<RssController>().settings;
+      final baseUrl = settings.activePubrss.baseUrl;
       final result = await PubrssClient(
         appKey: '',
         appSecret: '',
-        baseUrl: settings.pubrssBaseUrl,
+        baseUrl: baseUrl,
       ).fetchSharedSource(widget.raw);
       if (!mounted) return;
       setState(() {
         _feed = result.feed;
         _server = result.server;
-        _remoteServer = !_sameOrigin(result.server, settings.pubrssBaseUrl);
+        _remoteServer = !_sameOrigin(result.server, baseUrl);
         _loading = false;
       });
     } on PubrssException catch (e) {

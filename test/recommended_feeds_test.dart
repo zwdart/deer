@@ -523,6 +523,49 @@ void main() {
     expect(find.byTooltip('复制'), findsNothing);
   });
 
+  testWidgets('卡片占位：仅无描述时显示 logo + deer，有描述不显示', (tester) async {
+    final original = RssController.recommended;
+    addTearDown(() => RssController.recommended = original);
+
+    const raw = '''
+    [
+      {"title": "有描述源", "url": "https://a.com/feed", "category": "科技", "description": "这里是一段介绍文案"},
+      {"title": "无描述源", "url": "https://b.com/feed", "category": "科技"}
+    ]
+    ''';
+    await RssController.loadRecommended(
+      bundle: _FakeAssetBundle({recommendedFeedsAsset: raw}),
+    );
+    final rss = _FakeRssController(_testPaths());
+    addTearDown(rss.dispose);
+    await _pumpScreen(tester, rss);
+
+    // 只有无描述卡片显示 logo + deer 占位；有描述卡片只显示正文。
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.text('deer'), findsOneWidget);
+    expect(find.text('这里是一段介绍文案'), findsOneWidget);
+  });
+
+  testWidgets('长介绍卡片按三行省略且不溢出', (tester) async {
+    final original = RssController.recommended;
+    addTearDown(() => RssController.recommended = original);
+
+    const raw = '''
+    [
+      {"title": "长文源", "url": "https://long.com/feed", "category": "科技", "description": "这是一段非常非常长的介绍文字，用来验证卡片在收紧高度后最多只显示三行并且省略号正常出现，绝不能发生纵向溢出或者把卡片撑高，需要完整的覆盖多行内容的场景"}
+    ]
+    ''';
+    await RssController.loadRecommended(
+      bundle: _FakeAssetBundle({recommendedFeedsAsset: raw}),
+    );
+    final rss = _FakeRssController(_testPaths());
+    addTearDown(rss.dispose);
+    await _pumpScreen(tester, rss);
+
+    expect(find.text('长文源'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('右上角固定三个按钮：搜索、扫一扫、说明', (tester) async {
     final rss = _FakeRssController(_testPaths());
     await _pumpScreen(tester, rss);
@@ -649,6 +692,152 @@ void main() {
     expect(rss.settings.appKey, 'ak-123');
     expect(rss.settings.appSecret, 'sk-456');
     expect(find.byType(Dialog), findsNothing);
+  });
+
+  Future<RssController> pumpCredentialsDialog(WidgetTester tester) async {
+    final rss = _FakeRssController(_testPaths());
+    await tester.pumpWidget(
+      ChangeNotifierProvider<RssController>.value(
+        value: rss,
+        child: MaterialApp(
+          theme: buildAppTheme(
+            brightness: Brightness.light,
+            platform: TargetPlatform.linux,
+          ),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: FilledButton(
+                  onPressed: () => showPubrssCredentialsDialog(context),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return rss;
+  }
+
+  testWidgets('正式/测试两套参数独立保存，切换即生效', (tester) async {
+    final rss = await pumpCredentialsDialog(tester);
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(_dialogText('正式'), findsOneWidget);
+    expect(_dialogText('测试'), findsOneWidget);
+
+    // 填正式参数后切到「测试」：正式参数应落盘，激活环境立即变为测试。
+    await tester.enterText(_field('服务地址'), 'https://prod.example.com');
+    await tester.enterText(_field('AppKey'), 'ak-prod');
+    await tester.enterText(_field('AppSecret'), 'sk-prod');
+    await tester.tap(_dialogText('测试'));
+    await tester.pumpAndSettle();
+
+    expect(rss.settings.pubrssEnv, 'test');
+    expect(rss.settings.appKey, 'ak-prod');
+    expect(rss.settings.pubrssBaseUrl, 'https://prod.example.com');
+    expect(rss.settings.activePubrss.appKey, isEmpty);
+
+    // 填测试参数并保存：只覆盖测试环境，正式环境不受影响。
+    await tester.enterText(_field('服务地址'), 'https://test.example.com');
+    await tester.enterText(_field('AppKey'), 'ak-test');
+    await tester.enterText(_field('AppSecret'), 'sk-test');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    expect(rss.settings.pubrssEnv, 'test');
+    expect(rss.settings.testBaseUrl, 'https://test.example.com');
+    expect(rss.settings.testAppKey, 'ak-test');
+    expect(rss.settings.testAppSecret, 'sk-test');
+    expect(rss.settings.appKey, 'ak-prod');
+    expect(rss.settings.appSecret, 'sk-prod');
+    expect(rss.settings.activePubrss.appKey, 'ak-test');
+
+    // 重新打开，切回「正式」：激活环境再次生效，输入框回填正式参数。
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(_dialogText('正式'));
+    await tester.pumpAndSettle();
+    expect(rss.settings.pubrssEnv, 'prod');
+    expect(rss.settings.activePubrss.appKey, 'ak-prod');
+    expect(tester.widget<TextField>(_field('AppKey')).controller?.text,
+        'ak-prod');
+  });
+
+  testWidgets('测试连接按钮展示连接结果', (tester) async {
+    final rss = await pumpCredentialsDialog(tester);
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(OutlinedButton, '测试连接'), findsOneWidget);
+    await tester.enterText(_field('服务地址'), 'not-a-url');
+    await tester.tap(find.widgetWithText(OutlinedButton, '测试连接'));
+    await tester.pumpAndSettle();
+
+    expect(_dialogText('连接失败：公共源服务地址无效'), findsOneWidget);
+    // 试连不落盘。
+    expect(rss.settings.pubrssBaseUrl, 'https://www.dart.xin');
+  });
+
+  testWidgets('右上角复制/粘贴整包搬运三项参数，粘贴不自动落盘',
+      (tester) async {
+    final rss = await pumpCredentialsDialog(tester);
+    String? clipboard;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        clipboard = (call.arguments as Map)['text'] as String?;
+        return null;
+      }
+      if (call.method == 'Clipboard.getData') {
+        return clipboard == null
+            ? null
+            : <String, dynamic>{'text': clipboard};
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    // 预置一份已保存的参数，用于验证粘贴不会自动落盘覆盖。
+    rss.settings
+      ..pubrssBaseUrl = 'https://saved.example.com'
+      ..appKey = 'ak-saved'
+      ..appSecret = 'sk-saved';
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(_field('服务地址'), 'https://copy.example.com');
+    await tester.enterText(_field('AppKey'), 'ak-copy');
+    await tester.enterText(_field('AppSecret'), 'sk-copy');
+
+    // 复制按 服务地址 / AppKey / AppSecret 顺序换行写入剪贴板。
+    await tester.tap(find.byTooltip('复制三项参数'));
+    await tester.pumpAndSettle();
+    expect(clipboard, 'https://copy.example.com\nak-copy\nsk-copy');
+
+    // 改乱输入框后粘贴覆盖，只改输入框、不自动落盘。
+    await tester.enterText(_field('AppKey'), 'ak-dirty');
+    await tester.tap(find.byTooltip('粘贴覆盖三项参数'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(_field('服务地址')).controller?.text,
+        'https://copy.example.com');
+    expect(tester.widget<TextField>(_field('AppKey')).controller?.text,
+        'ak-copy');
+    expect(tester.widget<TextField>(_field('AppSecret')).controller?.text,
+        'sk-copy');
+    expect(rss.settings.appKey, 'ak-saved');
+
+    // 空剪贴板不覆盖现有输入。
+    clipboard = '';
+    await tester.enterText(_field('AppKey'), 'ak-keep');
+    await tester.tap(find.byTooltip('粘贴覆盖三项参数'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(_field('AppKey')).controller?.text,
+        'ak-keep');
   });
 
   test('精选从 JSON asset 加载，缺项/重复被过滤，失败时保留当前列表', () async {

@@ -598,6 +598,28 @@ void main() {
       expect(cleared.appKey, isEmpty);
       expect(cleared.appSecret, isEmpty);
     });
+
+    test('round trips prod/test pubrss profiles and active env', () {
+      final settings = RssSettings()
+        ..appKey = 'ak-prod'
+        ..appSecret = 'sk-prod'
+        ..pubrssBaseUrl = 'https://prod.example.com'
+        ..testAppKey = 'ak-test'
+        ..testAppSecret = 'sk-test'
+        ..testBaseUrl = 'https://test.example.com'
+        ..pubrssEnv = 'test';
+      final restored = RssSettings.fromJson(settings.toJson(), RssSettings());
+      expect(restored.appKey, 'ak-prod');
+      expect(restored.testAppKey, 'ak-test');
+      expect(restored.testBaseUrl, 'https://test.example.com');
+      expect(restored.pubrssEnv, 'test');
+      expect(restored.activePubrss.baseUrl, 'https://test.example.com');
+      expect(restored.activePubrss.appKey, 'ak-test');
+      // 旧配置没有新字段时默认正式环境，且非法 env 值回退到 prod。
+      expect(RssSettings.fromJson({}, RssSettings()).pubrssEnv, 'prod');
+      expect(RssSettings.fromJson({'pubrssEnv': 'unknown'}, RssSettings()).pubrssEnv,
+          'prod');
+    });
   });
 
   group('PubrssClient', () {

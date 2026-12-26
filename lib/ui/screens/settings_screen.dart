@@ -1305,10 +1305,8 @@ class _NewsSection extends StatelessWidget {
             leading: Icon(Icons.key_outlined, color: colors.muted),
             title: Text(L10n.instance.tr('rss.pool_api')),
             subtitle: Text(
-              settings.appKey.trim().isNotEmpty &&
-                      settings.appSecret.trim().isNotEmpty
-                  ? L10n.instance.tr('rss.pool_api_set')
-                  : L10n.instance.tr('rss.pool_api_unset'),
+              '${L10n.instance.tr(settings.pubrssEnv == 'test' ? 'rss.pool_env_test' : 'rss.pool_env_prod')} · '
+              '${settings.activePubrss.appKey.trim().isNotEmpty && settings.activePubrss.appSecret.trim().isNotEmpty ? L10n.instance.tr('rss.pool_api_set') : L10n.instance.tr('rss.pool_api_unset')}',
             ),
             onTap: () => showPubrssCredentialsDialog(context),
           ),
