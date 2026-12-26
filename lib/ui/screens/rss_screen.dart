@@ -12,6 +12,9 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/rss_cards.dart';
 
+/// 资讯页标题弹框里除筛选范围外的额外动作。
+enum _ScopeMenuAction { feeds }
+
 /// 资讯标签页：只负责阅读信息流。
 /// 订阅源管理拆到「订阅源」页，收藏回看拆到「收藏」页。
 class RssScreen extends StatefulWidget {
@@ -78,28 +81,66 @@ class _RssScreenState extends State<RssScreen> {
   }
 
   Future<void> _pickScope(RssController rss) async {
-    final scope = await showAdaptiveActionSheet<RssScope>(
+    final selected = await showAdaptiveActionSheet<Object>(
       context,
       title: tr('rss.news'),
       actions: [
-        AdaptiveSheetAction(
+        AdaptiveSheetAction<Object>(
           value: RssScope.all,
           label: tr('ui.all'),
           icon: rss.scope == RssScope.all
               ? Icons.check
               : Icons.all_inclusive,
         ),
-        AdaptiveSheetAction(
+        AdaptiveSheetAction<Object>(
           value: RssScope.unread,
           label: rss.totalUnread > 0
               ? '${tr('ui.to_read')} · ${rss.totalUnread > 99 ? '99+' : rss.totalUnread}'
               : tr('ui.to_read'),
           icon: rss.scope == RssScope.unread ? Icons.check : Icons.done_all,
         ),
+        AdaptiveSheetAction<Object>(
+          value: _ScopeMenuAction.feeds,
+          label: tr('rss.my_feeds'),
+          icon: Icons.rss_feed_outlined,
+          section: tr('rss.tools_group_subscriptions'),
+        ),
       ],
     );
-    if (scope == null || !mounted) return;
-    rss.openScope(scope);
+    if (selected == null || !mounted) return;
+    if (selected is RssScope) {
+      await rss.openScope(selected);
+    } else if (selected == _ScopeMenuAction.feeds) {
+      await openFeedsScreen(context);
+    }
+  }
+
+  /// 主动刷新当前范围：单源/文件夹只同步自身，全部/待读等维持全量。
+  /// 同步完成后列表重载并回到顶部；已暂停或正在同步时给出轻提示。
+  Future<void> _refresh(RssController rss) async {
+    final outcome = await rss.refreshCurrentScope();
+    if (!mounted) return;
+    switch (outcome) {
+      case RssRefreshOutcome.busy:
+        showAppSnack(context, tr('rss.sync_in_progress'));
+      case RssRefreshOutcome.paused:
+        showAppSnack(context, tr(_pausedMessageKey(rss.scope)));
+      case RssRefreshOutcome.refreshed:
+        if (_scroller.hasClients) _scroller.jumpTo(0);
+      case RssRefreshOutcome.empty:
+        break;
+    }
+  }
+
+  String _pausedMessageKey(RssScope scope) {
+    switch (scope) {
+      case RssScope.feed:
+        return 'rss.sync_paused_feed';
+      case RssScope.folder:
+        return 'rss.sync_paused_folder';
+      default:
+        return 'rss.sync_paused_all';
+    }
   }
 
   @override
@@ -151,8 +192,12 @@ class _RssScreenState extends State<RssScreen> {
           ),
           IconAction(
             icon: rss.syncing ? Icons.sync : Icons.refresh,
-            tooltip: tr('rss.sync_all_feeds'),
-            onPressed: rss.syncing ? null : () => rss.syncAll(),
+            tooltip: tr(
+              rss.scope == RssScope.feed || rss.scope == RssScope.folder
+                  ? 'rss.sync_current_scope'
+                  : 'rss.sync_all_feeds',
+            ),
+            onPressed: rss.syncing ? null : () => _refresh(rss),
           ),
           IconAction(
             icon: Icons.more_horiz,
@@ -202,10 +247,10 @@ class _RssScreenState extends State<RssScreen> {
     if (rss.articles.isEmpty) {
       return rss.loading
           ? const Center(child: CircularProgressIndicator())
-          : _EmptyByScope(rss: rss);
+          : _EmptyByScope(rss: rss, onRefresh: () => _refresh(rss));
     }
     return RefreshIndicator(
-      onRefresh: () => rss.syncAll(),
+      onRefresh: () => _refresh(rss),
       child: CustomScrollView(
         controller: _scroller,
         slivers: [
@@ -291,8 +336,9 @@ class _ConstrainedColumn extends StatelessWidget {
 
 class _EmptyByScope extends StatelessWidget {
   final RssController rss;
+  final Future<void> Function() onRefresh;
 
-  const _EmptyByScope({required this.rss});
+  const _EmptyByScope({required this.rss, required this.onRefresh});
 
   @override
   Widget build(BuildContext context) {
@@ -317,7 +363,7 @@ class _EmptyByScope extends StatelessWidget {
           title: tr('ui.all_read'),
           message: tr('rss.sync_again_to_pick_up_new_articles'),
           action: OutlinedButton.icon(
-            onPressed: () => rss.syncAll(),
+            onPressed: () => onRefresh(),
             icon: const Icon(Icons.refresh, size: 18),
             label: Text(tr('rss.sync_now')),
           ),
@@ -343,7 +389,7 @@ class _EmptyByScope extends StatelessWidget {
           title: tr('rss.nothing_here_yet'),
           message: tr('ui.pull_to_refresh_or_use_the_refresh_button_above'),
           action: FilledButton.icon(
-            onPressed: () => rss.syncAll(),
+            onPressed: () => onRefresh(),
             icon: const Icon(Icons.refresh),
             label: Text(tr('rss.sync_now')),
           ),
@@ -356,7 +402,7 @@ class _EmptyByScope extends StatelessWidget {
             'rss.use_refresh_above_or_long_press_a_feed_card_to_sync_it_alone',
           ),
           action: FilledButton.icon(
-            onPressed: () => rss.syncAll(),
+            onPressed: () => onRefresh(),
             icon: const Icon(Icons.refresh),
             label: Text(tr('rss.sync_now')),
           ),

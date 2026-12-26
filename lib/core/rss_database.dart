@@ -477,14 +477,33 @@ WHERE rowid NOT IN (SELECT MIN(rowid) FROM rss_folder_items GROUP BY source_id)'
     });
   }
 
+  Future<int> feedArticleCount(int feedId) async {
+    final db = _db;
+    if (db == null) return 0;
+    final rows = await db.rawQuery(
+      'SELECT COUNT(*) AS n FROM articles WHERE feed_source_id = ?',
+      [feedId],
+    );
+    return asInt(rows.isEmpty ? null : rows.first['n']);
+  }
+
+  /// 清掉文章后必须同时清掉条件请求标记：否则下一次同步带着旧 ETag /
+  /// Last-Modified 会拿到 304，文章永远补不回来。
+  Future<void> _resetSyncMarkers(DatabaseExecutor db, int feedId) async {
+    await db.rawUpdate(
+      "UPDATE feed_sources SET unread_count = 0, etag = '', "
+      "last_modified_header = '', last_synced_at = NULL WHERE id = ?",
+      [feedId],
+    );
+  }
+
   Future<void> clearFeedArticles(int feedId) async {
     final db = _db;
     if (db == null) return;
     await db.transaction((txn) async {
       await txn.delete('articles',
           where: 'feed_source_id = ?', whereArgs: [feedId]);
-      await txn.rawUpdate(
-          'UPDATE feed_sources SET unread_count = 0 WHERE id = ?', [feedId]);
+      await _resetSyncMarkers(txn, feedId);
     });
   }
 
@@ -510,11 +529,20 @@ WHERE rowid NOT IN (SELECT MIN(rowid) FROM rss_folder_items GROUP BY source_id)'
     await db.delete('articles', where: where.isEmpty ? null : where.join(' AND '), whereArgs: args.isEmpty ? null : args);
     await db.transaction((txn) async {
       for (final row in affected) {
-        await txn.rawUpdate(
-          'UPDATE feed_sources SET unread_count = '
-          '(SELECT COUNT(*) FROM articles WHERE feed_source_id = ? AND is_read = 0)',
-          [row['f']],
-        );
+        final id = asInt(row['f']);
+        final remaining = await txn.query('articles',
+            columns: ['id'], where: 'feed_source_id = ?', whereArgs: [id], limit: 1);
+        if (remaining.isEmpty) {
+          // 该源已被清空：重置同步标记，下一次同步会重新拉完整内容。
+          await _resetSyncMarkers(txn, id);
+        } else {
+          await txn.rawUpdate(
+            'UPDATE feed_sources SET unread_count = '
+            '(SELECT COUNT(*) FROM articles WHERE feed_source_id = ? AND is_read = 0) '
+            'WHERE id = ?',
+            [id, id],
+          );
+        }
       }
     });
     return affected.fold<int>(0, (sum, r) => sum + asInt(r['c']));

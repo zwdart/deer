@@ -19,6 +19,21 @@ import '../rss/rss_parser.dart';
 
 enum RssScope { all, unread, starred, feed, folder, search }
 
+/// 用户主动刷新当前范围的结果，供界面决定是否提示。
+enum RssRefreshOutcome {
+  /// 已同步并重载当前列表。
+  refreshed,
+
+  /// 当前范围内的订阅源均已暂停同步，未发起请求。
+  paused,
+
+  /// 已有同步任务在进行中。
+  busy,
+
+  /// 当前范围没有可同步的订阅源（如没有订阅、文件夹为空）。
+  empty,
+}
+
 /// 本地 RSS 的唯一状态入口：订阅源、文件夹、信息流、同步。
 /// 所有数据都在本机 SQLite，抓取只走用户自己添加的地址。
 class RssController extends ChangeNotifier {
@@ -358,11 +373,21 @@ class RssController extends ChangeNotifier {
   Future<int> syncFeed(FeedSource source) async {
     final id = source.id;
     if (id == null) return 0;
-    final result = await RssFetcher.fetch(
+    // 本地没有文章时不带条件请求头：否则旧 ETag / Last-Modified 会让服务端
+    // 回 304，清空文章后永远同步不回来。只有已有文章才走条件请求省流量。
+    final hasLocal = await db.feedArticleCount(id) > 0;
+    var result = await RssFetcher.fetch(
       source.url,
-      etag: source.etag,
-      ifModifiedSince: _httpDate(source.lastModifiedHeader) ?? source.lastSyncedAt,
+      etag: hasLocal ? source.etag : null,
+      ifModifiedSince: hasLocal
+          ? (_httpDate(source.lastModifiedHeader) ?? source.lastSyncedAt)
+          : null,
     );
+    if (result.notModified && !hasLocal) {
+      // 极端情况（无条件请求仍回 304）强制重拉一次，并清掉旧标记。
+      await db.noteFetchHeaders(id);
+      result = await RssFetcher.fetch(source.url, etag: '', ifModifiedSince: null);
+    }
     if (result.notModified) {
       await db.noteSyncResult(id);
       _failures[id] = 0;
@@ -450,14 +475,93 @@ class RssController extends ChangeNotifier {
   /// 同步所有启用的源。连续失败达到阈值的源降频到每三轮一次。
   Future<void> syncAll({List<int>? only}) async {
     if (syncing) return;
-    final candidates = feeds
-        .where((f) => f.syncEnabled && f.id != null)
-        .where((f) => only == null || only.contains(f.id))
+    final didSync = await _syncSources(
+      feeds
+          .where((f) => f.syncEnabled && f.id != null)
+          .where((f) => only == null || only.contains(f.id))
+          .toList(),
+      force: false,
+    );
+    if (!didSync) return;
+    // 用户正在阅读列表时只更新角标/计数，不重建列表、不清分页游标。
+    // 新文章由未读数和下拉刷新承接，避免同步定时器把阅读位置顶掉。
+    if (articles.isEmpty) await reload();
+  }
+
+  /// 用户主动刷新当前范围：
+  /// 单源只同步该源，文件夹只同步文件夹内启用同步的源，其余维持全量；
+  /// 完成后重载当前列表，让新文章立刻可见（界面负责回到顶部）。
+  Future<RssRefreshOutcome> refreshCurrentScope() async {
+    if (syncing) return RssRefreshOutcome.busy;
+
+    final List<FeedSource> targets;
+    switch (scope) {
+      case RssScope.feed:
+        final feed = currentFeed;
+        if (feed == null) return RssRefreshOutcome.empty;
+        if (!feed.syncEnabled) return RssRefreshOutcome.paused;
+        targets = [feed];
+      case RssScope.folder:
+        final folderId = scopeFolderId;
+        if (folderId == null) return RssRefreshOutcome.empty;
+        // 每次刷新前重新读取成员，避免文件夹增删源后缓存过期。
+        _folderMembers[folderId] = await db.folderSources(folderId);
+        final members = feedsForFolder(folderId);
+        if (members.isEmpty) return RssRefreshOutcome.empty;
+        final enabled = members
+            .where((f) => f.syncEnabled && f.id != null)
+            .toList();
+        if (enabled.isEmpty) return RssRefreshOutcome.paused;
+        targets = enabled;
+      case RssScope.all:
+      case RssScope.unread:
+      case RssScope.search:
+      case RssScope.starred:
+        final enabled = feeds
+            .where((f) => f.syncEnabled && f.id != null)
+            .toList();
+        if (enabled.isEmpty) {
+          return feeds.isEmpty
+              ? RssRefreshOutcome.empty
+              : RssRefreshOutcome.paused;
+        }
+        targets = enabled;
+    }
+
+    // 主动刷新无视失败降频：用户明确要求重试时应该真的发起请求。
+    await _syncSources(targets, force: true);
+    final targetIds = targets.map((f) => f.id).toSet();
+    final failed = feeds
+        .where((f) =>
+            targetIds.contains(f.id) &&
+            f.lastSyncError != null &&
+            f.lastSyncError!.isNotEmpty)
+        .toList();
+    if (failed.length == targets.length && failed.isNotEmpty) {
+      // 全部目标都失败时把原因交给界面提示，避免刷新后毫无反馈。
+      error = trf('rss.sync_failed__arg_0', [failed.first.lastSyncError!]);
+    }
+    // 错过了后台同步的列表这里重新查询，保证新文章立刻出现。
+    await reload();
+    return RssRefreshOutcome.refreshed;
+  }
+
+  /// 拉取给定订阅源；[force] 为 true 时忽略失败降频。
+  /// 返回是否实际执行了同步。
+  Future<bool> _syncSources(
+    List<FeedSource> sources, {
+    required bool force,
+  }) async {
+    final candidates = sources
+        .where((f) => f.id != null)
         .where(
-          (f) => (_failures[f.id] ?? 0) < _failureBackoff || _cycle % 3 == 0,
+          (f) =>
+              force ||
+              (_failures[f.id] ?? 0) < _failureBackoff ||
+              _cycle % 3 == 0,
         )
         .toList();
-    if (candidates.isEmpty) return;
+    if (candidates.isEmpty) return false;
 
     _cycle++;
     syncing = true;
@@ -489,14 +593,12 @@ class RssController extends ChangeNotifier {
     syncTarget = null;
     await loadFeeds();
     await refreshCounters();
-    // 用户正在阅读列表时只更新角标/计数，不重建列表、不清分页游标。
-    // 新文章由未读数和下拉刷新承接，避免同步定时器把阅读位置顶掉。
-    if (articles.isEmpty) await reload();
     if (scope == RssScope.folder && scopeFolderId != null) {
       _folderMembers[scopeFolderId!] = await db.folderSources(scopeFolderId!);
     }
     notifyListeners();
     _scheduleOfflinePrefetch(delay: const Duration(seconds: 1));
+    return true;
   }
 
   // ==================== 订阅源 ====================
