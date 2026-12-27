@@ -1162,5 +1162,12 @@
   "update.share_unsupported": "Sharing files isn't supported here; opened the folder instead",
   "chat.my_shares": "My shares",
   "device.reconnecting": "Reconnecting…",
-  "device.sleeping": "Asleep"
+  "device.sleeping": "Asleep",
+  "update.source_settings": "Update source",
+  "update.source_title": "Update source",
+  "update.source_hint": "Set the server used to check for app updates. Leave empty to use official GitHub releases. This only affects updates, not your feed sources.",
+  "update.source_label": "Server URL",
+  "update.source_placeholder": "Empty for GitHub, or https://my-rurss.example.com",
+  "update.source_reset": "Reset",
+  "update.source_current": "Update source: %s"
 }

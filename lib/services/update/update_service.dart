@@ -31,15 +31,23 @@ class UpdateService {
   final String? authorization;
   final Duration timeout;
 
+  /// 可选的自定义 JSON 加载器。设置后 [fetchLatest] 用它取发布信息，
+  /// 不再请求 [feedUrl]；用于对接 rurss 等非 GitHub 格式的更新源。
+  final Future<Object?> Function()? jsonLoader;
+
   UpdateService({
     this.feedUrl = githubLatestRelease,
     this.userAgent = 'deer-updater',
     this.authorization,
     this.timeout = const Duration(seconds: 15),
+    this.jsonLoader,
   });
 
   /// Fetches and parses the latest release.
   Future<UpdateRelease> fetchLatest() async {
+    if (jsonLoader != null) {
+      return UpdateFeedParser.parseRelease(await jsonLoader!());
+    }
     final client = HttpClient()..connectionTimeout = timeout;
     try {
       final request = await client.getUrl(Uri.parse(feedUrl)).timeout(timeout);

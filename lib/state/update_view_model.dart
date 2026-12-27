@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../services/folder_opener.dart';
 import '../services/url_opener.dart';
+import '../services/update/rurss_update_source.dart';
 import '../services/update/update_models.dart';
 import '../services/update/update_platform.dart';
 import '../services/update/update_service.dart';
@@ -24,6 +25,7 @@ class UpdateViewModel extends ChangeNotifier {
   final UpdateService service;
   final UpdatePlatform platform;
   final String? _architecture;
+  final String Function()? readUpdateBaseUrl;
 
   UpdateStatus status = UpdateStatus.idle;
   UpdateCheckResult? result;
@@ -38,12 +40,33 @@ class UpdateViewModel extends ChangeNotifier {
     UpdateService? service,
     UpdatePlatform? platform,
     String? architecture,
+    this.readUpdateBaseUrl,
   }) : service = service ?? UpdateService(),
        platform = platform ?? UpdatePlatform.current,
        // ignore: prefer_initializing_formals
        _architecture = architecture;
 
+  /// 当前生效的更新源：填写了 rurss 地址则用该服务端，否则 GitHub 官方。
+  /// 每次检查时现读设置，保存后立即生效，无需重启。
+  UpdateService _sourceForCheck() {
+    final baseUrl = readUpdateBaseUrl?.call().trim() ?? '';
+    if (baseUrl.isEmpty) return service;
+    return UpdateService(
+      feedUrl: baseUrl,
+      jsonLoader: () => RurssUpdateSource.fetchJson(baseUrl, platform),
+    );
+  }
+
   String get architecture => _architecture ?? platform.architecture;
+
+  /// 当前更新源的可读名称，供界面展示切换是否生效。
+  String get sourceLabel {
+    final base = readUpdateBaseUrl?.call().trim() ?? '';
+    if (base.isEmpty) return 'GitHub';
+    final uri = Uri.tryParse(base);
+    final host = uri?.host ?? '';
+    return host.isEmpty ? base : host;
+  }
 
   bool get busy =>
       status == UpdateStatus.checking || status == UpdateStatus.downloading;
@@ -73,12 +96,25 @@ class UpdateViewModel extends ChangeNotifier {
         if (build.isEmpty) build = info.buildNumber;
       }
       this.localVersion = version;
-      final checked = await service.check(
-        localVersion: version,
-        localBuild: build,
-        platform: platform,
-        architecture: architecture,
-      );
+      var source = _sourceForCheck();
+      UpdateCheckResult checked;
+      try {
+        checked = await source.check(
+          localVersion: version,
+          localBuild: build,
+          platform: platform,
+          architecture: architecture,
+        );
+      } on UpdateNoReleaseException {
+        // rurss 尚未发布当前平台版本时回退到 GitHub 官方更新源。
+        source = service;
+        checked = await service.check(
+          localVersion: version,
+          localBuild: build,
+          platform: platform,
+          architecture: architecture,
+        );
+      }
       result = checked;
       if (!checked.hasUpdate) {
         downloadedFile = null;
@@ -88,7 +124,7 @@ class UpdateViewModel extends ChangeNotifier {
         status = UpdateStatus.noAsset;
       } else {
         // 同一版本的安装包若已完整下载，直接复用，不重复下载。
-        downloadedFile = await service.findCached(
+        downloadedFile = await source.findCached(
           checked.asset!,
           version: checked.release.version,
         );
@@ -118,7 +154,7 @@ class UpdateViewModel extends ChangeNotifier {
     _notify();
     try {
       final directory = await UpdateService.defaultDownloadDirectory();
-      downloadedFile = await service.download(
+      downloadedFile = await _sourceForCheck().download(
         asset,
         version: result?.release.version ?? '',
         directory: directory,

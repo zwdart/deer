@@ -24,6 +24,7 @@ import '../dialogs/dialogs.dart';
 import '../dialogs/font_dialog.dart';
 import '../dialogs/rss_dialogs.dart' show showPubrssCredentialsDialog;
 import '../dialogs/update_dialog.dart';
+import '../dialogs/update_source_dialog.dart';
 import '../theme.dart';
 import '../widgets/avatar.dart';
 import '../widgets/common.dart';
@@ -266,6 +267,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         update.check(localVersion: c.version);
                         showUpdateDialog(context, update);
                       },
+                    ),
+                    const SizedBox(width: 18),
+                    _AboutIconButton(
+                      icon: Icons.dns_outlined,
+                      tooltip: L10n.instance.tr('update.source_settings'),
+                      onTap: () => showUpdateSourceDialog(context),
                     ),
                     const SizedBox(width: 18),
                     _AboutIconButton(

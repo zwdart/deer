@@ -48,8 +48,9 @@ class RssFetcher {
 
   static const int maxBytes = 4 * 1024 * 1024;
   static const Duration timeout = Duration(seconds: 15);
+  // 与 rurss 服务端 DEFAULT_FETCH_USER_AGENT 保持一致，避免 WAF 按 UA 判为爬虫。
   static const String userAgent =
-      'Mozilla/5.0 (compatible; deer-rss/1.0; +https://dart.xin)';
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36';
 
   // ---------------------------------------------------------------------------
   // 证书信任：Windows 系统 CA 库缺部分根证书（如 Starfield / StartSSL），
@@ -103,7 +104,8 @@ class RssFetcher {
         ..followRedirects = true
         ..maxRedirects = 5
         ..headers['Accept'] =
-            'application/rss+xml, application/atom+xml, application/xml+xml, application/xml, text/xml, application/json;q=0.9, */*;q=0.8';
+            'application/rss+xml, application/atom+xml, application/xml+xml, application/xml, text/xml, application/json;q=0.9, */*;q=0.8'
+        ..headers['Accept-Language'] = 'zh-CN,zh;q=0.9,en;q=0.8';
       if (etag != null && etag.isNotEmpty) {
         request.headers['If-None-Match'] = etag;
       }
@@ -129,11 +131,17 @@ class RssFetcher {
       if (status < 200 || status >= 300) {
         return FeedResponse.failed('HTTP $status');
       }
+      final contentType = headers['content-type'];
+      final body = decodeBody(Uint8List.fromList(bytes), contentType);
+      // 网站风控常返回 HTTP 200 + HTML 检测页，明确报失败而不是当成空订阅源。
+      if (_looksLikeHtml(body, contentType)) {
+        return FeedResponse.failed('返回的是网页而非订阅源，可能被网站安全检测拦截');
+      }
       return FeedResponse.of(
-        decodeBody(Uint8List.fromList(bytes), headers['content-type']),
+        body,
         etag: headers['etag'],
         lastModified: headers['last-modified'],
-        contentType: headers['content-type'],
+        contentType: contentType,
       );
     } catch (error) {
       return FeedResponse.failed('$error');
@@ -149,6 +157,17 @@ class RssFetcher {
       ..userAgent = userAgent
       ..connectionTimeout = const Duration(seconds: 20)
       ..idleTimeout = const Duration(seconds: 5);
+  }
+
+  /// 判断是否返回了 HTML 网页（如 WAF 安全检测页）而非 RSS/Atom/JSON Feed。
+  static bool _looksLikeHtml(String body, String? contentType) {
+    final ct = (contentType ?? '').toLowerCase();
+    if (ct.contains('text/html') || ct.contains('application/xhtml')) return true;
+    final head = body.trimLeft().toLowerCase();
+    return head.startsWith('<!doctype html') ||
+        head.startsWith('<html') ||
+        head.startsWith('<head') ||
+        head.startsWith('<body');
   }
 
   /// 依次尝试 Content-Type 声明、XML 声明中的 encoding，最后退回 UTF-8。

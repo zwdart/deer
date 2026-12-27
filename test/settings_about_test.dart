@@ -23,7 +23,7 @@ class _FakeChatController extends ChatController {
 }
 
 void main() {
-  testWidgets('关于模块位于外观之下，操作按钮只显示三个图标', (tester) async {
+  testWidgets('关于模块位于外观之下，操作按钮显示四个图标', (tester) async {
     tester.view.physicalSize = const Size(1000, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -55,23 +55,29 @@ void main() {
 
     // 首屏即可看到，不需要滚动：说明它就在第二个模块的位置。
     final update = find.byTooltip('检查更新');
+    final source = find.byTooltip('版本更新源');
     final home = find.byTooltip('项目主页');
     final links = find.byTooltip('设置关于页链接');
     expect(update, findsOneWidget);
+    expect(source, findsOneWidget);
     expect(home, findsOneWidget);
     expect(links, findsOneWidget);
 
     // 不再有图标加文字的按钮。
     expect(find.text('检查更新'), findsNothing);
+    expect(find.text('版本更新源'), findsNothing);
     expect(find.text('项目主页'), findsNothing);
     expect(find.text('设置关于页链接'), findsNothing);
 
-    // 三个图标在同一行、等距排开。
+    // 四个图标在同一行、等距排开。
     final rowY = tester.getCenter(update).dy;
+    expect(tester.getCenter(source).dy, rowY);
     expect(tester.getCenter(home).dy, rowY);
     expect(tester.getCenter(links).dy, rowY);
-    final gap1 = tester.getCenter(home).dx - tester.getCenter(update).dx;
-    final gap2 = tester.getCenter(links).dx - tester.getCenter(home).dx;
+    final gap1 = tester.getCenter(source).dx - tester.getCenter(update).dx;
+    final gap2 = tester.getCenter(home).dx - tester.getCenter(source).dx;
+    final gap3 = tester.getCenter(links).dx - tester.getCenter(home).dx;
     expect(gap1, moreOrLessEquals(gap2, epsilon: 0.5));
+    expect(gap2, moreOrLessEquals(gap3, epsilon: 0.5));
   });
 }

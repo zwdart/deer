@@ -129,6 +129,24 @@ class _UpdateDialog extends StatelessWidget {
 
   Widget _body(BuildContext context, UpdateViewModel model) {
     final colors = appColors(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2, bottom: 6),
+          child: Text(
+            trf('update.source_current', [model.sourceLabel]),
+            style: TextStyle(fontSize: 11.5, color: colors.faint),
+          ),
+        ),
+        _bodyContent(context, model),
+      ],
+    );
+  }
+
+  Widget _bodyContent(BuildContext context, UpdateViewModel model) {
+    final colors = appColors(context);
     switch (model.status) {
       case UpdateStatus.idle:
         return _hint(

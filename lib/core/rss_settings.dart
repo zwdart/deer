@@ -55,6 +55,10 @@ class RssSettings {
   String sponsorUrl;
   String discoverUrl;
 
+  /// 版本更新源服务根地址；留空 = GitHub 官方，填写 = 从该 rurss 服务端检查更新。
+  /// 与 activePubrss（订阅源列表）完全独立，互不影响。
+  String updateBaseUrl;
+
   static const defaultWebsiteUrl = 'https://www.dart.xin';
   static const defaultHomepageUrl = 'https://github.com/zwdart/deer';
   static const defaultSponsorUrl = 'https://github.com/sponsors/zwdart';
@@ -90,6 +94,7 @@ class RssSettings {
     this.homepageUrl = defaultHomepageUrl,
     this.sponsorUrl = defaultSponsorUrl,
     this.discoverUrl = defaultDiscoverUrl,
+    this.updateBaseUrl = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -116,6 +121,7 @@ class RssSettings {
     'homepageUrl': homepageUrl,
     'sponsorUrl': sponsorUrl,
     'discoverUrl': discoverUrl,
+    if (updateBaseUrl.isNotEmpty) 'updateBaseUrl': updateBaseUrl,
   };
 
   factory RssSettings.fromJson(Map<String, dynamic> m, RssSettings d) =>
@@ -156,6 +162,7 @@ class RssSettings {
         homepageUrl: _link(m['homepageUrl'], d.homepageUrl),
         sponsorUrl: _link(m['sponsorUrl'], d.sponsorUrl),
         discoverUrl: _link(m['discoverUrl'], d.discoverUrl),
+        updateBaseUrl: asString(m['updateBaseUrl']).trim(),
       );
 
   static String _link(Object? value, String fallback) {

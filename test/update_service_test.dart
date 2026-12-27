@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:deer/services/update/rurss_update_source.dart';
 import 'package:deer/services/update/update_models.dart';
 import 'package:deer/services/update/update_platform.dart';
 import 'package:deer/services/update/update_service.dart';
@@ -484,7 +486,129 @@ void main() {
     expect(result.hasAsset, isFalse);
     expect(result.downloadUrl, 'https://example.com');
   });
+
+  group('rurss 更新源', () {
+    final envelope = {
+      'code': 0,
+      'message': 'ok',
+      'data': {
+        'id': 3,
+        'platform': 'android',
+        'version': '1.3.0',
+        'version_code': 13,
+        'download_url': 'https://rurss.example.com/uploads/deer-android.apk',
+        'file_name': 'deer-android.apk',
+        'file_size': 43210000,
+        'changelog': '修复若干问题',
+        'release_date': '2026-11-18 10:00:00',
+      },
+      'requestId': 'req_1',
+    };
+
+    test('convert 把信封转成 deer 认识的格式且不映射 version_code 到 build', () {
+      final converted = RurssUpdateSource.convert(envelope);
+      final release = UpdateFeedParser.parseRelease(converted);
+      expect(release.version, '1.3.0');
+      expect(release.build, isNull);
+      expect(release.notes, '修复若干问题');
+      expect(release.publishedAt, DateTime.parse('2026-11-18 10:00:00'));
+      expect(release.assets.length, 1);
+      expect(release.assets.first.name, 'deer-android.apk');
+      expect(
+        release.assets.first.url,
+        'https://rurss.example.com/uploads/deer-android.apk',
+      );
+      expect(release.assets.first.size, 43210000);
+    });
+
+    test('无版本或业务错误时抛出对应异常', () {
+      expect(
+        () => RurssUpdateSource.convert({'code': 0, 'data': null}),
+        throwsA(isA<UpdateNoReleaseException>()),
+      );
+      expect(
+        () => RurssUpdateSource.convert({'code': 40400, 'message': 'not found'}),
+        throwsA(isA<UpdateException>()),
+      );
+    });
+
+    test('UpdateService 通过 jsonLoader 读取 rurss 数据', () async {
+      final service = UpdateService(
+        jsonLoader: () async => RurssUpdateSource.convert(envelope),
+      );
+      final result = await service.check(
+        localVersion: '1.2.0',
+        platform: UpdatePlatform.android,
+      );
+      expect(result.hasUpdate, isTrue);
+      expect(result.asset?.name, 'deer-android.apk');
+      expect(result.downloadUrl, 'https://rurss.example.com/uploads/deer-android.apk');
+    });
+
+    test('fetchJson 请求正确的路径并把平台名转成小写', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      Uri? requested;
+      server.listen((request) async {
+        requested = request.uri;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(jsonEncode(envelope));
+        await request.response.close();
+      });
+
+      final baseUrl = 'http://127.0.0.1:${server.port}/';
+      final converted = await RurssUpdateSource.fetchJson(
+        baseUrl,
+        UpdatePlatform.macOS,
+      );
+      expect(requested?.path, '/api/versions/latest');
+      expect(requested?.queryParameters['platform'], 'macos');
+      expect(UpdateFeedParser.parseRelease(converted).version, '1.3.0');
+    });
+
+    test('rurss 返回 404 时 UpdateViewModel 回退到 GitHub 源', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        request.response.statusCode = 404;
+        await request.response.close();
+      });
+
+      final fallback = const UpdateAsset(
+        name: 'deer-linux-x64.tar.gz',
+        url: 'https://github.com/example/deer-linux-x64.tar.gz',
+        size: 10,
+      );
+      final fallbackResult = UpdateCheckResult(
+        localVersion: AppVersion.parse('1.0.0'),
+        remoteVersion: AppVersion.parse('1.1.0'),
+        release: UpdateRelease(
+          version: '1.1.0',
+          tagName: 'v1.1.0',
+          name: 'deer 1.1.0',
+          notes: '',
+          htmlUrl: 'https://github.com/example',
+          assets: [fallback],
+        ),
+        asset: fallback,
+        platform: UpdatePlatform.linux,
+      );
+      final model = UpdateViewModel(
+        service: _FakeUpdateService(fallbackResult, null),
+        platform: UpdatePlatform.linux,
+        readUpdateBaseUrl: () => 'http://127.0.0.1:${server.port}',
+      );
+      addTearDown(model.dispose);
+
+      await model.check(localVersion: '1.0.0');
+
+      expect(model.status, UpdateStatus.available);
+      expect(resultAsset(model), fallback.name);
+    });
+  });
 }
+
+String? resultAsset(UpdateViewModel model) => model.result?.asset?.name;
 
 class _FakeUpdateService extends UpdateService {
   final UpdateCheckResult result;

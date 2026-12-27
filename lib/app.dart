@@ -120,7 +120,9 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
           create: (_) => NotesController(widget.controller.paths)..init(),
         ),
         ChangeNotifierProvider<UpdateViewModel>(
-          create: (_) => UpdateViewModel(),
+          create: (_) => UpdateViewModel(
+            readUpdateBaseUrl: () => widget.rss.settings.updateBaseUrl,
+          ),
         ),
       ],
       child: Selector<ChatController, (String, String, String)>(
