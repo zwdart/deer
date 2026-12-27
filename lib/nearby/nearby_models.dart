@@ -560,6 +560,49 @@ class NearbyTransferMeter {
   }
 }
 
+/// 近聊托管文件的来源，用于清理缓存页展示。
+enum NearbyManagedFileSource { sent, received, staged }
+
+/// 应用内保存的聊天文件副本。
+class NearbyManagedFile {
+  final String path;
+  final String name;
+  final int size;
+  final DateTime modifiedAt;
+  final NearbyManagedFileSource source;
+
+  /// 仍被聊天记录或草稿引用；删除后对应消息将无法打开或转发。
+  final bool referenced;
+
+  /// 正在发送、接收或被待发草稿占用，不能删除。
+  final bool active;
+
+  const NearbyManagedFile({
+    required this.path,
+    required this.name,
+    required this.size,
+    required this.modifiedAt,
+    required this.source,
+    required this.referenced,
+    required this.active,
+  });
+
+  bool get deletable => !active;
+}
+
+/// 删除托管文件的结果统计。
+class NearbyFileDeleteResult {
+  final int deleted;
+  final int freedBytes;
+  final int skipped;
+
+  const NearbyFileDeleteResult({
+    this.deleted = 0,
+    this.freedBytes = 0,
+    this.skipped = 0,
+  });
+}
+
 /// 取文件名的安全形式：只保留基础名并替换路径分隔符。
 String safeFileName(String raw) {
   var name = p.basename(raw).replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();

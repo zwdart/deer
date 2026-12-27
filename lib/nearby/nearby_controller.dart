@@ -2215,6 +2215,32 @@ class NearbyController extends ChangeNotifier {
     return refs;
   }
 
+  /// 正在发送、接收或待发草稿占用的文件路径，删除时需要保留。
+  Set<String> _activeFilePaths() {
+    final active = <String>{};
+    void addMessage(NearbyMessage m) {
+      if (m.kind != NearbyMessageKind.file || m.filePath.isEmpty) return;
+      if (m.status != NearbyMessageStatus.sending) return;
+      active.add(_normalizePath(m.filePath));
+    }
+
+    for (final list in _messages.values) {
+      list.forEach(addMessage);
+    }
+    for (final list in _groupMessages.values) {
+      list.forEach(addMessage);
+    }
+    for (final inc in _incoming.values) {
+      if (inc.msg.filePath.isNotEmpty) {
+        active.add(_normalizePath(inc.msg.filePath));
+      }
+    }
+    for (final path in draft?.files ?? const <String>[]) {
+      if (path.isNotEmpty) active.add(_normalizePath(path));
+    }
+    return active;
+  }
+
   void _cleanupFilesAfterRemoval(Iterable<NearbyMessage> removed) {
     final candidates = <String>{};
     final active = <String>{};
@@ -2256,6 +2282,99 @@ class NearbyController extends ChangeNotifier {
     try {
       await cleanupNearbyOrphanFiles();
     } catch (_) {}
+  }
+
+  /// 列出应用内保存的聊天文件副本（发送、接收与系统分享暂存）。
+  Future<List<NearbyManagedFile>> nearbyManagedFiles() async {
+    final refs = _referencedFilePaths();
+    final active = _activeFilePaths();
+    final result = <NearbyManagedFile>[];
+
+    Future<void> scan(
+      String root,
+      NearbyManagedFileSource Function(String path) sourceOf,
+    ) async {
+      try {
+        final dir = Directory(root);
+        if (!await dir.exists()) return;
+        await for (final entity in dir.list(
+          recursive: true,
+          followLinks: false,
+        )) {
+          if (entity is! File) continue;
+          try {
+            final stat = await entity.stat();
+            final normalized = _normalizePath(entity.path);
+            result.add(
+              NearbyManagedFile(
+                path: entity.path,
+                name: p.basename(entity.path),
+                size: stat.size,
+                modifiedAt: stat.modified,
+                source: sourceOf(normalized),
+                referenced: refs.contains(normalized),
+                active: active.contains(normalized),
+              ),
+            );
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+
+    final outgoing = p.join(paths.nearbyFilesDir, 'outgoing');
+    await scan(
+      paths.nearbyFilesDir,
+      (path) => _isWithinDir(outgoing, path)
+          ? NearbyManagedFileSource.sent
+          : NearbyManagedFileSource.received,
+    );
+    await scan(paths.nearbySharedDir, (_) => NearbyManagedFileSource.staged);
+    return result;
+  }
+
+  /// 删除指定的近聊托管文件。
+  ///
+  /// 只允许删除应用私有托管目录里的文件；使用中的文件和目录外路径会跳过。
+  /// 不会修改消息记录，删除被引用的文件后由聊天页按「文件缺失」回退展示。
+  Future<NearbyFileDeleteResult> deleteNearbyFiles(
+    Iterable<String> filePaths,
+  ) async {
+    final active = _activeFilePaths();
+    var deleted = 0;
+    var freedBytes = 0;
+    var skipped = 0;
+    final seen = <String>{};
+    for (final raw in filePaths) {
+      if (raw.isEmpty) continue;
+      final normalized = _normalizePath(raw);
+      if (!seen.add(normalized)) continue;
+      final managed =
+          _isWithinDir(paths.nearbyFilesDir, normalized) ||
+          _isWithinDir(paths.nearbySharedDir, normalized);
+      if (!managed || active.contains(normalized)) {
+        skipped++;
+        continue;
+      }
+      try {
+        final file = File(normalized);
+        if (!await file.exists()) {
+          skipped++;
+          continue;
+        }
+        final size = await file.length();
+        await file.delete();
+        deleted++;
+        freedBytes += size;
+      } catch (_) {
+        skipped++;
+      }
+    }
+    if (deleted > 0) _notify();
+    return NearbyFileDeleteResult(
+      deleted: deleted,
+      freedBytes: freedBytes,
+      skipped: skipped,
+    );
   }
 
   /// 近聊文件占用（应用私有目录内的托管文件与暂存文件）。

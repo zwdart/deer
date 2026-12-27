@@ -15,6 +15,7 @@ import '../qr_image_pick.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'nearby_chat_screen.dart';
+import 'nearby_files_screen.dart';
 import 'nearby_group_chat_screen.dart';
 import 'nearby_info_dialogs.dart';
 import 'qr_scanner_screen.dart';
@@ -407,6 +408,13 @@ class _NearbyScreenState extends State<NearbyScreen> {
                 case 'scan':
                   _scanImage(c);
                   break;
+                case 'cache':
+                  unawaited(
+                    Navigator.of(context).push<void>(
+                      adaptivePageRoute(const NearbyFilesScreen()),
+                    ),
+                  );
+                  break;
                 case 'about':
                   unawaited(showNearbyAboutDialog(context));
                   break;
@@ -420,6 +428,10 @@ class _NearbyScreenState extends State<NearbyScreen> {
               ),
               if (AppPlatform.isDesktop)
                 PopupMenuItem(value: 'scan', child: Text(tr('nearby.scan'))),
+              PopupMenuItem(
+                value: 'cache',
+                child: Text(tr('nearby.clear_cache')),
+              ),
               PopupMenuItem(value: 'about', child: Text(tr('nearby.about'))),
             ],
           ),

@@ -1030,5 +1030,98 @@ void main() {
       );
       expect(File(msg.filePath).readAsStringSync(), 'share me');
     });
+
+    test('列出托管文件并返回来源、大小、时间与引用状态', () async {
+      final (c, paths, _, cacheDir) = await makeWithDirs('managed-list');
+      final group = c.createGroup(name: '自己');
+      final src = File(p.join(cacheDir.path, '已发.txt'))
+        ..writeAsStringSync('hello');
+      expect(await c.sendGroupFiles(group.id, [src.path]), 1);
+      final sentPath = c.groupMessagesOf(group.id).single.filePath;
+
+      final receivedDir = Directory(p.join(paths.nearbyFilesDir, 'peer_1'))
+        ..createSync(recursive: true);
+      final received = File(p.join(receivedDir.path, '收到.bin'))
+        ..writeAsBytesSync(List<int>.filled(1024, 7));
+      final modified = DateTime(2026, 1, 2, 3, 4, 5);
+      received.setLastModifiedSync(modified);
+
+      final draftSrc = File(p.join(cacheDir.path, '待发.txt'))
+        ..writeAsStringSync('draft');
+      await c.stageSharedContent(files: [draftSrc.path]);
+      final stagedPath = c.draft!.files.single;
+
+      final files = await c.nearbyManagedFiles();
+      final byPath = {for (final f in files) f.path: f};
+      expect(byPath.keys, containsAll([sentPath, received.path, stagedPath]));
+
+      final sent = byPath[sentPath]!;
+      expect(sent.source, NearbyManagedFileSource.sent);
+      expect(sent.name, '已发.txt');
+      expect(sent.size, 5);
+      expect(sent.referenced, isTrue);
+      expect(sent.active, isFalse);
+      expect(sent.deletable, isTrue);
+
+      final got = byPath[received.path]!;
+      expect(got.source, NearbyManagedFileSource.received);
+      expect(got.size, 1024);
+      expect(got.referenced, isFalse);
+      expect(got.active, isFalse);
+      expect(got.modifiedAt.millisecondsSinceEpoch, modified.millisecondsSinceEpoch);
+
+      final staged = byPath[stagedPath]!;
+      expect(staged.source, NearbyManagedFileSource.staged);
+      expect(staged.referenced, isTrue);
+      expect(staged.active, isTrue);
+      expect(staged.deletable, isFalse);
+    });
+
+    test('删除托管文件：保留消息记录、保护使用中文件并拒绝目录外路径', () async {
+      final (c, paths, _, cacheDir) = await makeWithDirs('managed-delete');
+      final group = c.createGroup(name: '自己');
+      final src = File(p.join(cacheDir.path, '保留记录.txt'))
+        ..writeAsStringSync('hello');
+      expect(await c.sendGroupFiles(group.id, [src.path]), 1);
+      final sentPath = c.groupMessagesOf(group.id).single.filePath;
+
+      final draftSrc = File(p.join(cacheDir.path, '待发.txt'))
+        ..writeAsStringSync('draft');
+      await c.stageSharedContent(files: [draftSrc.path]);
+      final stagedPath = c.draft!.files.single;
+
+      final outsideDir = await Directory.systemTemp.createTemp('deer-outside-');
+      addTearDown(() => outsideDir.delete(recursive: true));
+      final outside = File(p.join(outsideDir.path, 'outside.txt'))
+        ..writeAsStringSync('outside');
+      final missing = p.join(paths.nearbyFilesDir, 'missing.bin');
+
+      var notifications = 0;
+      c.addListener(() => notifications++);
+
+      final result = await c.deleteNearbyFiles([
+        sentPath,
+        stagedPath,
+        outside.path,
+        missing,
+      ]);
+      expect(result.deleted, 1);
+      expect(result.freedBytes, 5);
+      expect(result.skipped, 3);
+      expect(File(sentPath).existsSync(), isFalse);
+      expect(File(stagedPath).existsSync(), isTrue);
+      expect(outside.existsSync(), isTrue);
+      expect(c.groupMessagesOf(group.id).single.filePath, sentPath);
+      expect(c.draft!.files, [stagedPath]);
+      expect(notifications, greaterThan(0));
+
+      final after = await c.nearbyManagedFiles();
+      final pathsAfter = after.map((f) => f.path).toSet();
+      expect(pathsAfter, contains(stagedPath));
+      expect(pathsAfter, isNot(contains(sentPath)));
+      final left = after.singleWhere((f) => f.path == stagedPath);
+      expect(left.active, isTrue);
+      expect(left.referenced, isTrue);
+    });
   });
 }

@@ -8,6 +8,7 @@ import 'package:deer/nearby/nearby_models.dart';
 import 'package:deer/state/rss_controller.dart';
 import 'package:deer/ui/adaptive.dart';
 import 'package:deer/ui/screens/nearby_chat_screen.dart';
+import 'package:deer/ui/screens/nearby_files_screen.dart';
 import 'package:deer/ui/screens/nearby_group_chat_screen.dart';
 import 'package:deer/ui/screens/nearby_info_dialogs.dart';
 import 'package:deer/ui/screens/nearby_screen.dart';
@@ -402,6 +403,14 @@ class _FakeNearby extends NearbyController {
     }
     return true;
   }
+
+  @override
+  Future<List<NearbyManagedFile>> nearbyManagedFiles() async => const [];
+
+  @override
+  Future<NearbyFileDeleteResult> deleteNearbyFiles(
+    Iterable<String> filePaths,
+  ) async => NearbyFileDeleteResult(skipped: filePaths.length);
 }
 
 class _AttachmentPickHost extends StatefulWidget {
@@ -604,7 +613,24 @@ void main() {
       expect(find.text('二维码'), findsOneWidget);
       expect(find.text('地址连接'), findsWidgets);
       expect(find.text('扫一扫'), findsOneWidget);
+      expect(find.text('清理缓存'), findsOneWidget);
       expect(find.text('关于'), findsOneWidget);
+    });
+
+    testWidgets('右上角菜单可进入清理缓存页', (tester) async {
+      final controller = _FakeNearby();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(wrap(controller, const NearbyScreen()));
+      await tester.pump();
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await pumpUi(tester);
+      await tester.tap(find.text('清理缓存'));
+      await pumpUi(tester);
+
+      expect(find.byType(NearbyFilesScreen), findsOneWidget);
+      expect(find.text('清理缓存'), findsOneWidget);
+      expect(find.text('暂无缓存文件'), findsOneWidget);
     });
 
     testWidgets('右上角菜单打开关于弹框并展示说明与关于卡片', (tester) async {
