@@ -10,7 +10,6 @@ import 'package:tray_manager/legacy.dart' as tray;
 import 'package:window_manager/window_manager.dart';
 
 import '../core/i18n.dart';
-import '../core/models.dart';
 import '../state/chat_controller.dart';
 import '../state/home_view_model.dart';
 import '../ui/adaptive.dart';
@@ -24,7 +23,6 @@ class DesktopService with WindowListener, tray.TrayListener {
   bool _quitting = false;
   HotKey? _showHotKey;
   int _lastUnread = -1;
-  Presence? _lastStatus;
 
   /// 窗口第一次真正显示后置为 true，启动动效以此为准开始时间轴。
   /// 窗口隐藏时 Flutter 仍在出帧但间隔不稳定，动效在看不见的窗口里
@@ -83,7 +81,6 @@ class DesktopService with WindowListener, tray.TrayListener {
       await tray.trayManager.setIcon('assets/icon.png', iconSize: 18);
       await tray.trayManager.setToolTip('deer');
       tray.trayManager.addListener(this);
-      _lastStatus = controller.profile.status;
       await refreshMenu();
     } catch (_) {}
   }
@@ -117,13 +114,6 @@ class DesktopService with WindowListener, tray.TrayListener {
         Platform.isMacOS && unread > 0 ? '$unread' : '',
       );
     }
-    // 状态是原生菜单的勾选项，必须重建菜单才会跟着应用内切换。
-    final status = controller.profile.status;
-    if (status != _lastStatus) {
-      _lastStatus = status;
-      // 重建原生菜单不能发生在菜单项自己的回调栈里，否则会阻塞面板。
-      Timer.run(refreshMenu);
-    }
   }
 
   /// 托盘入口和顶部菜单一致：先退回到主框架，再切页或发信号。
@@ -154,14 +144,9 @@ class DesktopService with WindowListener, tray.TrayListener {
           onClick: (_) => _jumpToHome(() => home.select(1)),
         ),
         tray.MenuItem(
-          key: 'chats',
-          label: L10n.instance.tr('chat.messages_2'),
-          onClick: (_) => _jumpToHome(home.openChats),
-        ),
-        tray.MenuItem(
-          key: 'devices',
-          label: L10n.instance.tr('device.discover'),
-          onClick: (_) => _jumpToHome(home.openDevices),
+          key: 'nearby',
+          label: L10n.instance.tr('nearby.title'),
+          onClick: (_) => _jumpToHome(home.openNearby),
         ),
         tray.MenuItem(
           key: 'share',
@@ -172,22 +157,6 @@ class DesktopService with WindowListener, tray.TrayListener {
           key: 'settings',
           label: L10n.instance.tr('settings.settings'),
           onClick: (_) => _jumpToHome(home.openSettings),
-        ),
-        tray.MenuItem.separator(),
-        tray.MenuItem.submenu(
-          key: 'status',
-          label: L10n.instance.tr('ui.status'),
-          submenu: tray.Menu(
-            items: [
-              for (final presence in presenceOptions)
-                tray.MenuItem(
-                  key: 'status_${presence.name}',
-                  label: L10n.instance.tr(presenceLabelKey(presence)),
-                  checked: controller.profile.status == presence,
-                  onClick: (_) => controller.setStatus(presence),
-                ),
-            ],
-          ),
         ),
         tray.MenuItem.separator(),
         tray.MenuItem(

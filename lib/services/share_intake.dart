@@ -1,27 +1,24 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/widgets.dart';
 import 'package:share_handler/share_handler.dart';
 
-import '../state/chat_controller.dart';
+import '../nearby/nearby_controller.dart';
 
-/// 接收 Android 系统分享面板投递过来的文字 / 文件，转成发给「我的分享」会话。
-///
-/// 冷启动时的分享内容由 [ShareHandlerPlatform.getInitialSharedMedia] 取一次；
-/// 应用已在前台时通过 [ShareHandlerPlatform.sharedMediaStream] 实时送达。
+/// 接收 Android 系统分享面板投递过来的文字 / 文件：
+/// 直接进入「近聊快传」作为待发内容，选一台设备即连即发。
 /// 其他平台没有系统的「分享目标」机制，直接跳过。
 class ShareIntake {
   ShareIntake._();
 
   static final ShareIntake instance = ShareIntake._();
 
-  ChatController? _controller;
+  NearbyController? _controller;
   StreamSubscription<SharedMedia>? _sub;
   final Map<String, DateTime> _recent = <String, DateTime>{};
   bool _started = false;
 
-  Future<void> start(ChatController controller) async {
+  Future<void> start(NearbyController controller) async {
     if (_started || !Platform.isAndroid) return;
     _started = true;
     _controller = controller;
@@ -50,19 +47,11 @@ class ShareIntake {
     if (text.isEmpty && files.isEmpty) return;
 
     // 同一次分享可能同时从 initial 和 stream 各来一次：短时间内的相同内容去重。
-    // 用时间窗而不是永久集合，否则连续分享同一个文件会被误判成重复。
     final key = '$text|${files.join('|')}';
     if (_isDuplicate(key)) return;
 
     controller
-        .receiveSharedContent(text: text, files: files)
-        .then((added) {
-          if (added == 0) return;
-          // 首帧之后再跳转，冷启动时导航器还没准备好。
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            controller.onOpenConversation?.call(ChatController.selfConvId);
-          });
-        })
+        .stageSharedContent(text: text, files: files)
         .catchError((_) {});
   }
 
@@ -80,5 +69,6 @@ class ShareIntake {
   Future<void> dispose() async {
     await _sub?.cancel();
     _sub = null;
+    _controller = null;
   }
 }

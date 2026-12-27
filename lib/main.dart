@@ -7,6 +7,7 @@ import 'package:window_manager/window_manager.dart';
 import 'app.dart';
 import 'core/paths.dart';
 import 'rss/rss_offline.dart';
+import 'nearby/nearby_controller.dart';
 import 'services/desktop_service.dart';
 import 'services/share_intake.dart';
 import 'state/chat_controller.dart';
@@ -27,6 +28,8 @@ Future<void> main() async {
   await paths.init();
   final controller = ChatController(paths);
   await controller.init();
+  final nearby = NearbyController(paths, deviceName: () => controller.profile.name);
+  await nearby.init();
   // 解码后的位图内存 LRU：默认 1000 张/100MB，RSS 正文多图会挤掉聊天图片。
   PaintingBinding.instance.imageCache
     ..maximumSize = 800
@@ -42,6 +45,7 @@ Future<void> main() async {
   runApp(
     DeerApp(
       controller: controller,
+      nearby: nearby,
       rss: rss,
       home: home,
       chats: chats,
@@ -50,6 +54,6 @@ Future<void> main() async {
   );
   // 系统分享（Android）等首帧完成后再接入，保证导航器与回调已就绪。
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    ShareIntake.instance.start(controller);
+    ShareIntake.instance.start(nearby);
   });
 }

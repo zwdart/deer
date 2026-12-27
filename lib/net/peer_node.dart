@@ -473,7 +473,8 @@ class PeerNode {
       final remote = socket.remoteAddress.address;
       if (remote.isNotEmpty) p.ip = remote;
       p.lastSeen = DateTime.now();
-      p.connected = true;
+      // 握手成功只代表对端应答了 hello；真正是否登记为在线连接由 _register 决定，
+      // 不能在这里提前标 connected，否则登记被拒时上层会误以为已连上。
       final actualPort = socket.remotePort;
       final hintedPort = p.port;
       if (hintedPort == 0) p.port = actualPort;
@@ -494,30 +495,37 @@ class PeerNode {
     return _profile.asPeer(ip, _port, _transferPort);
   }
 
-  void _register(Socket socket, SocketReader reader, Peer p, bool outbound) {
+  /// 登记一条连接；返回是否成为当前生效连接。
+  bool _register(Socket socket, SocketReader reader, Peer p, bool outbound) {
     // 熄屏/停止期间不接受任何新连接：入站与飞行中拨号的握手结果都走这里。
     // 否则后台公告会把休眠设备顶回在线，既失真又持续耗电。
     if (!canRegisterConnection(appActive: _appActive, stopped: _stopped)) {
       socket.destroy();
-      return;
+      return false;
     }
     // 用户主动断开中：拒绝对方的自动重连，否则「断开」几秒后就会被拨回来。
     if (!outbound && _paused.contains(p.id)) {
       socket.destroy();
-      return;
+      return false;
     }
     final ps = _peers.putIfAbsent(p.id, () => _PeerState(p));
     ps.peer = _mergeLocal(p, ps.peer);
     ps.seenAt = DateTime.now();
     final old = _conns[p.id];
     if (old != null) {
-      final keepOutbound = _profile.id.compareTo(p.id) < 0;
-      if (outbound != keepOutbound) {
-        socket.destroy();
-        return;
+      if (!old.closed) {
+        final keepOutbound = _profile.id.compareTo(p.id) < 0;
+        if (outbound != keepOutbound) {
+          // 已有方向更优先的活跃连接：保留旧连接并确保状态如实显示在线。
+          socket.destroy();
+          _setLinkState(ps, LinkState.online);
+          return false;
+        }
+        _conns.remove(p.id);
+        old.close();
+      } else {
+        _conns.remove(p.id);
       }
-      _conns.remove(p.id);
-      old.close();
     }
     final conn = _PeerConn(this, socket, reader, p.id);
     _conns[p.id] = conn;
@@ -527,11 +535,12 @@ class PeerNode {
     _setLinkState(ps, LinkState.online);
     // 断线重连成功也算一次 connect，用于补发 outbox。
     onConnect?.call(_copyPeer(ps.peer));
+    return true;
   }
 
   Peer _mergeLocal(Peer incoming, Peer existing) {
-    incoming.alias = existing.alias;
-    incoming.manual = existing.manual;
+    if (incoming.alias.isEmpty) incoming.alias = existing.alias;
+    incoming.manual = incoming.manual || existing.manual;
     if (incoming.avatar.isEmpty) incoming.avatar = existing.avatar;
     return incoming;
   }
@@ -661,7 +670,10 @@ class PeerNode {
         ok = true; // 连到了自己，不再对这台设备退避重试
         return;
       }
-      _register(socket, hs.reader, hs.peer, true);
+      final accepted = _register(socket, hs.reader, hs.peer, true);
+      if (!accepted && !connected(hs.peer.id)) {
+        throw const SocketException('连接未被接受');
+      }
       ok = true;
     } catch (_) {
       socket?.destroy();
@@ -675,12 +687,19 @@ class PeerNode {
         ps.nextDialAt = DateTime.now().add(
           dialBackoffFor(ps.reconnectAttempts),
         );
-        // 首次探测失败不打扰用户：维持原状态；曾连上过的转入重连态。
-        // 设备已经听不到时直接显示离线，后台仍按退避静默重试。
-        _setLinkState(
-          ps,
-          offlineOrReconnecting(recentlySeen: _recentlySeen(ps)),
-        );
+        // 若等待握手期间它处已建立连接（例如用户手动点连接先完成），
+        // 不要把状态打回重连/离线；后台/停止状态也不覆盖休眠态。
+        final live = _conns[ps.peer.id];
+        if (live != null && !live.closed) {
+          _setLinkState(ps, LinkState.online);
+        } else if (_appActive && !_stopped) {
+          // 首次探测失败不打扰用户：维持原状态；曾连上过的转入重连态。
+          // 设备已经听不到时直接显示离线，后台仍按退避静默重试。
+          _setLinkState(
+            ps,
+            offlineOrReconnecting(recentlySeen: _recentlySeen(ps)),
+          );
+        }
       }
     }
   }
@@ -708,8 +727,21 @@ class PeerNode {
       socket.destroy();
       throw StateError('不能连接自己');
     }
-    _register(socket, hs.reader, hs.peer, true);
-    return hs.peer;
+    final accepted = _register(socket, hs.reader, hs.peer, true);
+    final ps = _peers[hs.peer.id];
+    if (!accepted) {
+      if (ps == null || !connected(ps.peer.id)) {
+        socket.destroy();
+        throw const SocketException('连接未被接受');
+      }
+      // 已有更优方向的活跃连接：返回它当前的真实状态，而不是这次被丢弃的握手副本。
+      return _copyPeer(ps.peer);
+    }
+    if (ps == null) {
+      socket.destroy();
+      throw const SocketException('连接未登记');
+    }
+    return _copyPeer(ps.peer);
   }
 
   /// 用户主动断开某台设备：暂停自动重连、关闭现有连接并立即显示离线。
@@ -776,9 +808,20 @@ class PeerNode {
       _peers[p.id] = ps;
       return;
     }
-    existing.peer = _mergeLocal(p, existing.peer);
-    existing.seenAt = DateTime.now();
-    existing.dialedAt = null;
+    // 只同步资料字段；链路状态、探活时间、退避与「最近听到」由网络层独占。
+    // 上层把 onPeer 回调结果回写进来时不能刷新 seenAt/dialedAt，否则
+    // 已失联设备会被永远当成「刚听到过」，一直卡在重连中、退避也被清空。
+    final cur = existing.peer;
+    p.linkState = cur.linkState;
+    p.connected = cur.connected;
+    p.paused = cur.paused;
+    p.lastPongAt = cur.lastPongAt;
+    final incomingSeen = p.lastSeen;
+    if (cur.lastSeen != null &&
+        (incomingSeen == null || incomingSeen.isBefore(cur.lastSeen!))) {
+      p.lastSeen = cur.lastSeen;
+    }
+    existing.peer = _mergeLocal(p, cur);
   }
 
   bool send(String id, Frame f) {

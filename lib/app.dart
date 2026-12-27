@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import 'nearby/nearby_controller.dart';
 import 'services/desktop_service.dart';
 import 'services/keep_awake_service.dart';
 import 'state/chat_controller.dart';
@@ -19,6 +20,7 @@ import 'ui/widgets/launch_intro.dart';
 
 class DeerApp extends StatefulWidget {
   final ChatController controller;
+  final NearbyController nearby;
   final RssController rss;
   final HomeViewModel home;
   final ChatsViewModel chats;
@@ -27,6 +29,7 @@ class DeerApp extends StatefulWidget {
   const DeerApp({
     super.key,
     required this.controller,
+    required this.nearby,
     required this.rss,
     required this.home,
     required this.chats,
@@ -45,6 +48,7 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.controller.onOpenConversation = _openConversation;
+    widget.nearby.onOpenNearby = _openNearby;
     widget.controller.addListener(_syncKeepAwake);
     HardwareKeyboard.instance.addHandler(_onKeyEvent);
     _syncKeepAwake();
@@ -54,6 +58,17 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
     final context = deerNavigatorKey.currentContext;
     if (context == null) return;
     openChatScreen(context, convId);
+  }
+
+  void _openNearby() {
+    final context = deerNavigatorKey.currentContext;
+    if (context == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openNearby();
+      });
+      return;
+    }
+    openNearbyScreen(context);
   }
 
   void _popToHome() {
@@ -87,9 +102,12 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
     _syncKeepAwake();
     // 桌面端窗口失焦不等于休眠：PC 不会熄屏断网，TCP 连接依然可用。
     // 若沿用移动端的熄屏策略，会出现「消息能发、状态却是灰色离线」的假象。
-    widget.controller.setAppVisible(
-      !shouldSleepForLifecycle(state, desktop: AppPlatform.isDesktop),
+    final awake = !shouldSleepForLifecycle(
+      state,
+      desktop: AppPlatform.isDesktop,
     );
+    widget.controller.setAppVisible(awake);
+    widget.nearby.setAppForeground(awake);
     // 进程随时可能被系统回收：切后台/退出时把防抖窗口内未落库的消息立即写盘。
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
@@ -104,6 +122,7 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
     HardwareKeyboard.instance.removeHandler(_onKeyEvent);
     KeepAwakeService.instance.release();
     widget.controller.onOpenConversation = null;
+    widget.nearby.onOpenNearby = null;
     widget.desktop.dispose();
     super.dispose();
   }
@@ -113,6 +132,7 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider<ChatController>.value(value: widget.controller),
+        ChangeNotifierProvider<NearbyController>.value(value: widget.nearby),
         ChangeNotifierProvider<RssController>.value(value: widget.rss),
         ChangeNotifierProvider<HomeViewModel>.value(value: widget.home),
         ChangeNotifierProvider<ChatsViewModel>.value(value: widget.chats),

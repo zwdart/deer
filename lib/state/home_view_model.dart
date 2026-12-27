@@ -8,11 +8,12 @@ class HomeViewModel extends ChangeNotifier {
   /// 设置页需要 BuildContext，托盘、菜单栏和快捷键只有这个 ViewModel，用计数信号让外壳负责入栈。
   final ValueNotifier<int> settingsRequests = ValueNotifier<int>(0);
 
-  /// 消息页请求：0 = 会话，1 = 设备。
-  final ValueNotifier<int> commRequests = ValueNotifier<int>(0);
+  /// 近聊快传页请求（原消息页与发现设备合并后的入口）。
+  final ValueNotifier<int> nearbyRequests = ValueNotifier<int>(0);
   final ValueNotifier<int> shareRequests = ValueNotifier<int>(0);
 
-  /// 「消息」菜单内部的子页：0 = 会话，1 = 设备。
+  /// 旧「消息/设备」页面仍保留代码但不再从界面进入，保留字段仅为了编译兼容。
+  final ValueNotifier<int> commRequests = ValueNotifier<int>(0);
   final ValueNotifier<int> commSegment = ValueNotifier<int>(0);
 
   /// 进入收藏（tab 2）时通知页面刷新星标列表。
@@ -29,6 +30,8 @@ class HomeViewModel extends ChangeNotifier {
   }
 
   void openSettings() => settingsRequests.value++;
+
+  void openNearby() => nearbyRequests.value++;
 
   void openChats() {
     commSegment.value = 0;
@@ -47,8 +50,9 @@ class HomeViewModel extends ChangeNotifier {
   @override
   void dispose() {
     settingsRequests.dispose();
-    commRequests.dispose();
+    nearbyRequests.dispose();
     shareRequests.dispose();
+    commRequests.dispose();
     commSegment.dispose();
     savedRequests.dispose();
     super.dispose();

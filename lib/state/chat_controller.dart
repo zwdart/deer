@@ -173,14 +173,8 @@ class ChatController extends ChangeNotifier {
     await transfer!.loadRegistry();
     transfer!.onProgress = _onTransferProgress;
     transfer!.onError = _setToast;
-    try {
-      await transfer!.start(settings.transferPort);
-    } catch (e) {
-      _setToast(
-        L10n.instance.tr('ui.file_transfer_service_is_not_running') +
-            e.toString(),
-      );
-    }
+    // 近聊快传已使用独立的 NearbyController（单端口连接与传文件），
+    // 旧的聊天传输服务不再启动，避免占用端口和后台耗电。
 
     share = ShareServer(paths.httpTransfersPath);
     await share!.loadTransfers();
@@ -192,7 +186,8 @@ class ChatController extends ChangeNotifier {
     share!.uploadDir = validUpload;
 
     localIps = await _localIps();
-    await _startNode();
+    // 旧的局域网节点/发现不再启动：近聊与发现设备已由 NearbyController 接管，
+    // 这里只保留个人资料、设置与独立的文件共享（ShareServer）。
 
     if (settings.shareOnStart &&
         !Platform.isAndroid &&
@@ -437,6 +432,9 @@ class ChatController extends ChangeNotifier {
   // ---------------------------------------------------------------------
   // Peers and conversations
 
+  @visibleForTesting
+  void applyPeerForTest(Peer incoming) => _applyPeer(incoming);
+
   void _applyPeer(Peer incoming) {
     final existing = peers[incoming.id];
     final merged = Peer(
@@ -460,8 +458,10 @@ class ChatController extends ChangeNotifier {
       platform: incoming.platform,
       lastSeen: incoming.lastSeen ?? DateTime.now(),
       connected: incoming.connected,
-      alias: existing?.alias ?? '',
-      manual: existing?.manual ?? false,
+      alias: incoming.alias.isNotEmpty
+          ? incoming.alias
+          : (existing?.alias ?? ''),
+      manual: incoming.manual || (existing?.manual ?? false),
       linkState: incoming.linkState,
       lastPongAt: incoming.lastPongAt,
       paused: incoming.paused,
@@ -486,7 +486,10 @@ class ChatController extends ChangeNotifier {
       a.port != b.port ||
       a.transferPort != b.transferPort ||
       a.version != b.version ||
-      a.platform != b.platform;
+      a.platform != b.platform ||
+      // 公告会刷新 lastSeen；不比较它会让 UI 侧副本永远停在首次发现时间，
+      // 二十秒后可达性判成离线，即使设备仍在持续广播。
+      a.lastSeen != b.lastSeen;
 
   Peer peer(String id) => peers[id] ?? Peer(id: id);
 
@@ -2750,7 +2753,9 @@ class ChatController extends ChangeNotifier {
   Future<Peer> connectPeer(String peerId) async {
     final existing = peers[peerId];
     if (existing == null) throw StateError('未知设备');
-    if (existing.connected) return existing;
+    // 只认真正在线的链路；connected 是对外兼容影子字段，可能是旧状态残留，
+    // 用它做短路会出现「提示已连接但页面一直不在线」。
+    if (existing.linkOnline) return existing;
     final n = node;
     if (n == null) throw StateError('网络尚未启动');
     // 用户显式连接即撤销「主动断开」：若这次拨号失败，后续按常规退避继续重试。

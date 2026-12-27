@@ -7,7 +7,7 @@ import '../state/chat_controller.dart';
 import '../state/chat_view_model.dart';
 import 'adaptive.dart';
 import 'screens/chat_screen.dart';
-import 'screens/comm_screen.dart';
+import 'screens/nearby_screen.dart';
 import 'screens/feeds_screen.dart';
 import 'screens/note_editor_screen.dart';
 import 'screens/notes_screen.dart';
@@ -45,10 +45,10 @@ Future<void> openFeedsScreen(BuildContext context) {
       .push<void>(adaptivePageRoute(const FeedsScreen()));
 }
 
-/// 消息和设备发现从「更多」入口按需入栈，不再占主导航。
-Future<void> openCommScreen(BuildContext context) {
+/// 近聊快传（连接、文字、文件）与发现设备合并后的唯一入口。
+Future<void> openNearbyScreen(BuildContext context) {
   return Navigator.of(context)
-      .push<void>(adaptivePageRoute(const CommScreen()));
+      .push<void>(adaptivePageRoute(const NearbyScreen()));
 }
 
 /// 文件共享从「更多」入口按需入栈，不再占主导航。

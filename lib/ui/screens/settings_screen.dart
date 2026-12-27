@@ -11,7 +11,6 @@ import '../../core/fonts.dart';
 import '../../core/helpers.dart';
 import '../../core/i18n.dart';
 import '../../core/image_cache.dart';
-import '../../core/models.dart';
 import '../../core/settings.dart';
 import '../../services/url_opener.dart';
 import '../../state/chat_controller.dart';
@@ -308,31 +307,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: L10n.instance.tr('chat.messages_2'),
             child: Column(
               children: [
-                _SwitchRow(
-                  label: L10n.instance.tr('settings.notifications'),
-                  subtitle: L10n.instance.tr(
-                    'chat.show_system_notifications_for_new_messages',
-                  ),
-                  value: c.settings.notifications,
-                  onChanged: c.setNotifications,
-                ),
-                _SwitchRow(
-                  label: L10n.instance.tr('settings.notification_preview'),
-                  subtitle: L10n.instance.tr(
-                    'chat.show_message_content_in_notifications',
-                  ),
-                  value: c.settings.notifyPreview,
-                  onChanged: c.setNotifyPreview,
-                ),
-                _SwitchRow(
-                  label: L10n.instance.tr('image.auto_download_images'),
-                  subtitle: L10n.instance.tr(
-                    'image.automatically_fetch_images_when_opening_a_chat',
-                  ),
-                  value: c.settings.autoDownloadImages,
-                  onChanged: c.setAutoDownloadImages,
-                ),
-                const Divider(height: 20),
                 InfoRow(
                   label: L10n.instance.tr('share.downloads'),
                   value: c.settings.downloadDir,
@@ -355,9 +329,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     label: L10n.instance.tr(
                       'settings.keep_running_in_the_tray_when_the_window_closes',
                     ),
-                    subtitle: L10n.instance.tr(
-                      'chat.keep_receiving_messages_in_the_background_after_closing',
-                    ),
+                    subtitle: L10n.instance.tr('settings.close_to_tray_hint'),
                     value: c.settings.closeToTray,
                     onChanged: c.setCloseToTray,
                   ),
@@ -409,54 +381,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: L10n.instance.tr('network.network'),
             child: Column(
               children: [
-                _SwitchRow(
-                  label: L10n.instance.tr('device.auto_discovery'),
-                  subtitle: L10n.instance.tr(
-                    'device.find_lan_devices_via_udp_broadcast',
-                  ),
-                  value: c.settings.discovery,
-                  onChanged: c.setDiscovery,
-                ),
-                InfoRow(
-                  label: L10n.instance.tr('device.local_address'),
-                  value: c.localIps.isEmpty
-                      ? L10n.instance.tr('ui.unknown')
-                      : c.localIps.join(', '),
-                ),
-                InfoRow(
-                  label: L10n.instance.tr('chat.chat_port'),
-                  value: '${c.settings.port}',
-                  trailing: TextButton(
-                    onPressed: () => _editPort(
-                      context,
-                      c,
-                      title: L10n.instance.tr('chat.change_chat_port'),
-                      initial: c.settings.port,
-                      onSaved: (port) async {
-                        c.settings.port = port;
-                        await c.restartNetwork();
-                      },
-                    ),
-                    child: Text(L10n.instance.tr('ui.change_2')),
-                  ),
-                ),
-                InfoRow(
-                  label: L10n.instance.tr('device.transfer_port'),
-                  value: '${c.settings.transferPort}',
-                  trailing: TextButton(
-                    onPressed: () => _editPort(
-                      context,
-                      c,
-                      title: L10n.instance.tr('device.change_transfer_port'),
-                      initial: c.settings.transferPort,
-                      onSaved: (port) async {
-                        c.settings.transferPort = port;
-                        await c.restartNetwork();
-                      },
-                    ),
-                    child: Text(L10n.instance.tr('ui.change_2')),
-                  ),
-                ),
                 InfoRow(
                   label: L10n.instance.tr('share.share_port'),
                   value: '${c.settings.sharePort}',
@@ -470,12 +394,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     child: Text(L10n.instance.tr('ui.change_2')),
                   ),
-                ),
-                InfoRow(
-                  label: L10n.instance.tr('ui.file_transfer_service'),
-                  value: (c.transfer?.running ?? false)
-                      ? L10n.instance.tr('ui.running')
-                      : L10n.instance.tr('ui.not_running'),
                 ),
                 InfoRow(
                   label: L10n.instance.tr('share.file_sharing_service'),
@@ -806,7 +724,6 @@ class ProfileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = appColors(context);
     final profile = controller.profile;
-    final status = profile.status;
     return Material(
       color: c.panel,
       shape: RoundedRectangleBorder(
@@ -879,11 +796,7 @@ class ProfileCard extends StatelessWidget {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            profile.signature.isEmpty
-                                ? L10n.instance.tr(
-                                    'ui.tap_to_edit_your_profile',
-                                  )
-                                : profile.signature,
+                            L10n.instance.tr('ui.tap_to_edit_your_profile'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 12, color: c.muted),
@@ -901,133 +814,20 @@ class ProfileCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Text(
-                  L10n.instance.tr('ui.status'),
-                  style: TextStyle(fontSize: 12, color: c.muted),
-                ),
-                const SizedBox(width: 8),
-                // 用 MenuAnchor 自绘菜单：PopupMenuButton 自带的内边距和
-                // InkWell 悬停高亮会在胶囊外圈留一圈灰框，很不干净。
-                MenuAnchor(
-                  consumeOutsideTap: true,
-                  alignmentOffset: const Offset(0, 34),
-                  style: MenuStyle(
-                    backgroundColor: WidgetStatePropertyAll(c.background),
-                    surfaceTintColor: const WidgetStatePropertyAll(
-                      Colors.transparent,
-                    ),
-                    elevation: const WidgetStatePropertyAll(0),
-                    side: WidgetStatePropertyAll(BorderSide(color: c.border)),
-                    padding: const WidgetStatePropertyAll(
-                      EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-                    ),
-                    shape: WidgetStatePropertyAll(
-                      RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(color: c.border),
-                      ),
-                    ),
-                  ),
-                  menuChildren: [
-                    for (final p in presenceOptions)
-                      MenuItemButton(
-                        onPressed: () => controller.setStatus(p),
-                        leadingIcon: StatusDot(status: p, size: 8),
-                        trailingIcon: p == status
-                            ? Icon(Icons.check, size: 15, color: c.accent)
-                            : null,
-                        style: ButtonStyle(
-                          minimumSize: const WidgetStatePropertyAll(
-                            Size(132, 34),
-                          ),
-                          padding: const WidgetStatePropertyAll(
-                            EdgeInsets.symmetric(horizontal: 12),
-                          ),
-                          textStyle: const WidgetStatePropertyAll(
-                            TextStyle(fontSize: 13),
-                          ),
-                          // 默认 overlay 是灰色，会盖掉下面的强调色底色。
-                          overlayColor: const WidgetStatePropertyAll(
-                            Colors.transparent,
-                          ),
-                          backgroundColor: WidgetStateProperty.resolveWith(
-                            (states) =>
-                                states.contains(WidgetState.hovered) ||
-                                    states.contains(WidgetState.focused)
-                                ? c.accent.withValues(alpha: 0.08)
-                                : Colors.transparent,
-                          ),
-                          shape: WidgetStatePropertyAll(
-                            RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                          ),
-                        ),
-                        child: Text(L10n.instance.tr(presenceLabelKey(p))),
-                      ),
-                  ],
-                  builder: (context, menu, _) => MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => menu.isOpen ? menu.close() : menu.open(),
-                      // 胶囊和文字等宽，不再像下拉框那样占满整行。
-                      child: Container(
-                        padding: const EdgeInsets.fromLTRB(10, 5, 5, 5),
-                        decoration: BoxDecoration(
-                          color: c.background,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: c.border),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            StatusDot(status: status, size: 8),
-                            const SizedBox(width: 7),
-                            Text(
-                              L10n.instance.tr(presenceLabelKey(status)),
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: c.text,
-                              ),
-                            ),
-                            Icon(
-                              Icons.arrow_drop_down,
-                              size: 18,
-                              color: c.faint,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
           ],
         ),
       ),
     );
   }
 
-  /// 名称和签名合并到一个弹框里编辑，改完一次保存。
+  /// 近聊只需要一个设备名：改完直接保存生效。
   Future<void> _editProfile(BuildContext context) async {
-    final result = await showDialog<({String name, String signature})>(
+    final name = await showDialog<String>(
       context: context,
-      builder: (_) => _EditProfileDialog(
-        name: controller.profile.name,
-        signature: controller.profile.signature,
-      ),
+      builder: (_) => _EditProfileDialog(name: controller.profile.name),
     );
-    if (result == null) return;
-    await controller.updateProfile(
-      name: result.name,
-      signature: result.signature,
-    );
+    if (name == null) return;
+    await controller.updateProfile(name: name);
   }
 
   Future<void> _editAvatar(BuildContext context) async {
@@ -1092,12 +892,11 @@ class ProfileCard extends StatelessWidget {
   }
 }
 
-/// 名称和签名的合并编辑弹框；控制器随弹框生命周期释放。
+/// 设备名编辑弹框；控制器随弹框生命周期释放。
 class _EditProfileDialog extends StatefulWidget {
   final String name;
-  final String signature;
 
-  const _EditProfileDialog({required this.name, required this.signature});
+  const _EditProfileDialog({required this.name});
 
   @override
   State<_EditProfileDialog> createState() => _EditProfileDialogState();
@@ -1107,23 +906,14 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
   late final TextEditingController _name = TextEditingController(
     text: widget.name,
   );
-  late final TextEditingController _signature = TextEditingController(
-    text: widget.signature,
-  );
 
   @override
   void dispose() {
     _name.dispose();
-    _signature.dispose();
     super.dispose();
   }
 
-  void _save() {
-    Navigator.pop(context, (
-      name: _name.text.trim(),
-      signature: _signature.text.trim(),
-    ));
-  }
+  void _save() => Navigator.pop(context, _name.text.trim());
 
   @override
   Widget build(BuildContext context) {
@@ -1132,30 +922,15 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
       title: Text(L10n.instance.tr('ui.edit_profile')),
       content: SizedBox(
         width: 340,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _name,
-              autofocus: true,
-              textInputAction: TextInputAction.next,
-              onSubmitted: (_) => FocusScope.of(context).nextFocus(),
-              decoration: InputDecoration(
-                labelText: L10n.instance.tr('ui.name'),
-                hintStyle: TextStyle(color: c.faint),
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _signature,
-              minLines: 2,
-              maxLines: 3,
-              decoration: InputDecoration(
-                labelText: L10n.instance.tr('ui.bio_2'),
-                hintStyle: TextStyle(color: c.faint),
-              ),
-            ),
-          ],
+        child: TextField(
+          controller: _name,
+          autofocus: true,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _save(),
+          decoration: InputDecoration(
+            labelText: L10n.instance.tr('ui.name'),
+            hintStyle: TextStyle(color: c.faint),
+          ),
         ),
       ),
       actions: [

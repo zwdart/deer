@@ -67,31 +67,25 @@ void main() {
     return controller;
   }
 
-  testWidgets('名称和签名收进同一个编辑弹框', (tester) async {
+  testWidgets('设备名在编辑弹框修改', (tester) async {
     final controller = await pumpCard(tester);
 
-    // 卡片上只剩展示文本，不再有两个大按钮。
     expect(find.text('名称'), findsNothing);
-    expect(find.text('签名'), findsNothing);
     expect(find.text('张三'), findsOneWidget);
-    expect(find.text('在路上'), findsOneWidget);
 
     await tester.tap(find.byTooltip('编辑资料'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(find.text('名称'), findsOneWidget);
-    expect(find.text('个性签名'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField).at(0), '李四');
-    await tester.enterText(find.byType(TextField).at(1), '新的签名');
+    await tester.enterText(find.byType(TextField), '李四');
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
     expect(find.byType(AlertDialog), findsNothing);
     expect(controller.profile.name, '李四');
-    expect(controller.profile.signature, '新的签名');
     expect(find.text('李四'), findsOneWidget);
-    expect(find.text('新的签名'), findsOneWidget);
   });
 
   testWidgets('名称为空时保存按钮不可用', (tester) async {
@@ -108,24 +102,12 @@ void main() {
     expect(save.onPressed, isNull);
   });
 
-  testWidgets('状态是紧凑胶囊，点开可以切换', (tester) async {
-    final controller = await pumpCard(tester);
+  testWidgets('资料卡不再显示在线状态', (tester) async {
+    await pumpCard(tester);
 
-    // 胶囊贴合内容宽度，不再撑满整行。
-    final pill = find.byType(MenuAnchor);
-    expect(pill, findsOneWidget);
-    expect(tester.getSize(pill).width, lessThan(160));
-    expect(find.text('在线'), findsOneWidget);
-
-    await tester.tap(pill);
-    await tester.pumpAndSettle();
-    expect(find.text('忙碌'), findsOneWidget);
-    await tester.tap(find.text('忙碌'));
-    await tester.pumpAndSettle();
-
-    expect(controller.profile.status, Presence.busy);
-    expect(find.text('忙碌'), findsOneWidget);
+    expect(find.byType(MenuAnchor), findsNothing);
     expect(find.text('在线'), findsNothing);
+    expect(find.text('状态'), findsNothing);
   });
 
   testWidgets('开关尺寸紧凑且可切换', (tester) async {

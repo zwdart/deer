@@ -80,7 +80,6 @@ void main() {
     expect(find.text('近聊快传'), findsOneWidget);
     expect(find.text('记事本'), findsOneWidget);
     expect(find.text('二维码'), findsOneWidget);
-    expect(find.text('发现设备'), findsOneWidget);
     expect(find.text('文件共享'), findsOneWidget);
     expect(find.text('设置'), findsOneWidget);
     expect(find.text('检查更新'), findsOneWidget);
@@ -92,12 +91,7 @@ void main() {
     expect(home.settingsRequests.value, 1);
 
     await tester.tap(find.text('近聊快传'));
-    expect(home.commRequests.value, 1);
-    expect(home.commSegment.value, 0);
-
-    await tester.tap(find.text('发现设备'));
-    expect(home.commRequests.value, 2);
-    expect(home.commSegment.value, 1);
+    expect(home.nearbyRequests.value, 1);
 
     await tester.tap(find.text('文件共享'));
     expect(home.shareRequests.value, 1);

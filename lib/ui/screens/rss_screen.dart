@@ -29,6 +29,9 @@ class _RssScreenState extends State<RssScreen> {
   final TextEditingController _search = TextEditingController();
   bool _searching = false;
 
+  /// 待提示的控制器错误；避免在 build 阶段清理错误触发再次通知。
+  String? _pendingError;
+
   @override
   void initState() {
     super.initState();
@@ -240,11 +243,18 @@ class _RssScreenState extends State<RssScreen> {
   }
 
   Widget _buildStream(RssController rss) {
-    if (rss.error != null) {
-      final message = rss.error!;
-      rss.clearError();
+    final error = rss.error;
+    if (error != null && error != _pendingError) {
+      _pendingError = error;
+      // 清理错误会 notifyListeners，必须等本帧构建结束再做；
+      // 在 build 中调用会让 Provider 在构建期间标脏，release 下可能丢失后续重建。
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) showAppSnack(context, message);
+        if (!mounted) return;
+        if (_pendingError == error) _pendingError = null;
+        final controller = context.read<RssController>();
+        if (controller.error != error) return;
+        controller.clearError();
+        showAppSnack(context, error);
       });
     }
     if (rss.articles.isEmpty) {

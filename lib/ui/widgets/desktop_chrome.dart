@@ -5,7 +5,6 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../core/i18n.dart';
 import '../../state/chat_controller.dart';
-import '../../state/chats_view_model.dart';
 import '../../state/home_view_model.dart';
 import '../adaptive.dart';
 import '../dialogs/about_dialog.dart';
@@ -80,7 +79,6 @@ class _DesktopMenuBar extends StatelessWidget {
         final c = appColors(context);
         final chat = context.watch<ChatController>();
         final home = context.read<HomeViewModel>();
-        final chats = context.read<ChatsViewModel>();
         // 菜单按钮默认最小高度 48，会把 34px 的标题栏撑破，这里收窄。
         final buttonStyle = ButtonStyle(
           minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
@@ -117,15 +115,8 @@ class _DesktopMenuBar extends StatelessWidget {
                   style: buttonStyle,
                   menuChildren: [
                     MenuItemButton(
-                      onPressed: () => _jumpToHome(() {
-                        home.openChats();
-                        chats.toggleSearch();
-                      }),
-                      child: Text(L10n.instance.tr('chat.messages_2')),
-                    ),
-                    MenuItemButton(
-                      onPressed: () => _jumpToHome(home.openDevices),
-                      child: Text(L10n.instance.tr('device.discover')),
+                      onPressed: () => _jumpToHome(home.openNearby),
+                      child: Text(L10n.instance.tr('nearby.title')),
                     ),
                     MenuItemButton(
                       onPressed: () => _jumpToHome(home.openShare),

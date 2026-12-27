@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/i18n.dart';
+import '../../nearby/nearby_controller.dart';
 import '../../services/url_opener.dart';
 import '../../state/chat_controller.dart';
 import '../adaptive.dart';
@@ -209,19 +210,7 @@ class ShareScreen extends StatelessWidget {
                       const SizedBox(width: 10),
                       Expanded(
                         child: FilledButton.icon(
-                          onPressed: () async {
-                            final url = c.shareUrl();
-                            if (url.isEmpty) return;
-                            if (c.activeConvId.isEmpty) {
-                              showAppSnack(context, L10n.instance.tr('chat.open_a_chat_first_2'));
-                              return;
-                            }
-                            c.sendTextTo(
-                              c.activeConvId,
-                              '${L10n.instance.tr('share.i_shared_a_folder_with_zchat')}$url',
-                            );
-                            showAppSnack(context, L10n.instance.tr('share.sharing_link_sent'));
-                          },
+                          onPressed: () => _sendLinkToChat(context, c),
                           icon: const Icon(Icons.send_outlined, size: 18),
                           label: Text(L10n.instance.tr('chat.send_to_chat')),
                         ),
@@ -382,6 +371,60 @@ class ShareScreen extends StatelessWidget {
     }
   }
 }
+
+
+  Future<void> _sendLinkToChat(BuildContext context, ChatController c) async {
+    final url = c.shareUrl();
+    if (url.isEmpty) return;
+    final nearby = context.read<NearbyController>();
+    var peerId = nearby.activeChatId;
+    if (peerId.isEmpty) {
+      final devices = nearby.sortedDevices();
+      if (devices.isEmpty) {
+        showAppSnack(
+          context,
+          L10n.instance.tr('chat.open_a_chat_first_2'),
+        );
+        return;
+      }
+      peerId = await showAdaptiveActionSheet<String>(
+            context,
+            title: L10n.instance.tr('chat.send_to_chat'),
+            actions: [
+              for (final d in devices)
+                AdaptiveSheetAction(
+                  value: d.id,
+                  label: d.displayName,
+                  icon: d.isConnected
+                      ? Icons.chat_bubble_outline
+                      : Icons.link,
+                ),
+            ],
+          ) ??
+          '';
+      if (!context.mounted || peerId.isEmpty) return;
+      final device = nearby.device(peerId);
+      if (device != null && !device.isConnected) {
+        peerId = await nearby.connectDevice(device) ?? '';
+        if (!context.mounted) return;
+        if (peerId.isEmpty) {
+          showAppSnack(context, L10n.instance.tr('nearby.connect_failed'));
+          return;
+        }
+      }
+    }
+    final ok = await nearby.sendText(
+      peerId,
+      '${L10n.instance.tr('share.i_shared_a_folder_with_zchat')}$url',
+    );
+    if (!context.mounted) return;
+    showAppSnack(
+      context,
+      L10n.instance.tr(
+        ok ? 'share.sharing_link_sent' : 'nearby.send_failed_retry',
+      ),
+    );
+  }
 
 class _DirectoryRow extends StatelessWidget {
   final IconData icon;

@@ -82,17 +82,10 @@ class ProfileScreen extends StatelessWidget {
             _MenuGroup(
               children: [
                 _MenuTile(
-                  icon: Icons.forum_outlined,
-                  title: tr('chat.messages_2'),
-                  trailing: chat.totalUnread > 0
-                      ? UnreadBadge(count: chat.totalUnread, muted: false)
-                      : null,
-                  onTap: home.openChats,
-                ),
-                _MenuTile(
-                  icon: Icons.devices_other_outlined,
-                  title: tr('device.discover'),
-                  onTap: home.openDevices,
+                  icon: Icons.near_me_outlined,
+                  title: tr('nearby.title'),
+                  subtitle: tr('nearby.subtitle'),
+                  onTap: home.openNearby,
                 ),
                 _MenuTile(
                   icon: Icons.folder_shared_outlined,
