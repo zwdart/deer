@@ -132,4 +132,33 @@ void main() {
     expect(find.text('阮一峰文章'), findsOneWidget);
     expect(find.text('少数派文章'), findsNothing);
   });
+
+  testWidgets('桌面端右上角保留刷新按钮，不显示关于入口', (tester) async {
+    final rss = _FakeRssController(_testPaths(), [
+      RssArticle(id: 1, feedId: 10, title: '文章', isStarred: true),
+    ]);
+    final home = HomeViewModel();
+    addTearDown(rss.dispose);
+    addTearDown(home.dispose);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<RssController>.value(value: rss),
+          ChangeNotifierProvider<HomeViewModel>.value(value: home),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(
+            brightness: Brightness.light,
+            platform: TargetPlatform.linux,
+          ),
+          home: const StarredScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('立即同步'), findsOneWidget);
+    expect(find.byTooltip('关于 deer'), findsNothing);
+  });
 }

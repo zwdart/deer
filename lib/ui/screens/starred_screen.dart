@@ -3,9 +3,11 @@ import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
 import '../../core/rss_models.dart';
+import '../../state/chat_controller.dart';
 import '../../state/home_view_model.dart';
 import '../../state/rss_controller.dart';
 import '../adaptive.dart';
+import '../dialogs/about_dialog.dart';
 import '../dialogs/rss_dialogs.dart';
 import '../navigation.dart';
 import '../theme.dart';
@@ -159,11 +161,22 @@ class _StarredScreenState extends State<StarredScreen> {
           buttonKey: const ValueKey('starred-filter'),
         ),
         actions: [
-          IconAction(
-            icon: Icons.refresh,
-            tooltip: tr('rss.sync_now'),
-            onPressed: _load,
-          ),
+          // 移动端已有下拉刷新，右上角换成与「我的」页一致的关于入口；桌面端保留刷新。
+          if (AppPlatform.isDesktop)
+            IconAction(
+              icon: Icons.refresh,
+              tooltip: tr('rss.sync_now'),
+              onPressed: _load,
+            )
+          else
+            IconAction(
+              icon: Icons.info_outline,
+              tooltip: tr('system.about_deer'),
+              onPressed: () => showAboutDeerDialog(
+                context,
+                version: context.read<ChatController>().version,
+              ),
+            ),
           const SizedBox(width: 4),
         ],
       ),

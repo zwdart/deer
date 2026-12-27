@@ -129,9 +129,94 @@ void main() {
       s.applyFailure(forQuery: target, append: false, catalog: catalog);
       expect(s.items.map((f) => f.name), ['财新']);
       expect(s.offline, isTrue);
+      expect(s.fellBackToLocal, isTrue);
       expect(s.canLoadMore, isFalse);
       // 兜底分类计数来自完整目录，仍稳定。
       expect(s.categories.map((f) => f.name), containsAll(['科技', '财经']));
+    });
+
+    test('刷新失败保留当前查询的列表与分面，不回落本地精选', () {
+      final s = DiscoveryFeedState();
+      final first = s.query;
+      s.applySuccess(
+        result([
+          feed('A', 'https://a.com/f', '科技'),
+        ], facets: facets, page: 1, totalPages: 2),
+        forQuery: first,
+        append: false,
+      );
+
+      final refresh = s.reload();
+      expect(refresh.page, 1);
+      expect(s.loading, isTrue);
+
+      s.applyFailure(
+        forQuery: refresh,
+        append: false,
+        catalog: [feed('本地', 'https://local.com/f', '财经')],
+      );
+      expect(s.items.map((f) => f.name), ['A']); // 保留服务端列表
+      expect(s.categories.map((f) => f.name), ['科技', '财经']); // 保留服务端分面
+      expect(s.offline, isTrue);
+      expect(s.fellBackToLocal, isFalse);
+      expect(s.loading, isFalse);
+
+      // 再次刷新成功：清离线态并替换为新列表。
+      final again = s.reload();
+      s.applySuccess(
+        result([
+          feed('B', 'https://b.com/f', '科技'),
+        ], facets: facets, page: 1, totalPages: 1),
+        forQuery: again,
+        append: false,
+      );
+      expect(s.items.map((f) => f.name), ['B']);
+      expect(s.offline, isFalse);
+      expect(s.fellBackToLocal, isFalse);
+    });
+
+    test('切换查询失败仍回退本地精选并标记 fellBackToLocal', () {
+      final s = DiscoveryFeedState();
+      final first = s.query;
+      s.applySuccess(
+        result([
+          feed('A', 'https://a.com/f', '科技'),
+        ], facets: facets),
+        forQuery: first,
+        append: false,
+      );
+
+      final finance = s.chooseCategory('财经');
+      s.applyFailure(
+        forQuery: finance,
+        append: false,
+        catalog: [feed('本地', 'https://local.com/f', '财经')],
+      );
+      expect(s.items.map((f) => f.name), ['本地']);
+      expect(s.offline, isTrue);
+      expect(s.fellBackToLocal, isTrue);
+    });
+
+    test('加载更多失败保留已加载列表且不标记本地兜底', () {
+      final s = DiscoveryFeedState();
+      final first = s.query;
+      s.applySuccess(
+        result([
+          feed('A', 'https://a.com/f', '科技'),
+        ], facets: facets, page: 1, totalPages: 2),
+        forQuery: first,
+        append: false,
+      );
+
+      final more = s.loadMore()!;
+      s.applyFailure(
+        forQuery: more,
+        append: true,
+        catalog: [feed('本地', 'https://local.com/f', '财经')],
+      );
+      expect(s.items.map((f) => f.name), ['A']);
+      expect(s.offline, isTrue);
+      expect(s.fellBackToLocal, isFalse);
     });
   });
 

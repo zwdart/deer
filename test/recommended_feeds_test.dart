@@ -5,6 +5,7 @@ import 'package:deer/core/paths.dart';
 import 'package:deer/core/recommended_feeds.dart';
 import 'package:deer/core/rss_models.dart';
 import 'package:deer/core/rss_settings.dart';
+import 'package:deer/rss/pubrss_client.dart';
 import 'package:deer/state/discovery_feed_state.dart';
 import 'package:deer/state/home_view_model.dart';
 import 'package:deer/state/rss_controller.dart';
@@ -16,6 +17,8 @@ import 'package:deer/ui/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 
 /// 不碰数据库的假控制器：订阅/退订只改内存列表并通知监听者。
@@ -106,8 +109,9 @@ AppPaths _testPaths() {
 
 Future<HomeViewModel> _pumpScreen(
   WidgetTester tester,
-  RssController rss,
-) async {
+  RssController rss, {
+  PubrssClient? client,
+}) async {
   tester.view.physicalSize = const Size(1280, 2600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -125,13 +129,60 @@ Future<HomeViewModel> _pumpScreen(
           brightness: Brightness.light,
           platform: TargetPlatform.linux,
         ),
-        home: const RecommendedFeedsScreen(),
+        home: RecommendedFeedsScreen(client: client),
       ),
     ),
   );
   // 首次加载会请求公共源接口；测试环境 HTTP 立即失败，回退到本地精选。
   await tester.pumpAndSettle();
   return home;
+}
+
+Map<String, dynamic> _sourceJson(String title) => {
+  'rssid': 'aB3kM9qRsTuv',
+  'title': title,
+  'feed_url': 'https://example.com/feed.xml',
+  'site_url': 'https://example.com',
+  'description': '描述',
+  'category': '科技',
+  'share_url': '',
+  'note': '备注',
+};
+
+http.Response _pubrssOk(List<Map<String, dynamic>> items) => http.Response(
+  jsonEncode({
+    'code': 0,
+    'data': {
+      'items': items,
+      'page': 1,
+      'totalPages': 1,
+      'categories': [
+        {'name': '科技', 'count': 1},
+      ],
+    },
+  }),
+  200,
+  headers: {'content-type': 'application/json'},
+);
+
+/// 构造可计数的公共源假服务：第 n 次请求由 [respond] 决定返回。
+({PubrssClient client, int Function() calls}) _mockPubrssClient(
+  http.Response Function(int call) respond,
+) {
+  var calls = 0;
+  final httpClient = MockClient((request) async {
+    calls++;
+    return respond(calls);
+  });
+  return (
+    client: PubrssClient(
+      appKey: 'ak-test',
+      appSecret: 'sk-test',
+      baseUrl: 'https://example.test',
+      httpClient: httpClient,
+    ),
+    calls: () => calls,
+  );
 }
 
 Finder _dialogText(String text) =>
@@ -566,18 +617,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('右上角固定三个按钮：搜索、扫一扫、说明', (tester) async {
+  testWidgets('右上角按钮：桌面端多一个刷新，仍无「换一批」「更多」', (tester) async {
     final rss = _FakeRssController(_testPaths());
     await _pumpScreen(tester, rss);
 
     expect(find.byTooltip('搜索'), findsOneWidget);
     expect(find.byTooltip('扫一扫'), findsOneWidget);
-    // 说明是顶栏第三个图标，列表底部不再有文字按钮。
+    // 说明是顶栏图标，列表底部不再有文字按钮。
     expect(find.byTooltip('精选订阅源'), findsOneWidget);
     expect(find.widgetWithText(TextButton, '精选订阅源'), findsNothing);
+    // 桌面端额外提供刷新按钮（鼠标拖拽不触发下拉刷新）。
+    expect(find.byTooltip('刷新'), findsOneWidget);
+    expect(find.byIcon(Icons.refresh), findsOneWidget);
     // 翻页只走列表底部的「加载更多」，顶栏不再有「换一批」。
     expect(find.byTooltip('换一批'), findsNothing);
-    expect(find.byIcon(Icons.refresh), findsNothing);
     expect(find.byTooltip('更多'), findsNothing);
 
     // 搜索图标展开输入框；再次点击关闭并恢复。
@@ -587,6 +640,56 @@ void main() {
     await tester.tap(find.byTooltip('关闭搜索'));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsNothing);
+  });
+
+  testWidgets('桌面端刷新按钮重新拉取公共源并替换列表', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    final mock = _mockPubrssClient(
+      (call) => _pubrssOk([_sourceJson(call == 1 ? '旧源' : '刷新后的新源')]),
+    );
+    await _pumpScreen(tester, rss, client: mock.client);
+    expect(find.text('旧源'), findsOneWidget);
+    expect(mock.calls(), 1);
+
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pumpAndSettle();
+    expect(mock.calls(), 2);
+    expect(find.text('旧源'), findsNothing);
+    expect(find.text('刷新后的新源'), findsOneWidget);
+  });
+
+  testWidgets('下拉刷新重新拉取列表并替换内容', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    final mock = _mockPubrssClient(
+      (call) => _pubrssOk([_sourceJson(call == 1 ? '旧源' : '下拉后的新源')]),
+    );
+    await _pumpScreen(tester, rss, client: mock.client);
+    expect(find.text('旧源'), findsOneWidget);
+
+    // 测试窗口高 2600，刷新触发阈值约视口 25%（≈650px），需拖过阈值。
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 900));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(mock.calls(), 2);
+    expect(find.text('下拉后的新源'), findsOneWidget);
+  });
+
+  testWidgets('刷新失败保留已有列表并提示当前为上次加载的内容', (tester) async {
+    final rss = _FakeRssController(_testPaths());
+    final mock = _mockPubrssClient((call) {
+      if (call == 1) return _pubrssOk([_sourceJson('已有源')]);
+      return http.Response('server down', 500);
+    });
+    await _pumpScreen(tester, rss, client: mock.client);
+    expect(find.text('已有源'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pumpAndSettle();
+    expect(mock.calls(), 2);
+    // 旧列表不被本地精选覆盖。
+    expect(find.text('已有源'), findsOneWidget);
+    expect(find.text('服务器暂时不可用，当前显示上次加载的列表。'), findsOneWidget);
   });
 
   testWidgets('「说明」弹框展示标题与要点，不放数字卡和文字按钮', (tester) async {
@@ -603,11 +706,14 @@ void main() {
     expect(_dialogText('按分类浏览，滚到底点「加载更多」继续看下一页。'), findsOneWidget);
     expect(_dialogText('点击卡片查看详情，订阅与退订都在详情里完成。'), findsOneWidget);
     expect(_dialogText('订阅和内容只保存在这台设备上，不会上传。'), findsOneWidget);
-    // 末尾只有两个方块图标按钮：复制链接、打开浏览器。
-    expect(_dialogText('网页版完整列表'), findsNothing);
-    expect(_dialogText('${rss.settings.pubrssBaseUrl}/pubrss'), findsNothing);
-    expect(find.byTooltip('复制链接'), findsOneWidget);
-    expect(find.byTooltip('在浏览器中打开'), findsOneWidget);
+    // 底部改为「关于 deer」卡片：四个快捷入口，不再有复制链接/打开浏览器按钮。
+    expect(_dialogText('关于 deer'), findsOneWidget);
+    expect(_dialogText('官网'), findsOneWidget);
+    expect(_dialogText('小店'), findsOneWidget);
+    expect(_dialogText('赞助'), findsOneWidget);
+    expect(_dialogText('发现'), findsOneWidget);
+    expect(find.byTooltip('复制链接'), findsNothing);
+    expect(find.byTooltip('在浏览器中打开'), findsNothing);
     expect(_dialogText('${RssController.recommended.length}'), findsNothing);
     expect(_dialogText('本批展示'), findsNothing);
     expect(_dialogText('公共源池'), findsNothing);
@@ -623,21 +729,23 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(
-          brightness: Brightness.light,
-          platform: TargetPlatform.linux,
-        ),
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: Center(
-              child: FilledButton(
-                onPressed: () => showCuratedIntroDialog(
-                  context,
-                  title: '精选订阅源',
-                  listUrl: '${rss.settings.pubrssBaseUrl}/pubrss',
+      ChangeNotifierProvider<RssController>.value(
+        value: rss,
+        child: MaterialApp(
+          theme: buildAppTheme(
+            brightness: Brightness.light,
+            platform: TargetPlatform.linux,
+          ),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: FilledButton(
+                  onPressed: () => showCuratedIntroDialog(
+                    context,
+                    title: '精选订阅源',
+                  ),
+                  child: const Text('open'),
                 ),
-                child: const Text('open'),
               ),
             ),
           ),
@@ -650,6 +758,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(_dialogText('精选订阅源'), findsOneWidget);
+    expect(_dialogText('关于 deer'), findsOneWidget);
     expect(tester.getRect(find.byType(Dialog)).width, lessThanOrEqualTo(420));
   });
 

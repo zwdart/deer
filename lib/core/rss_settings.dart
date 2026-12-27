@@ -49,7 +49,8 @@ class RssSettings {
   /// 二维码海报导出质量：standard / high / ultra。
   String qrImageQuality;
 
-  /// 「关于 deer」弹框里四个快捷入口的地址，可在设置里修改。
+  /// 「关于 deer」/ 文章底部卡片里四个快捷入口的地址，可在设置里修改。
+  /// homepageUrl 现在对应「小店」入口。
   String websiteUrl;
   String homepageUrl;
   String sponsorUrl;
@@ -60,7 +61,10 @@ class RssSettings {
   String updateBaseUrl;
 
   static const defaultWebsiteUrl = 'https://www.dart.xin';
-  static const defaultHomepageUrl = 'https://github.com/zwdart/deer';
+  static const defaultHomepageUrl = 'https://fone.taobao.com';
+
+  /// 「小店」入口的旧默认值（GitHub 仓库）；老配置里仍是该值或留空时自动切到新默认。
+  static const legacyHomepageUrl = 'https://github.com/zwdart/deer';
   static const defaultSponsorUrl = 'https://github.com/sponsors/zwdart';
   static const defaultDiscoverUrl = 'https://www.dart.xin/pubrss';
 
@@ -159,15 +163,21 @@ class RssSettings {
           _ => d.qrImageQuality,
         },
         websiteUrl: _link(m['websiteUrl'], d.websiteUrl),
-        homepageUrl: _link(m['homepageUrl'], d.homepageUrl),
+        homepageUrl: _link(
+          m['homepageUrl'],
+          d.homepageUrl,
+          legacy: legacyHomepageUrl,
+        ),
         sponsorUrl: _link(m['sponsorUrl'], d.sponsorUrl),
         discoverUrl: _link(m['discoverUrl'], d.discoverUrl),
         updateBaseUrl: asString(m['updateBaseUrl']).trim(),
       );
 
-  static String _link(Object? value, String fallback) {
+  /// 空值回退到 [fallback]；等于历史默认值 [legacy] 也视为未自定义，一并切到新默认。
+  static String _link(Object? value, String fallback, {String? legacy}) {
     final text = asString(value).trim();
-    return text.isEmpty ? fallback : text;
+    if (text.isEmpty || (legacy != null && text == legacy)) return fallback;
+    return text;
   }
 }
 

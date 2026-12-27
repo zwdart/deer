@@ -662,6 +662,19 @@ void main() {
       expect(loaded.discoverUrl, RssSettings.defaultDiscoverUrl);
     });
 
+    test('legacy homepage default migrates to shop, custom value kept', () {
+      final legacy = RssSettings.fromJson({
+        'homepageUrl': RssSettings.legacyHomepageUrl,
+      }, RssSettings());
+      expect(legacy.homepageUrl, 'https://fone.taobao.com');
+      expect(legacy.homepageUrl, RssSettings.defaultHomepageUrl);
+
+      final custom = RssSettings.fromJson({
+        'homepageUrl': 'https://shop.example',
+      }, RssSettings());
+      expect(custom.homepageUrl, 'https://shop.example');
+    });
+
     test('toJson persists all four links', () {
       final s = RssSettings()
         ..websiteUrl = 'https://a.test'

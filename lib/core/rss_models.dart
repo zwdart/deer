@@ -111,6 +111,9 @@ class RecommendedFeed {
   final String category;
   final String description;
 
+  /// 可选：备注信息（服务端公共源维护，格式与描述一致）。
+  final String note;
+
   /// 可选：网站首页、图标、标签（服务端接口返回）。
   final String siteUrl;
   final String iconUrl;
@@ -129,6 +132,7 @@ class RecommendedFeed {
     this.url, {
     this.category = '',
     this.description = '',
+    this.note = '',
     this.siteUrl = '',
     this.iconUrl = '',
     this.tags = '',
@@ -154,6 +158,7 @@ class RecommendedFeed {
           .trim(),
       category: (json['category'] as String? ?? '').trim(),
       description: (json['description'] as String? ?? '').trim(),
+      note: (json['note'] as String? ?? '').trim(),
       siteUrl: (json['site_url'] as String? ?? '').trim(),
       iconUrl: (json['icon_url'] as String? ?? '').trim(),
       tags: (json['tags'] as String? ?? '').trim(),

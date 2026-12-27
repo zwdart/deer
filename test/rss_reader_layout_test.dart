@@ -4,6 +4,7 @@ import 'package:deer/core/i18n.dart';
 import 'package:deer/core/paths.dart';
 import 'package:deer/core/rss_models.dart';
 import 'package:deer/state/rss_controller.dart';
+import 'package:deer/ui/dialogs/about_dialog.dart';
 import 'package:deer/ui/screens/image_gallery_screen.dart';
 import 'package:deer/ui/screens/rss_reader_screen.dart';
 import 'package:deer/ui/theme.dart';
@@ -65,6 +66,21 @@ RssArticle _hugoArticle() => RssArticle(
           '<table><tr><th>名字</th><th>说明</th></tr>'
           '<tr><td>A</td><td>第一行</td></tr></table>'
           '<p>后文</p>',
+    );
+
+RssArticle _summaryArticle() => RssArticle(
+      id: 4,
+      feedId: 1,
+      title: '只有摘要的文章',
+      summary: '这是一段摘要，用来撑起正文区域。',
+    );
+
+RssArticle _linkedArticle() => RssArticle(
+      id: 5,
+      feedId: 1,
+      title: '带原文链接的文章',
+      link: 'https://example.com/article',
+      content: '<p>一段很短正文。</p>',
     );
 
 Future<void> _pumpReader(
@@ -331,5 +347,69 @@ void main() {
     });
     expect(divider, findsOneWidget);
     expect(tester.getSize(divider).height, 1);
+  });
+
+  testWidgets('摘要文章（无原文链接）也显示关于 deer 卡片与四个入口', (tester) async {
+    await _pumpReader(tester, _summaryArticle());
+
+    expect(find.text('阅读原文'), findsNothing);
+    expect(find.text('关于 deer'), findsOneWidget);
+    expect(find.text('官网'), findsOneWidget);
+    expect(find.text('小店'), findsOneWidget);
+    expect(find.text('赞助'), findsOneWidget);
+    expect(find.text('发现'), findsOneWidget);
+  });
+
+  testWidgets('有原文链接时关于 deer 卡片位于阅读原文按钮下方', (tester) async {
+    await _pumpReader(tester, _linkedArticle());
+
+    final original = find.widgetWithText(OutlinedButton, '阅读原文');
+    expect(original, findsOneWidget);
+    expect(find.text('关于 deer'), findsOneWidget);
+    expect(find.text('官网'), findsOneWidget);
+
+    final buttonBottom = tester.getBottomLeft(original).dy;
+    final cardTitleTop = tester.getTopLeft(find.text('关于 deer')).dy;
+    expect(cardTitleTop, greaterThan(buttonBottom));
+  });
+
+  testWidgets('关于 deer 弹框仍展示四个快捷入口', (tester) async {
+    tester.view.physicalSize = const Size(1000, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final dir = Directory.systemTemp.createTempSync('deer_about_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<RssController>.value(
+        value: _FakeRssController(AppPaths()..dataDir = dir.path),
+        child: MaterialApp(
+          theme: buildAppTheme(
+            brightness: Brightness.light,
+            platform: TargetPlatform.linux,
+          ),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => showAboutDeerDialog(context),
+                  child: const Text('open-about'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('open-about'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('官网'), findsOneWidget);
+    expect(find.text('小店'), findsOneWidget);
+    expect(find.text('赞助'), findsOneWidget);
+    expect(find.text('发现'), findsOneWidget);
   });
 }

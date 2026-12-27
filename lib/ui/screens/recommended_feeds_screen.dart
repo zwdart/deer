@@ -18,7 +18,10 @@ import '../widgets/common.dart';
 /// 「推荐」菜单：优先从服务端公共池拉一批 RSS/Atom 订阅源，离线时用本地精选兜底。
 /// 顶部介绍信息改为 AppBar 上的「说明」按钮点击弹框，不再常驻。
 class RecommendedFeedsScreen extends StatefulWidget {
-  const RecommendedFeedsScreen({super.key});
+  /// 测试可注入预配置的客户端；不传时按当前设置里的服务地址与凭据新建。
+  final PubrssClient? client;
+
+  const RecommendedFeedsScreen({super.key, this.client});
 
   @override
   State<RecommendedFeedsScreen> createState() => _RecommendedFeedsScreenState();
@@ -82,11 +85,13 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
     try {
       final settings = context.read<RssController>().settings;
       final env = settings.activePubrss;
-      final result = await PubrssClient(
-        appKey: env.appKey,
-        appSecret: env.appSecret,
-        baseUrl: env.baseUrl,
-      ).fetchSources(
+      final client = widget.client ??
+          PubrssClient(
+            appKey: env.appKey,
+            appSecret: env.appSecret,
+            baseUrl: env.baseUrl,
+          );
+      final result = await client.fetchSources(
         search: target.search.isEmpty ? null : target.search,
         category: target.category.isEmpty ? null : target.category,
         page: target.page,
@@ -137,6 +142,15 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
     _fetch(target);
   }
 
+  /// 手动刷新：回到第 1 页并替换列表（保留当前分类与搜索词）。
+  /// 请求期间忽略重复触发；返回 Future 供 RefreshIndicator 收起指示器。
+  Future<void> _refresh() async {
+    if (_feed.loading) return;
+    final target = _feed.reload();
+    setState(() {});
+    await _fetch(target);
+  }
+
   /// 加载更多：把下一页追加到列表末尾；到末页后按钮自动消失。
   void _loadMore() {
     final target = _feed.loadMore();
@@ -172,15 +186,7 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
       context,
       title: _introTitle ?? tr('rss.intro_title'),
       body: _introBody,
-      listUrl: _poolListUrl,
     );
-  }
-
-  /// 网页版公共源列表地址，随用户配置的服务地址走。
-  String get _poolListUrl {
-    final settings = context.read<RssController>().settings;
-    final origin = settings.activePubrss.baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
-    return '$origin/pubrss';
   }
 
   @override
@@ -206,7 +212,8 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                 onTap: _pickCategory,
                 buttonKey: const ValueKey('discover-category-filter'),
               ),
-        // 右上角三个图标：搜索、扫一扫、说明。
+        // 右上角图标：搜索、扫一扫、说明；桌面端额外提供刷新按钮
+        // （鼠标拖拽默认不触发下拉刷新），移动端靠下拉刷新，顶栏保持三按钮。
         // 翻页交给列表底部的「加载更多」，说明作为图标放回顶栏，不占列表末尾。
         actions: [
           IconButton(
@@ -214,6 +221,12 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
             icon: Icon(_searching ? Icons.close : Icons.search),
             onPressed: _toggleSearch,
           ),
+          if (AppPlatform.isDesktop)
+            IconButton(
+              tooltip: tr('ui.refresh'),
+              icon: Icon(_feed.loading ? Icons.sync : Icons.refresh),
+              onPressed: _feed.loading ? null : _refresh,
+            ),
           IconButton(
             tooltip: tr('rss.scan_feed_title'),
             icon: const Icon(Icons.qr_code_scanner),
@@ -259,9 +272,21 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
-          child: CustomScrollView(
+          child: RefreshIndicator(
+            onRefresh: _refresh,
+            child: CustomScrollView(
+            // 列表不满一屏时也能触发下拉刷新。
+            physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               const SliverToBoxAdapter(child: SizedBox(height: 12)),
+              // 刷新/切换查询期间保留旧列表时，顶部细进度条给出反馈。
+              if (_feed.loading && _feed.items.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                    child: LinearProgressIndicator(minHeight: 2, color: c.accent),
+                  ),
+                ),
               // loading 指示 + 离线/错误 banner
               if (_feed.offline)
                 SliverPadding(
@@ -282,12 +307,14 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              tr('rss.server_failed'),
+                              _feed.fellBackToLocal
+                                  ? tr('rss.server_failed')
+                                  : tr('rss.server_failed_keep_list'),
                               style: TextStyle(fontSize: 12.5, color: c.muted),
                             ),
                           ),
                           TextButton(
-                            onPressed: () => _fetch(_feed.reload()),
+                            onPressed: _refresh,
                             child: Text(tr('rss.retry')),
                           ),
                         ],
@@ -383,6 +410,7 @@ class _RecommendedFeedsScreenState extends State<RecommendedFeedsScreen> {
                 const SliverToBoxAdapter(child: SizedBox(height: 28)),
               ],
             ],
+          ),
           ),
         ),
       ),

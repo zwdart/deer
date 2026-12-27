@@ -153,6 +153,26 @@ class _PubrssShareScreenState extends State<PubrssShareScreen> {
                             color: c.muted,
                           ),
                         ),
+                      if (feed.note.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          tr('rss.feed_note'),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: c.faint,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        SelectableText(
+                          feed.note,
+                          style: TextStyle(
+                            fontSize: 14,
+                            height: 1.6,
+                            color: c.muted,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 18),
                       if (_server != null)
                         _infoRow(

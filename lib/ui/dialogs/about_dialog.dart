@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/i18n.dart';
-import '../../services/url_opener.dart';
 import '../../state/rss_controller.dart';
 import '../adaptive.dart';
 import '../navigation.dart';
 import '../theme.dart';
+import '../widgets/about_links.dart';
 
 /// 「关于 deer」独立弹框：只讲 RSS 相关的三件事，附版本与四个快捷网址。
 Future<void> showAboutDeerDialog(BuildContext context, {String version = ''}) {
@@ -98,33 +98,13 @@ Future<void> showAboutDeerDialog(BuildContext context, {String version = ''}) {
                   const SizedBox(height: 18),
                   Divider(height: 1, color: c.border),
                   const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      _linkButton(
-                        c,
-                        icon: Icons.language_rounded,
-                        label: tr('about.link_website'),
-                        url: settings.websiteUrl,
-                      ),
-                      _linkButton(
-                        c,
-                        icon: Icons.home_outlined,
-                        label: tr('about.link_homepage'),
-                        url: settings.homepageUrl,
-                      ),
-                      _linkButton(
-                        c,
-                        icon: Icons.favorite_outline,
-                        label: tr('about.link_sponsor'),
-                        url: settings.sponsorUrl,
-                      ),
-                      _linkButton(
-                        c,
-                        icon: Icons.explore_outlined,
-                        label: tr('about.link_discover'),
-                        url: settings.discoverUrl,
-                      ),
-                    ],
+                  AboutLinksRow(
+                    links: aboutLinks(
+                      websiteUrl: settings.websiteUrl,
+                      homepageUrl: settings.homepageUrl,
+                      sponsorUrl: settings.sponsorUrl,
+                      discoverUrl: settings.discoverUrl,
+                    ),
                   ),
                   const SizedBox(height: 14),
                   Center(
@@ -142,40 +122,6 @@ Future<void> showAboutDeerDialog(BuildContext context, {String version = ''}) {
         ),
       );
     },
-  );
-}
-
-Widget _linkButton(
-  AppColors c, {
-  required IconData icon,
-  required String label,
-  required String url,
-}) {
-  return Expanded(
-    child: InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: () => openUrl(url),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: c.accent.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              alignment: Alignment.center,
-              child: Icon(icon, size: 19, color: c.accent),
-            ),
-            const SizedBox(height: 6),
-            Text(label, style: TextStyle(fontSize: 11, color: c.muted)),
-          ],
-        ),
-      ),
-    ),
   );
 }
 

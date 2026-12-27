@@ -11,6 +11,7 @@ import '../../state/rss_controller.dart';
 import '../adaptive.dart';
 import '../dialogs/rss_dialogs.dart';
 import '../theme.dart';
+import '../widgets/about_links.dart';
 import '../widgets/common.dart';
 import '../widgets/rss_cards.dart';
 import '../widgets/rss_html_body.dart';
@@ -425,7 +426,7 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
                             gutter + 20,
                             6,
                             gutter + 20,
-                            28,
+                            0,
                           ),
                           sliver: SliverToBoxAdapter(
                             child: OutlinedButton.icon(
@@ -436,6 +437,20 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
                             ),
                           ),
                         ),
+                      // 「关于 deer」卡片：不依赖原文链接，摘要文章同样展示。
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          gutter + 20,
+                          article.link.isNotEmpty ? 18 : 6,
+                          gutter + 20,
+                          0,
+                        ),
+                        sliver: SliverToBoxAdapter(
+                          child: AboutDeerCard(
+                            onOpen: (url) => openInBrowser(context, url),
+                          ),
+                        ),
+                      ),
                       const SliverPadding(padding: EdgeInsets.only(bottom: 28)),
                     ],
                   );

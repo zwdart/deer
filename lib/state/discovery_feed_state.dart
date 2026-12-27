@@ -113,6 +113,13 @@ class DiscoveryFeedState {
   bool loadingMore = false;
   bool offline = false;
 
+  /// 是否回退到了本地精选目录（首次加载/切换查询失败时）。
+  /// 刷新失败但保留了已有列表时为 false，界面据此区分提示文案。
+  bool fellBackToLocal = false;
+
+  /// 当前 [items] 对应的查询 key；用于判断刷新失败时旧列表是否仍属于当前查询。
+  String? _itemsKey;
+
   DiscoveryFeedState({PubrssQuery? query}) : query = query ?? const PubrssQuery();
 
   bool get canLoadMore =>
@@ -164,28 +171,41 @@ class DiscoveryFeedState {
   }) {
     if (!_isCurrent(forQuery)) return;
     items = append ? appendFeeds(items, result.items) : List.unmodifiable(result.items);
+    _itemsKey = forQuery.key;
     categories = result.categories;
     page = result.page ?? forQuery.page;
     totalPages = result.totalPages ?? 1;
     loading = false;
     loadingMore = false;
     offline = false;
+    fellBackToLocal = false;
   }
 
-  /// 应用失败响应：仅替换式回退到本地精选，并进入离线态禁用加载更多。
+  /// 应用失败响应：
+  /// - 首次加载 / 切换查询失败：替换式回退到本地精选并进入离线态；
+  /// - 刷新或加载更多失败且已有当前查询的列表：保留旧列表与分面，只标记离线，
+  ///   避免网络抖动把服务端列表覆盖成少量本地精选。
   void applyFailure({
     required PubrssQuery forQuery,
     required bool append,
     required List<RecommendedFeed> catalog,
   }) {
     if (!_isCurrent(forQuery)) return;
-    if (!append) items = List.unmodifiable(localFallback(forQuery, catalog));
-    categories = facetsFromCatalog(forQuery, catalog);
-    page = 1;
-    totalPages = 1;
+    final keepItems = items.isNotEmpty && _itemsKey == query.key;
+    if (!append && !keepItems) {
+      items = List.unmodifiable(localFallback(forQuery, catalog));
+      categories = facetsFromCatalog(forQuery, catalog);
+      page = 1;
+      totalPages = 1;
+    } else if (append) {
+      categories = facetsFromCatalog(forQuery, catalog);
+      page = 1;
+      totalPages = 1;
+    }
     loading = false;
     loadingMore = false;
     offline = true;
+    fellBackToLocal = !keepItems;
   }
 
   bool _isCurrent(PubrssQuery forQuery) =>

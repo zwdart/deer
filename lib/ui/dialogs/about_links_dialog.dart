@@ -18,7 +18,7 @@ Future<void> showAboutLinksDialog(BuildContext context) {
       fallback: RssSettings.defaultWebsiteUrl,
     ),
     _LinkField(
-      icon: Icons.home_outlined,
+      icon: Icons.storefront_outlined,
       labelKey: 'about.link_homepage',
       controller: TextEditingController(text: settings.homepageUrl),
       fallback: RssSettings.defaultHomepageUrl,

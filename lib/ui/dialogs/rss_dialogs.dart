@@ -18,6 +18,7 @@ import '../../core/image_cache.dart';
 import '../../core/notes.dart';
 import '../../core/rss_models.dart';
 import '../../core/rss_settings.dart';
+import '../../core/share_text.dart';
 import '../../services/url_opener.dart';
 import '../../rss/pubrss_client.dart';
 import '../../rss/rss_probe.dart';
@@ -29,6 +30,7 @@ import '../screens/note_editor_screen.dart';
 import '../screens/pubrss_share_screen.dart';
 import '../screens/qr_scanner_screen.dart';
 import '../theme.dart';
+import '../widgets/about_links.dart';
 import '../widgets/feed_probe_panel.dart';
 import 'dialogs.dart';
 
@@ -925,9 +927,10 @@ Future<RssArticleAction?> runArticleAction(
     case RssArticleAction.share:
       await SharePlus.instance.share(
         ShareParams(
-          text: article.link.isEmpty
-              ? article.title
-              : '${article.title}\n${article.link}',
+          text: buildArticleShareText(
+            title: article.title,
+            link: article.link,
+          ),
         ),
       );
     case RssArticleAction.original:
@@ -1507,6 +1510,7 @@ Future<void> showFeedDetailsDialog(
   String siteUrl = '',
   String category = '',
   String description = '',
+  String note = '',
   String tags = '',
   String language = '',
   String feedType = '',
@@ -1522,6 +1526,7 @@ Future<void> showFeedDetailsDialog(
       siteUrl: siteUrl,
       category: category,
       description: description,
+      note: note,
       tags: tags,
       language: language,
       feedType: feedType,
@@ -1538,6 +1543,7 @@ class _FeedDetailsDialog extends StatefulWidget {
   final String siteUrl;
   final String category;
   final String description;
+  final String note;
   final String tags;
   final String language;
   final String feedType;
@@ -1551,6 +1557,7 @@ class _FeedDetailsDialog extends StatefulWidget {
     this.siteUrl = '',
     this.category = '',
     this.description = '',
+    this.note = '',
     this.tags = '',
     this.language = '',
     this.feedType = '',
@@ -1798,6 +1805,26 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
                           ),
                         ),
                       ],
+                      if (widget.note.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          tr('rss.feed_note'),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: c.faint,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        SelectableText(
+                          widget.note,
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.55,
+                            color: c.muted,
+                          ),
+                        ),
+                      ],
                       Divider(color: c.border, height: 30),
                       _FeedInfoRow(
                         label: tr('rss.feed_url'),
@@ -2009,20 +2036,19 @@ String _initialOf(String name) {
 
 // ==================== 精选订阅源说明 ====================
 
-/// 「精选订阅源」页的说明弹框：展示提示信息与网页版完整列表入口。
+/// 「精选订阅源」页的说明弹框：展示提示信息与「关于 deer」卡片。
 Future<void> showCuratedIntroDialog(
   BuildContext context, {
   required String title,
   String? body,
-  String? listUrl,
 }) {
   return showRssSheet<void>(
     context: context,
-    child: _CuratedIntroView(title: title, body: body, listUrl: listUrl),
+    child: _CuratedIntroView(title: title, body: body),
   );
 }
 
-/// 头部 + 提示信息 + 网页版列表入口；服务端若下发自定义正文，用它替换本地要点，
+/// 头部 + 提示信息 + 「关于 deer」卡片；服务端若下发自定义正文，用它替换本地要点，
 /// 避免同一段信息说两遍。
 class _CuratedIntroView extends StatelessWidget {
   final String title;
@@ -2030,10 +2056,7 @@ class _CuratedIntroView extends StatelessWidget {
   /// 服务端文案；为空时用本地要点。
   final String? body;
 
-  /// 网页版公共源列表地址，展示为可选中复制的链接行。
-  final String? listUrl;
-
-  const _CuratedIntroView({required this.title, this.body, this.listUrl});
+  const _CuratedIntroView({required this.title, this.body});
 
   @override
   Widget build(BuildContext context) {
@@ -2111,59 +2134,8 @@ class _CuratedIntroView extends StatelessWidget {
             text: tr('rss.intro_local_point'),
           ),
         ],
-        if (listUrl != null && listUrl!.trim().isNotEmpty) ...[
-          const SizedBox(height: 16),
-          _WebListLink(url: listUrl!.trim()),
-        ],
-      ],
-    );
-  }
-}
-
-/// 网页版完整列表的入口：底部居中两个方块图标按钮（复制链接 / 打开浏览器）。
-class _WebListLink extends StatelessWidget {
-  final String url;
-
-  const _WebListLink({required this.url});
-
-  Future<void> _copy(BuildContext context) async {
-    await Clipboard.setData(ClipboardData(text: url));
-    if (context.mounted) showAppSnack(context, tr('ui.copied'));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = appColors(context);
-    final base = IconButton.styleFrom(
-      minimumSize: const Size(44, 44),
-      padding: EdgeInsets.zero,
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-    );
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        IconButton(
-          tooltip: tr('ui.copy_link'),
-          onPressed: () => _copy(context),
-          icon: const Icon(Icons.content_copy_rounded, size: 20),
-          style: base.copyWith(
-            foregroundColor: WidgetStatePropertyAll(c.text),
-            backgroundColor: WidgetStatePropertyAll(c.panel),
-            side: WidgetStatePropertyAll(BorderSide(color: c.border)),
-          ),
-        ),
-        const SizedBox(width: 10),
-        IconButton(
-          tooltip: tr('ui.open_in_browser'),
-          onPressed: () => openInBrowser(context, url),
-          icon: const Icon(Icons.open_in_new_rounded, size: 20),
-          style: base.copyWith(
-            foregroundColor: WidgetStatePropertyAll(c.text),
-            backgroundColor: WidgetStatePropertyAll(c.panel),
-            side: WidgetStatePropertyAll(BorderSide(color: c.border)),
-          ),
-        ),
+        const SizedBox(height: 16),
+        AboutDeerCard(onOpen: (url) => openInBrowser(context, url)),
       ],
     );
   }

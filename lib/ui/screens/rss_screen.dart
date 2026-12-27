@@ -190,15 +190,18 @@ class _RssScreenState extends State<RssScreen> {
                 ? _exitSearch(rss)
                 : setState(() => _searching = true),
           ),
-          IconAction(
-            icon: rss.syncing ? Icons.sync : Icons.refresh,
-            tooltip: tr(
-              rss.scope == RssScope.feed || rss.scope == RssScope.folder
-                  ? 'rss.sync_current_scope'
-                  : 'rss.sync_all_feeds',
+          // 刷新入口：桌面端用顶栏按钮（鼠标拖拽默认不触发下拉刷新），
+          // 移动端靠列表下拉刷新（空状态另有「立即同步」按钮）。
+          if (AppPlatform.isDesktop)
+            IconAction(
+              icon: rss.syncing ? Icons.sync : Icons.refresh,
+              tooltip: tr(
+                rss.scope == RssScope.feed || rss.scope == RssScope.folder
+                    ? 'rss.sync_current_scope'
+                    : 'rss.sync_all_feeds',
+              ),
+              onPressed: rss.syncing ? null : () => _refresh(rss),
             ),
-            onPressed: rss.syncing ? null : () => _refresh(rss),
-          ),
           IconAction(
             icon: Icons.more_horiz,
             tooltip: tr('ui.more'),
