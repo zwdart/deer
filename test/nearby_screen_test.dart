@@ -1,17 +1,23 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:deer/core/paths.dart';
 import 'package:deer/nearby/nearby_controller.dart';
 import 'package:deer/nearby/nearby_models.dart';
+import 'package:deer/state/rss_controller.dart';
 import 'package:deer/ui/adaptive.dart';
 import 'package:deer/ui/screens/nearby_chat_screen.dart';
 import 'package:deer/ui/screens/nearby_group_chat_screen.dart';
+import 'package:deer/ui/screens/nearby_info_dialogs.dart';
 import 'package:deer/ui/screens/nearby_screen.dart';
 import 'package:deer/ui/theme.dart';
+import 'package:deer/ui/widgets/about_links.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -86,6 +92,42 @@ class _ScanResultHost extends StatelessWidget {
   }
 }
 
+class _JoinGroupHost extends StatelessWidget {
+  final String raw;
+  final NearbyTarget target;
+  final ValueChanged<String?> onResult;
+
+  const _JoinGroupHost({
+    required this.raw,
+    required this.target,
+    required this.onResult,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: TextButton(
+          onPressed: () async {
+            final controller = Provider.of<NearbyController>(
+              context,
+              listen: false,
+            );
+            final result = await showNearbyGroupJoinDialog(
+              context,
+              controller,
+              raw,
+              target,
+            );
+            onResult(result);
+          },
+          child: const Text('打开发起加入'),
+        ),
+      ),
+    );
+  }
+}
+
 class _FakeNearby extends NearbyController {
   _FakeNearby({
     List<NearbyDevice>? devices,
@@ -113,11 +155,20 @@ class _FakeNearby extends NearbyController {
   final List<String> forwardedTargets = [];
   final List<String> forwardedTexts = [];
   final List<String> forwardedFiles = [];
+  final List<List<String>> droppedPeerFiles = [];
+  final List<List<String>> droppedGroupFiles = [];
+  final Map<String, double> fakeSpeeds = {};
   bool canForwardValue = true;
   bool forwardResult = true;
+  bool connectShouldFail = false;
   int connectCalls = 0;
   bool visible = false;
   bool searchingState = false;
+  final List<String> joinCalls = [];
+  Future<NearbyGroupJoinResult> Function(String raw)? onJoinGroup;
+  NearbyGroupJoinResult joinResult = const NearbyGroupJoinResult.failure(
+    NearbyGroupJoinError.notFound,
+  );
 
   @override
   bool get pageVisible => visible;
@@ -176,25 +227,55 @@ class _FakeNearby extends NearbyController {
   @override
   Future<String?> connectDevice(NearbyDevice device) async {
     connectCalls++;
+    if (connectShouldFail) {
+      device.link = NearbyLink.disconnected;
+      notifyListeners();
+      return null;
+    }
     device.link = NearbyLink.connected;
     notifyListeners();
     return device.id;
   }
 
   @override
+  String groupQrPayload(String groupId) {
+    final g = group(groupId);
+    if (g == null) return '';
+    return nearbyGroupQrPayload(
+      ip: lanIp,
+      port: port,
+      id: 'self',
+      name: '测试机',
+      platform: 'linux',
+      groupId: g.id,
+      groupName: g.displayName,
+    );
+  }
+
+  @override
+  Future<NearbyGroupJoinResult> joinGroupByQr(String raw) async {
+    joinCalls.add(raw);
+    final handler = onJoinGroup;
+    if (handler != null) return handler(raw);
+    return joinResult;
+  }
+
+  @override
   Future<bool> sendText(String peerId, String text) async {
     sentTexts.add(text);
-    fakeMessages.putIfAbsent(peerId, () => []).add(
-      NearbyMessage(
-        id: 'm${sentTexts.length}',
-        peerId: peerId,
-        mine: true,
-        kind: NearbyMessageKind.text,
-        text: text,
-        status: NearbyMessageStatus.sent,
-        ts: DateTime.now().millisecondsSinceEpoch,
-      ),
-    );
+    fakeMessages
+        .putIfAbsent(peerId, () => [])
+        .add(
+          NearbyMessage(
+            id: 'm${sentTexts.length}',
+            peerId: peerId,
+            mine: true,
+            kind: NearbyMessageKind.text,
+            text: text,
+            status: NearbyMessageStatus.sent,
+            ts: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
     notifyListeners();
     return true;
   }
@@ -203,6 +284,30 @@ class _FakeNearby extends NearbyController {
   Future<bool> retryMessage(String peerId, String messageId) async {
     retried.add(messageId);
     return true;
+  }
+
+  @override
+  double? transferSpeedFor(String messageId) => fakeSpeeds[messageId];
+
+  void setTransferSpeed(String messageId, double? speed) {
+    if (speed == null) {
+      fakeSpeeds.remove(messageId);
+    } else {
+      fakeSpeeds[messageId] = speed;
+    }
+    notifyListeners();
+  }
+
+  @override
+  Future<int> sendFiles(String peerId, List<String> paths) async {
+    droppedPeerFiles.add(List.of(paths));
+    return paths.length;
+  }
+
+  @override
+  Future<int> sendGroupFiles(String groupId, List<String> paths) async {
+    droppedGroupFiles.add(List.of(paths));
+    return paths.length;
   }
 
   @override
@@ -255,17 +360,19 @@ class _FakeNearby extends NearbyController {
   @override
   Future<bool> sendGroupText(String groupId, String text) async {
     groupSentTexts.add(text);
-    fakeGroupMessages.putIfAbsent(groupId, () => []).add(
-      NearbyMessage(
-        id: 'gm${groupSentTexts.length}',
-        peerId: groupId,
-        mine: true,
-        kind: NearbyMessageKind.text,
-        text: text,
-        status: NearbyMessageStatus.sent,
-        ts: DateTime.now().millisecondsSinceEpoch,
-      ),
-    );
+    fakeGroupMessages
+        .putIfAbsent(groupId, () => [])
+        .add(
+          NearbyMessage(
+            id: 'gm${groupSentTexts.length}',
+            peerId: groupId,
+            mine: true,
+            kind: NearbyMessageKind.text,
+            text: text,
+            status: NearbyMessageStatus.sent,
+            ts: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
     notifyListeners();
     return true;
   }
@@ -277,7 +384,8 @@ class _FakeNearby extends NearbyController {
   }
 
   @override
-  Future<bool> canForwardMessage(NearbyMessage message) async => canForwardValue;
+  Future<bool> canForwardMessage(NearbyMessage message) async =>
+      canForwardValue;
 
   @override
   Future<bool> forwardMessage(
@@ -296,19 +404,160 @@ class _FakeNearby extends NearbyController {
   }
 }
 
-void main() {
-  Widget wrap(NearbyController controller, Widget home) {
-    return ChangeNotifierProvider<NearbyController>.value(
-      value: controller,
-      child: MaterialApp(
-        theme: buildAppTheme(
-          brightness: Brightness.light,
-          platform: TargetPlatform.linux,
-        ),
-        home: home,
+class _AttachmentPickHost extends StatefulWidget {
+  final Future<List<String>> Function(bool imageOnly) pickPaths;
+  final List<List<String>> sent;
+  final bool mobile;
+  final String? temporaryDir;
+  final int? maxMobileFileSize;
+
+  const _AttachmentPickHost({
+    required this.pickPaths,
+    required this.sent,
+    this.mobile = false,
+    this.temporaryDir,
+    this.maxMobileFileSize,
+  });
+
+  @override
+  State<_AttachmentPickHost> createState() => _AttachmentPickHostState();
+}
+
+class _AttachmentPickHostState extends State<_AttachmentPickHost> {
+  final TextEditingController _input = TextEditingController();
+  bool _busy = false;
+  bool _reading = false;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await pickNearbyAttachments(
+        context,
+        (paths) async {
+          widget.sent.add(List.of(paths));
+          return paths.length;
+        },
+        pickPaths: widget.pickPaths,
+        onReadingChanged: (value) {
+          if (mounted) setState(() => _reading = value);
+        },
+        mobile: widget.mobile,
+        temporaryDir: widget.temporaryDir,
+        maxMobileFileSize: widget.maxMobileFileSize ?? nearbyMobileMaxFileSize,
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _reading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: NearbyComposer(
+        controller: _input,
+        busy: _busy,
+        reading: _reading,
+        onPick: _pick,
+        onSend: () {},
       ),
     );
   }
+}
+
+void main() {
+  Widget wrap(NearbyController controller, Widget home, {RssController? rss}) {
+    final app = MaterialApp(
+      theme: buildAppTheme(
+        brightness: Brightness.light,
+        platform: TargetPlatform.linux,
+      ),
+      home: home,
+    );
+    if (rss == null) {
+      return ChangeNotifierProvider<NearbyController>.value(
+        value: controller,
+        child: app,
+      );
+    }
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider<NearbyController>.value(value: controller),
+        ChangeNotifierProvider<RssController>.value(value: rss),
+      ],
+      child: app,
+    );
+  }
+
+  test('附件选项：移动端包含拍照发送，桌面端不包含', () {
+    final mobile = nearbyAttachmentChoices(mobile: true);
+    expect(mobile.map((e) => e.value), ['camera', 'image', 'file']);
+    expect(mobile.first.labelKey, 'nearby.take_photo_send');
+
+    final desktop = nearbyAttachmentChoices(mobile: false);
+    expect(desktop.map((e) => e.value), ['image', 'file']);
+  });
+
+  testWidgets('拍照发送把照片路径交给发送回调', (tester) async {
+    final sent = <List<String>>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => sendNearbyCameraPhoto(context, (paths) async {
+                sent.add(List.of(paths));
+                return paths.length;
+              }, takePhoto: () async => '/tmp/photo.jpg'),
+              child: const Text('拍照发送测试'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('拍照发送测试'));
+    await tester.pump();
+    await tester.pump();
+    expect(sent, [
+      ['/tmp/photo.jpg'],
+    ]);
+  });
+
+  testWidgets('拍照失败时提示无法拍照', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => sendNearbyCameraPhoto(
+                context,
+                (paths) async => paths.length,
+                takePhoto: () async => throw Exception('没有相机权限'),
+              ),
+              child: const Text('拍照失败测试'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('拍照失败测试'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('无法拍照'), findsOneWidget);
+  });
 
   group('近聊列表页', () {
     testWidgets('没有设备时展示空状态与手动入口', (tester) async {
@@ -319,7 +568,7 @@ void main() {
 
       expect(find.text('近聊快传'), findsOneWidget);
       expect(find.text('未在查找附近设备'), findsOneWidget);
-      expect(find.text('点击右上角「查找」查找同一 Wi-Fi 下的设备'), findsOneWidget);
+      expect(find.textContaining('点击右上角「查找」'), findsNothing);
       expect(find.text('地址连接'), findsOneWidget);
       expect(find.byTooltip('查找'), findsOneWidget);
       expect(controller.searching, isFalse);
@@ -355,6 +604,36 @@ void main() {
       expect(find.text('二维码'), findsOneWidget);
       expect(find.text('地址连接'), findsWidgets);
       expect(find.text('扫一扫'), findsOneWidget);
+      expect(find.text('关于'), findsOneWidget);
+    });
+
+    testWidgets('右上角菜单打开关于弹框并展示说明与关于卡片', (tester) async {
+      final controller = _FakeNearby();
+      addTearDown(controller.dispose);
+      final dir = Directory.systemTemp.createTempSync('deer_nearby_about');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final rss = RssController(AppPaths()..dataDir = dir.path);
+      addTearDown(rss.dispose);
+
+      await tester.pumpWidget(wrap(controller, const NearbyScreen(), rss: rss));
+      await tester.pump();
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await pumpUi(tester);
+      await tester.tap(find.text('关于'));
+      await pumpUi(tester);
+
+      expect(find.text('关于近聊快传'), findsOneWidget);
+      expect(find.text('局域网内互传文字、图片和文件'), findsOneWidget);
+      expect(find.textContaining('自动查找会通过局域网广播'), findsOneWidget);
+      expect(find.textContaining('地址连接'), findsWidgets);
+      expect(find.textContaining('不经过服务器'), findsOneWidget);
+      expect(find.byType(AboutDeerCard), findsOneWidget);
+      expect(find.text('关于 deer'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('关闭'));
+      await pumpUi(tester);
+      expect(find.text('关于近聊快传'), findsNothing);
     });
 
     testWidgets('右上角菜单打开二维码弹框', (tester) async {
@@ -518,6 +797,95 @@ void main() {
       expect(find.text('发消息…'), findsOneWidget);
       expect(controller.connectCalls, 0);
     });
+
+    testWidgets('断开但有历史的设备可直接进入查看记录，并自动尝试连接一次', (tester) async {
+      final device = NearbyDevice(
+        id: 'p1',
+        name: '旧手机',
+        platform: 'android',
+        ip: '192.168.1.9',
+        port: 42224,
+        lastConnectedAt: DateTime.now().subtract(const Duration(minutes: 5)),
+      );
+      final controller = _FakeNearby(
+        devices: [device],
+        messages: {
+          'p1': [
+            NearbyMessage(
+              id: 'm1',
+              peerId: 'p1',
+              mine: false,
+              kind: NearbyMessageKind.text,
+              text: '断开前的历史消息',
+              status: NearbyMessageStatus.sent,
+              ts: DateTime.now().millisecondsSinceEpoch,
+            ),
+          ],
+        },
+      )..connectShouldFail = true;
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(wrap(controller, const NearbyScreen()));
+      await tester.pump();
+
+      await tester.tap(find.text('旧手机'));
+      await tester.pumpAndSettle();
+      expect(controller.connectCalls, 1);
+      expect(find.byType(NearbyChatScreen), findsOneWidget);
+      expect(find.text('断开前的历史消息'), findsOneWidget);
+      expect(find.text('连接已断开'), findsOneWidget);
+      expect(find.text('连接已断开，重连后可发送'), findsOneWidget);
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.enabled, isFalse);
+      final attach = tester.widget<IconButton>(
+        find.widgetWithIcon(IconButton, Icons.add_circle_outline),
+      );
+      expect(attach.onPressed, isNull);
+    });
+
+    testWidgets('有历史的断开设备进入时连接成功会自动恢复发送', (tester) async {
+      final device = NearbyDevice(
+        id: 'p1',
+        name: '旧手机',
+        platform: 'android',
+        ip: '192.168.1.9',
+        port: 42224,
+        lastConnectedAt: DateTime.now().subtract(const Duration(minutes: 5)),
+      );
+      final controller = _FakeNearby(devices: [device]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(wrap(controller, const NearbyScreen()));
+      await tester.pump();
+
+      await tester.tap(find.text('旧手机'));
+      await tester.pumpAndSettle();
+      expect(controller.connectCalls, 1);
+      expect(find.byType(NearbyChatScreen), findsOneWidget);
+      expect(find.text('连接已断开'), findsNothing);
+      expect(find.text('发消息…'), findsWidgets);
+      expect(tester.widget<TextField>(find.byType(TextField)).enabled, isTrue);
+    });
+
+    testWidgets('附近没有历史的新设备连接失败仍提示且不进入会话', (tester) async {
+      final device = NearbyDevice(
+        id: 'new',
+        name: '新设备',
+        platform: 'android',
+        ip: '192.168.1.20',
+        port: 42224,
+        seenAt: DateTime.now(),
+      );
+      final controller = _FakeNearby(devices: [device])
+        ..connectShouldFail = true;
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(wrap(controller, const NearbyScreen()));
+      await tester.pump();
+
+      await tester.tap(find.text('新设备'));
+      await pumpUi(tester);
+      expect(controller.connectCalls, 1);
+      expect(find.byType(NearbyChatScreen), findsNothing);
+      expect(find.text('连不上：对方未打开应用，或双方网络不通'), findsOneWidget);
+    });
   });
 
   group('群聊', () {
@@ -606,6 +974,242 @@ void main() {
       await tester.tap(find.text('部分未送达，点击重试'));
       await tester.pump();
       expect(controller.groupRetried, ['m2']);
+    });
+
+    testWidgets('群聊关于弹框展示成员信息与地址', (tester) async {
+      final peer = NearbyDevice(
+        id: 'p1',
+        name: '小明的电脑',
+        platform: 'windows',
+        ip: '192.168.1.8',
+        port: 42224,
+        link: NearbyLink.connected,
+      );
+      final group = NearbyGroup(
+        id: 'g1',
+        name: '三人行',
+        members: [
+          NearbyGroupMember(
+            id: 'p1',
+            name: '小明的电脑',
+            platform: 'windows',
+            ip: '192.168.1.8',
+            port: 42224,
+          ),
+          NearbyGroupMember(
+            id: 'p2',
+            name: '旧手机',
+            platform: 'android',
+            ip: '192.168.1.9',
+            port: 42224,
+          ),
+        ],
+      );
+      final controller = _FakeNearby(devices: [peer], groups: [group]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        wrap(controller, const NearbyGroupChatScreen(groupId: 'g1')),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await pumpUi(tester);
+      expect(find.text('关于'), findsOneWidget);
+      expect(find.text('清空'), findsOneWidget);
+      expect(find.text('删除'), findsOneWidget);
+      await tester.tap(find.text('关于'));
+      await pumpUi(tester);
+
+      expect(find.text('群聊信息'), findsOneWidget);
+      expect(find.text('三人行'), findsWidgets);
+      expect(find.text('3 人'), findsNWidgets(2));
+      expect(find.text('我（本机）'), findsOneWidget);
+      expect(find.text('测试机'), findsOneWidget);
+      expect(find.textContaining('192.168.1.5:42224'), findsOneWidget);
+      expect(find.text('小明的电脑'), findsWidgets);
+      expect(find.textContaining('192.168.1.8:42224'), findsOneWidget);
+      expect(find.text('旧手机'), findsOneWidget);
+      expect(find.textContaining('192.168.1.9:42224'), findsOneWidget);
+      expect(find.text('已连接'), findsOneWidget);
+      expect(find.text('未连接'), findsOneWidget);
+
+      await tester.tap(find.text('关闭'));
+      await pumpUi(tester);
+      expect(find.text('群聊信息'), findsNothing);
+    });
+
+    testWidgets('群聊成员很多时关于弹框可滚动并显示滚动条', (tester) async {
+      final group = NearbyGroup(
+        id: 'g1',
+        name: '大群',
+        members: [
+          for (var i = 0; i < 16; i++)
+            NearbyGroupMember(
+              id: 'p$i',
+              name: '成员$i',
+              platform: 'android',
+              ip: '192.168.1.${10 + i}',
+              port: 42224,
+            ),
+        ],
+      );
+      final controller = _FakeNearby(groups: [group]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        wrap(controller, const NearbyGroupChatScreen(groupId: 'g1')),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await pumpUi(tester);
+      await tester.tap(find.text('关于'));
+      await pumpUi(tester);
+
+      final dialogScrollbar = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(Scrollbar),
+      );
+      expect(dialogScrollbar, findsOneWidget);
+      expect(tester.widget<Scrollbar>(dialogScrollbar).thumbVisibility, isTrue);
+
+      final scrollView = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(SingleChildScrollView),
+      );
+      expect(scrollView, findsOneWidget);
+      final scrollable = find.descendant(
+        of: scrollView,
+        matching: find.byType(Scrollable),
+      );
+      final position = tester.state<ScrollableState>(scrollable).position;
+      expect(position.maxScrollExtent, greaterThan(0));
+
+      await tester.drag(scrollable, const Offset(0, -240));
+      await pumpUi(tester);
+      expect(position.pixels, greaterThan(0));
+
+      await tester.tap(find.text('关闭'));
+      await pumpUi(tester);
+      expect(find.text('群聊信息'), findsNothing);
+    });
+
+    testWidgets('群聊页可打开邀请二维码弹框', (tester) async {
+      final group = NearbyGroup(
+        id: 'g1',
+        name: '扫码群',
+        members: [NearbyGroupMember(id: 'p1', name: '小明的电脑')],
+      );
+      final controller = _FakeNearby(groups: [group]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        wrap(controller, const NearbyGroupChatScreen(groupId: 'g1')),
+      );
+      await tester.pump();
+
+      expect(find.byTooltip('邀请成员'), findsOneWidget);
+      await tester.tap(find.byTooltip('邀请成员'));
+      await pumpUi(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.text('邀请加入群聊'), findsOneWidget);
+      expect(find.text('扫码群'), findsWidgets);
+      expect(find.text('2 人'), findsWidgets);
+      expect(find.byType(QrImageView), findsOneWidget);
+      expect(find.textContaining('扫一扫'), findsOneWidget);
+
+      await tester.tap(find.text('关闭'));
+      await pumpUi(tester);
+      expect(find.text('邀请加入群聊'), findsNothing);
+      expect(find.byType(QrImageView), findsNothing);
+    });
+
+    testWidgets('扫码群二维码确认加入时显示加载态，成功后返回群 ID', (tester) async {
+      final controller = _FakeNearby();
+      addTearDown(controller.dispose);
+      final completer = Completer<NearbyGroupJoinResult>();
+      controller.onJoinGroup = (_) => completer.future;
+      final raw = nearbyGroupQrPayload(
+        ip: '192.168.1.8',
+        port: 42224,
+        id: 'p1',
+        name: '小明的电脑',
+        platform: 'windows',
+        groupId: 'g_new',
+        groupName: '扫码群',
+      );
+      final target = parseNearbyTarget(raw)!;
+      String? result;
+      await tester.pumpWidget(
+        wrap(
+          controller,
+          _JoinGroupHost(raw: raw, target: target, onResult: (v) => result = v),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('打开发起加入'));
+      await pumpUi(tester);
+      expect(find.text('加入群聊'), findsNWidgets(2));
+      expect(find.text('扫码群'), findsOneWidget);
+      expect(find.text('邀请人：小明的电脑'), findsOneWidget);
+      expect(find.text('192.168.1.8:42224'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, '加入群聊'));
+      await tester.pump();
+      expect(find.text('正在加入…'), findsOneWidget);
+      expect(controller.joinCalls.length, 1);
+
+      completer.complete(const NearbyGroupJoinResult.success('g_new'));
+      await pumpUi(tester);
+      expect(result, 'g_new');
+      expect(find.text('加入群聊'), findsNothing);
+    });
+
+    testWidgets('加入失败时在弹框内提示原因并可以重试', (tester) async {
+      final controller = _FakeNearby();
+      addTearDown(controller.dispose);
+      var calls = 0;
+      controller.onJoinGroup = (_) async {
+        calls++;
+        if (calls == 1) {
+          return const NearbyGroupJoinResult.failure(
+            NearbyGroupJoinError.notFound,
+          );
+        }
+        return const NearbyGroupJoinResult.success('g_new');
+      };
+      final raw = nearbyGroupQrPayload(
+        ip: '192.168.1.8',
+        port: 42224,
+        id: 'p1',
+        name: '小明的电脑',
+        platform: 'windows',
+        groupId: 'g_new',
+        groupName: '扫码群',
+      );
+      final target = parseNearbyTarget(raw)!;
+      String? result;
+      await tester.pumpWidget(
+        wrap(
+          controller,
+          _JoinGroupHost(raw: raw, target: target, onResult: (v) => result = v),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('打开发起加入'));
+      await pumpUi(tester);
+
+      await tester.tap(find.widgetWithText(FilledButton, '加入群聊'));
+      await pumpUi(tester);
+      expect(result, isNull);
+      expect(find.byKey(const ValueKey('nearby-join-error')), findsOneWidget);
+      expect(find.text('群聊不存在或邀请已失效'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '加入群聊'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, '加入群聊'));
+      await pumpUi(tester);
+      expect(calls, 2);
+      expect(result, 'g_new');
+      expect(find.text('加入群聊'), findsNothing);
     });
   });
 
@@ -869,10 +1473,7 @@ void main() {
       expect(find.text('消息操作'), findsNothing);
       final menuRect = tester.getRect(
         find
-            .ancestor(
-              of: find.text('复制全文'),
-              matching: find.byType(Material),
-            )
+            .ancestor(of: find.text('复制全文'), matching: find.byType(Material))
             .first,
       );
       expect(menuRect.left, greaterThanOrEqualTo(screen.left));
@@ -928,10 +1529,7 @@ void main() {
       expect(find.text('转发'), findsOneWidget);
       final menuRect = tester.getRect(
         find
-            .ancestor(
-              of: find.text('转发'),
-              matching: find.byType(Material),
-            )
+            .ancestor(of: find.text('转发'), matching: find.byType(Material))
             .first,
       );
       expect(menuRect.left, greaterThanOrEqualTo(screen.left));
@@ -941,9 +1539,7 @@ void main() {
     });
 
     testWidgets('已完成文件可复制路径，桌面端校验文件有效性', (tester) async {
-      final dir = Directory.systemTemp.createTempSync(
-        'deer-nearby-copypath-',
-      );
+      final dir = Directory.systemTemp.createTempSync('deer-nearby-copypath-');
       addTearDown(() {
         try {
           dir.deleteSync(recursive: true);
@@ -1255,6 +1851,61 @@ void main() {
       expect(find.text('你好'), findsOneWidget);
     });
 
+    testWidgets('断开时只读，重连成功后恢复输入发送', (tester) async {
+      final device = NearbyDevice(
+        id: 'p1',
+        name: '小明的电脑',
+        platform: 'windows',
+        ip: '192.168.1.8',
+        port: 42224,
+        link: NearbyLink.disconnected,
+      );
+      final controller = _FakeNearby(
+        devices: [device],
+        messages: {
+          'p1': [
+            NearbyMessage(
+              id: 'm1',
+              peerId: 'p1',
+              mine: false,
+              kind: NearbyMessageKind.text,
+              text: '历史记录',
+              status: NearbyMessageStatus.sent,
+              ts: DateTime.now().millisecondsSinceEpoch,
+            ),
+          ],
+        },
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        wrap(controller, const NearbyChatScreen(peerId: 'p1')),
+      );
+      await tester.pump();
+
+      expect(find.text('历史记录'), findsOneWidget);
+      expect(find.text('连接已断开'), findsOneWidget);
+      expect(find.text('连接已断开，重连后可发送'), findsOneWidget);
+      expect(controller.connectCalls, 0);
+      expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+      final attach = tester.widget<IconButton>(
+        find.widgetWithIcon(IconButton, Icons.add_circle_outline),
+      );
+      expect(attach.onPressed, isNull);
+
+      await tester.tap(find.text('重连'));
+      await tester.pump();
+      expect(controller.connectCalls, 1);
+      expect(find.text('连接已断开'), findsNothing);
+      expect(find.text('发消息…'), findsOneWidget);
+      expect(tester.widget<TextField>(find.byType(TextField)).enabled, isTrue);
+
+      await tester.enterText(find.byType(TextField), '重新连上');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.arrow_upward));
+      await tester.pump();
+      expect(controller.sentTexts, ['重新连上']);
+    });
+
     testWidgets('桌面端回车发送，Shift+回车换行', (tester) async {
       final device = NearbyDevice(
         id: 'p1',
@@ -1315,6 +1966,780 @@ void main() {
 
       expect(find.text('连接已断开'), findsNothing);
       expect(find.text('重连'), findsNothing);
+    });
+
+    testWidgets('单聊关于弹框展示对方信息、IP 与端口', (tester) async {
+      final device = NearbyDevice(
+        id: 'p1',
+        name: '小明的电脑',
+        platform: 'windows',
+        ip: '192.168.1.8',
+        port: 42224,
+        link: NearbyLink.connected,
+      );
+      final controller = _FakeNearby(devices: [device]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        wrap(controller, const NearbyChatScreen(peerId: 'p1')),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await pumpUi(tester);
+      expect(find.text('关于'), findsOneWidget);
+      expect(find.text('清空'), findsOneWidget);
+      expect(find.text('删除'), findsNothing);
+      await tester.tap(find.text('关于'));
+      await pumpUi(tester);
+
+      expect(find.text('对方信息'), findsOneWidget);
+      expect(find.text('小明的电脑'), findsWidgets);
+      expect(find.text('Windows'), findsWidgets);
+      expect(find.text('192.168.1.8:42224'), findsOneWidget);
+      expect(find.text('已连接'), findsOneWidget);
+
+      await tester.tap(find.text('关闭'));
+      await pumpUi(tester);
+      expect(find.text('对方信息'), findsNothing);
+    });
+
+    testWidgets('桌面端附件弹框不显示拍照发送', (tester) async {
+      final device = NearbyDevice(
+        id: 'p1',
+        name: '小明的电脑',
+        platform: 'windows',
+        link: NearbyLink.connected,
+      );
+      final controller = _FakeNearby(devices: [device]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        wrap(controller, const NearbyChatScreen(peerId: 'p1')),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byTooltip('发送文件或图片'));
+      await pumpUi(tester);
+      expect(find.text('选择图片'), findsOneWidget);
+      expect(find.text('选择文件'), findsOneWidget);
+      expect(find.text('拍照发送'), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
+      await pumpUi(tester);
+      expect(find.text('选择文件'), findsNothing);
+    });
+  });
+
+  group('消息状态、文件传输与拖拽', () {
+    Future<void> pumpNearbyChat(
+      WidgetTester tester,
+      NearbyController controller,
+      Widget home,
+    ) async {
+      tester.view.physicalSize = const Size(900, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(wrap(controller, home));
+      await tester.pump();
+    }
+
+    testWidgets('我的消息用状态圆点表示状态并显示时间，失败保留重试', (tester) async {
+      final now = DateTime.now();
+      int at(int hour, int minute) =>
+          DateTime(now.year, now.month, now.day, hour, minute).millisecondsSinceEpoch;
+      final device = NearbyDevice(
+        id: 'p1',
+        name: '小明的电脑',
+        platform: 'windows',
+        link: NearbyLink.connected,
+      );
+      final controller = _FakeNearby(
+        devices: [device],
+        messages: {
+          'p1': [
+            NearbyMessage(
+              id: 'm1',
+              peerId: 'p1',
+              mine: false,
+              kind: NearbyMessageKind.text,
+              text: '收到的消息',
+              status: NearbyMessageStatus.sent,
+              ts: at(8, 1),
+            ),
+            NearbyMessage(
+              id: 'm2',
+              peerId: 'p1',
+              mine: true,
+              kind: NearbyMessageKind.text,
+              text: '送到的消息',
+              status: NearbyMessageStatus.sent,
+              ts: at(8, 2),
+            ),
+            NearbyMessage(
+              id: 'm3',
+              peerId: 'p1',
+              mine: true,
+              kind: NearbyMessageKind.text,
+              text: '发送中的消息',
+              status: NearbyMessageStatus.sending,
+              ts: at(8, 3),
+            ),
+            NearbyMessage(
+              id: 'm4',
+              peerId: 'p1',
+              mine: true,
+              kind: NearbyMessageKind.text,
+              text: '失败的消息',
+              status: NearbyMessageStatus.failed,
+              ts: at(8, 4),
+            ),
+          ],
+        },
+      );
+      addTearDown(controller.dispose);
+      await pumpNearbyChat(
+        tester,
+        controller,
+        const NearbyChatScreen(peerId: 'p1'),
+      );
+
+      // 不再显示「已送达」「发送中」文字，只保留圆点与时间。
+      expect(find.text('已送达'), findsNothing);
+      expect(find.text('发送中'), findsNothing);
+      expect(find.text('今天'), findsOneWidget);
+      expect(find.text('08:01'), findsOneWidget);
+      expect(find.text('08:02'), findsOneWidget);
+      expect(find.text('08:03'), findsOneWidget);
+      expect(find.text('08:04'), findsOneWidget);
+
+      // 对方消息不显示状态圆点。
+      expect(find.byKey(const ValueKey('nearby-status-dot-m1')), findsNothing);
+      expect(find.byTooltip('已送达'), findsOneWidget);
+      expect(find.byTooltip('发送中'), findsOneWidget);
+      expect(find.byTooltip('发送失败，点击重试'), findsOneWidget);
+
+      Color dotColor(String id) {
+        final dot = tester.widget<Container>(
+          find.byKey(ValueKey('nearby-status-dot-$id')),
+        );
+        return (dot.decoration! as BoxDecoration).color!;
+      }
+
+      expect(dotColor('m2'), AppColors.light.accent);
+      expect(dotColor('m3'), AppColors.light.faint);
+      expect(dotColor('m4'), AppColors.light.danger);
+
+      await tester.tap(find.text('发送失败，点击重试'));
+      await tester.pump();
+      expect(controller.retried, ['m4']);
+    });
+
+    testWidgets('跨天消息显示日期分隔', (tester) async {
+      final now = DateTime.now();
+      final yesterday = now.subtract(const Duration(days: 1));
+      final device = NearbyDevice(
+        id: 'p1',
+        name: '小明的电脑',
+        platform: 'windows',
+        link: NearbyLink.connected,
+      );
+      final controller = _FakeNearby(
+        devices: [device],
+        messages: {
+          'p1': [
+            NearbyMessage(
+              id: 'm1',
+              peerId: 'p1',
+              mine: false,
+              kind: NearbyMessageKind.text,
+              text: '昨天的消息',
+              status: NearbyMessageStatus.sent,
+              ts: yesterday.millisecondsSinceEpoch,
+            ),
+            NearbyMessage(
+              id: 'm2',
+              peerId: 'p1',
+              mine: false,
+              kind: NearbyMessageKind.text,
+              text: '今天的消息',
+              status: NearbyMessageStatus.sent,
+              ts: now.millisecondsSinceEpoch,
+            ),
+          ],
+        },
+      );
+      addTearDown(controller.dispose);
+      await pumpNearbyChat(
+        tester,
+        controller,
+        const NearbyChatScreen(peerId: 'p1'),
+      );
+
+      expect(find.text('昨天'), findsOneWidget);
+      expect(find.text('今天'), findsOneWidget);
+    });
+
+    testWidgets('单聊文件发送中显示百分比、速度与剩余时间', (tester) async {
+      final device = NearbyDevice(
+        id: 'p1',
+        name: '小明的电脑',
+        platform: 'windows',
+        link: NearbyLink.connected,
+      );
+      NearbyMessage fileMessage(int transferred) => NearbyMessage(
+        id: 'f1',
+        peerId: 'p1',
+        mine: true,
+        kind: NearbyMessageKind.file,
+        fileName: '大文件.bin',
+        fileSize: 1000,
+        transferredBytes: transferred,
+        filePath: '/tmp/big.bin',
+        mime: 'application/octet-stream',
+        status: NearbyMessageStatus.sending,
+        ts: DateTime.now().millisecondsSinceEpoch,
+      );
+      final controller = _FakeNearby(
+        devices: [device],
+        messages: {
+          'p1': [fileMessage(250)],
+        },
+      )..setTransferSpeed('f1', 500);
+      addTearDown(controller.dispose);
+      await pumpNearbyChat(
+        tester,
+        controller,
+        const NearbyChatScreen(peerId: 'p1'),
+      );
+
+      expect(find.text('25% · 500 B/s · 剩余 00:02'), findsOneWidget);
+
+      // 还未采样出速度时显示计算中。
+      controller.fakeMessages['p1']![0].transferredBytes = 999;
+      controller.setTransferSpeed('f1', null);
+      await tester.pump();
+      expect(find.text('99% · 计算中…'), findsOneWidget);
+      expect(find.textContaining('100%'), findsNothing);
+    });
+
+    testWidgets('群聊文件只保留进度与大小，不显示速度与剩余时间', (tester) async {
+      final group = NearbyGroup(
+        id: 'g1',
+        name: '三人行',
+        members: [NearbyGroupMember(id: 'p1', name: '小明的电脑')],
+      );
+      final controller = _FakeNearby(
+        groups: [group],
+        groupMessages: {
+          'g1': [
+            NearbyMessage(
+              id: 'gf1',
+              peerId: 'g1',
+              mine: true,
+              kind: NearbyMessageKind.file,
+              fileName: '群文件.bin',
+              fileSize: 4096,
+              transferredBytes: 1024,
+              filePath: '/tmp/group.bin',
+              mime: 'application/octet-stream',
+              status: NearbyMessageStatus.sending,
+              ts: DateTime.now().millisecondsSinceEpoch,
+            ),
+          ],
+        },
+      )..setTransferSpeed('gf1', 500);
+      addTearDown(controller.dispose);
+      await pumpNearbyChat(
+        tester,
+        controller,
+        const NearbyGroupChatScreen(groupId: 'g1'),
+      );
+
+      expect(find.text('25% · 4.0 KB'), findsOneWidget);
+      expect(find.textContaining('剩余'), findsNothing);
+      expect(find.textContaining('计算中'), findsNothing);
+    });
+
+    testWidgets('桌面端单聊与群聊支持拖入文件发送', (tester) async {
+      final device = NearbyDevice(
+        id: 'p1',
+        name: '小明的电脑',
+        platform: 'windows',
+        link: NearbyLink.connected,
+      );
+      final group = NearbyGroup(
+        id: 'g1',
+        name: '三人行',
+        members: [NearbyGroupMember(id: 'p1', name: '小明的电脑')],
+      );
+      final controller = _FakeNearby(devices: [device], groups: [group]);
+      addTearDown(controller.dispose);
+
+      await pumpNearbyChat(
+        tester,
+        controller,
+        const NearbyChatScreen(peerId: 'p1'),
+      );
+      var dropTarget = tester.widget<DropTarget>(find.byType(DropTarget));
+      dropTarget.onDragEntered!(
+        DropEventDetails(
+          localPosition: Offset.zero,
+          globalPosition: Offset.zero,
+        ),
+      );
+      await tester.pump();
+      expect(find.text('松开即可发送文件'), findsOneWidget);
+      dropTarget.onDragDone!(
+        DropDoneDetails(
+          files: [DropItemFile('/tmp/a.txt'), DropItemFile('/tmp/b.txt')],
+          localPosition: Offset.zero,
+          globalPosition: Offset.zero,
+        ),
+      );
+      await pumpUi(tester);
+      expect(controller.droppedPeerFiles, [
+        ['/tmp/a.txt', '/tmp/b.txt'],
+      ]);
+      expect(find.text('松开即可发送文件'), findsNothing);
+
+      await tester.pumpWidget(
+        wrap(controller, const NearbyGroupChatScreen(groupId: 'g1')),
+      );
+      await tester.pump();
+      dropTarget = tester.widget<DropTarget>(find.byType(DropTarget));
+      dropTarget.onDragDone!(
+        DropDoneDetails(
+          files: [DropItemFile('/tmp/c.txt')],
+          localPosition: Offset.zero,
+          globalPosition: Offset.zero,
+        ),
+      );
+      await pumpUi(tester);
+      expect(controller.droppedGroupFiles, [
+        ['/tmp/c.txt'],
+      ]);
+    });
+
+    testWidgets('断开时拖入文件不发送并提示先重连', (tester) async {
+      final device = NearbyDevice(
+        id: 'p1',
+        name: '小明的电脑',
+        platform: 'windows',
+        ip: '192.168.1.8',
+        port: 42224,
+        link: NearbyLink.disconnected,
+      );
+      final controller = _FakeNearby(devices: [device]);
+      addTearDown(controller.dispose);
+      await pumpNearbyChat(
+        tester,
+        controller,
+        const NearbyChatScreen(peerId: 'p1'),
+      );
+      final dropTarget = tester.widget<DropTarget>(find.byType(DropTarget));
+      dropTarget.onDragEntered!(
+        DropEventDetails(
+          localPosition: Offset.zero,
+          globalPosition: Offset.zero,
+        ),
+      );
+      await tester.pump();
+      expect(find.text('松开即可发送文件'), findsNothing);
+      dropTarget.onDragDone!(
+        DropDoneDetails(
+          files: [DropItemFile('/tmp/a.txt')],
+          localPosition: Offset.zero,
+          globalPosition: Offset.zero,
+        ),
+      );
+      await pumpUi(tester);
+      expect(controller.droppedPeerFiles, isEmpty);
+      expect(find.text('连接已断开，重连后可发送'), findsWidgets);
+    });
+
+    testWidgets('拖入路径为空时忽略，发送结果为空时轻提示', (tester) async {
+      final sent = <List<String>>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Column(
+                children: [
+                  TextButton(
+                    onPressed: () => sendNearbyDroppedFiles(
+                      context,
+                      [' /tmp/a.txt ', '', '  '],
+                      (paths) async {
+                        sent.add(paths);
+                        return paths.length;
+                      },
+                    ),
+                    child: const Text('有效文件'),
+                  ),
+                  TextButton(
+                    onPressed: () => sendNearbyDroppedFiles(
+                      context,
+                      ['/tmp/folder'],
+                      (paths) async => 0,
+                    ),
+                    child: const Text('无效文件'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('有效文件'));
+      await tester.pump();
+      expect(sent, [
+        ['/tmp/a.txt'],
+      ]);
+
+      await tester.tap(find.text('无效文件'));
+      await tester.pump();
+      expect(find.text('没有可发送的文件'), findsOneWidget);
+    });
+  });
+
+  group('图片展示与附件选择体验', () {
+    test('图片展示尺寸保持比例且不放大', () {
+      final wide = nearbyImageDisplaySize(
+        imageWidth: 1200,
+        imageHeight: 600,
+        maxWidth: 220,
+        maxHeight: 280,
+      );
+      expect(wide.width, closeTo(220, 0.001));
+      expect(wide.height, closeTo(110, 0.001));
+
+      final tall = nearbyImageDisplaySize(
+        imageWidth: 600,
+        imageHeight: 1200,
+        maxWidth: 220,
+        maxHeight: 280,
+      );
+      expect(tall.width, closeTo(140, 0.001));
+      expect(tall.height, closeTo(280, 0.001));
+
+      final small = nearbyImageDisplaySize(
+        imageWidth: 100,
+        imageHeight: 50,
+        maxWidth: 220,
+        maxHeight: 280,
+      );
+      expect(small, const Size(100, 50));
+      expect(
+        nearbyImageDisplaySize(
+          imageWidth: 0,
+          imageHeight: 10,
+          maxWidth: 220,
+          maxHeight: 280,
+        ),
+        Size.zero,
+      );
+    });
+
+    testWidgets('图片消息完整展示，名称和大小放在方框外', (tester) async {
+      final dir = Directory.systemTemp.createTempSync('deer-image-');
+      addTearDown(() {
+        try {
+          dir.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final raw = img.Image(width: 40, height: 20);
+      img.fill(raw, color: img.ColorRgb8(220, 80, 80));
+      final bytes = img.encodePng(raw);
+      final file = File('${dir.path}/照片.png')..writeAsBytesSync(bytes);
+      final device = NearbyDevice(
+        id: 'p1',
+        name: '小明的电脑',
+        platform: 'windows',
+        link: NearbyLink.connected,
+      );
+      final controller = _FakeNearby(
+        devices: [device],
+        messages: {
+          'p1': [
+            NearbyMessage(
+              id: 'img1',
+              peerId: 'p1',
+              mine: true,
+              kind: NearbyMessageKind.file,
+              fileName: '照片.png',
+              fileSize: bytes.length,
+              transferredBytes: bytes.length,
+              filePath: file.path,
+              mime: 'image/png',
+              status: NearbyMessageStatus.sent,
+              ts: DateTime.now().millisecondsSinceEpoch,
+            ),
+          ],
+        },
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        wrap(controller, const NearbyChatScreen(peerId: 'p1')),
+      );
+      await tester.runAsync(() async {
+        for (var i = 0; i < 30; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump();
+          if (find.byType(Image).evaluate().isNotEmpty) break;
+        }
+      });
+      await tester.pump();
+
+      expect(find.byType(Image), findsOneWidget);
+      final image = tester.widget<Image>(find.byType(Image));
+      expect(image.fit, BoxFit.contain);
+      // 小图按原始尺寸展示，不强行放大。
+      expect(image.width, 40);
+      expect(image.height, 20);
+      expect(
+        find.text('照片.png · ${formatFileSize(bytes.length)}'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('nearby-image-loading')), findsNothing);
+    });
+
+    testWidgets('图片文件缺失时回退为文件卡片', (tester) async {
+      final device = NearbyDevice(
+        id: 'p1',
+        name: '小明的电脑',
+        platform: 'windows',
+        link: NearbyLink.connected,
+      );
+      final controller = _FakeNearby(
+        devices: [device],
+        messages: {
+          'p1': [
+            NearbyMessage(
+              id: 'img2',
+              peerId: 'p1',
+              mine: true,
+              kind: NearbyMessageKind.file,
+              fileName: '丢失.png',
+              fileSize: 128,
+              filePath: '/tmp/deer-missing-image.png',
+              mime: 'image/png',
+              status: NearbyMessageStatus.sent,
+              ts: DateTime.now().millisecondsSinceEpoch,
+            ),
+          ],
+        },
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        wrap(controller, const NearbyChatScreen(peerId: 'p1')),
+      );
+      await tester.pump();
+
+      expect(find.text('丢失.png'), findsOneWidget);
+      expect(find.text('128 B'), findsOneWidget);
+      expect(find.byType(Image), findsNothing);
+    });
+
+    testWidgets('图片解码失败时回退为文件卡片', (tester) async {
+      final dir = Directory.systemTemp.createTempSync('deer-bad-image-');
+      addTearDown(() {
+        try {
+          dir.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final file = File('${dir.path}/坏图.png')
+        ..writeAsBytesSync([1, 2, 3, 4, 5, 6, 7, 8]);
+      final device = NearbyDevice(
+        id: 'p1',
+        name: '小明的电脑',
+        platform: 'windows',
+        link: NearbyLink.connected,
+      );
+      final controller = _FakeNearby(
+        devices: [device],
+        messages: {
+          'p1': [
+            NearbyMessage(
+              id: 'img3',
+              peerId: 'p1',
+              mine: true,
+              kind: NearbyMessageKind.file,
+              fileName: '坏图.png',
+              fileSize: 8,
+              filePath: file.path,
+              mime: 'image/png',
+              status: NearbyMessageStatus.sent,
+              ts: DateTime.now().millisecondsSinceEpoch,
+            ),
+          ],
+        },
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        wrap(controller, const NearbyChatScreen(peerId: 'p1')),
+      );
+      await tester.runAsync(() async {
+        for (var i = 0; i < 30; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump();
+          if (find.text('坏图.png').evaluate().isNotEmpty) break;
+        }
+      });
+      await tester.pump();
+      expect(find.text('坏图.png'), findsOneWidget);
+      expect(find.text('8 B'), findsOneWidget);
+      expect(find.byType(Image), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('读取文件期间显示加载状态和提示，完成后恢复', (tester) async {
+      final completer = Completer<List<String>>();
+      final sent = <List<String>>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: _AttachmentPickHost(
+            pickPaths: (_) => completer.future,
+            sent: sent,
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('发送文件或图片'));
+      await pumpUi(tester);
+      expect(find.text('选择图片'), findsOneWidget);
+      expect(find.text('选择文件'), findsOneWidget);
+
+      await tester.tap(find.text('选择文件'));
+      await pumpUi(tester);
+      expect(find.byKey(const ValueKey('nearby-attach-busy')), findsOneWidget);
+      expect(find.text('正在读取文件…'), findsOneWidget);
+
+      completer.complete(['/tmp/picked.bin']);
+      await pumpUi(tester);
+      expect(sent, [
+        ['/tmp/picked.bin'],
+      ]);
+      expect(find.text('正在读取文件…'), findsNothing);
+      expect(find.byKey(const ValueKey('nearby-attach-busy')), findsNothing);
+    });
+
+    testWidgets('连续触发附件选择时只打开一个选择流程', (tester) async {
+      final sent = <List<String>>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () {
+                  Future<int> send(List<String> paths) async {
+                    sent.add(List.of(paths));
+                    return paths.length;
+                  }
+
+                  unawaited(
+                    pickNearbyAttachments(
+                      context,
+                      send,
+                      pickPaths: (_) async => const <String>[],
+                    ),
+                  );
+                  unawaited(
+                    pickNearbyAttachments(
+                      context,
+                      send,
+                      pickPaths: (_) async => const <String>[],
+                    ),
+                  );
+                },
+                child: const Text('连续选择'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('连续选择'));
+      await pumpUi(tester);
+      expect(find.text('选择文件'), findsOneWidget);
+      await tester.tap(find.text('选择文件'));
+      await pumpUi(tester);
+      expect(find.text('选择文件'), findsNothing);
+      expect(sent, isEmpty);
+    });
+
+    testWidgets('文件选择器忙时给出友好提示', (tester) async {
+      final sent = <List<String>>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: _AttachmentPickHost(
+            pickPaths: (_) async =>
+                throw PlatformException(code: 'already_active'),
+            sent: sent,
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('发送文件或图片'));
+      await pumpUi(tester);
+      await tester.tap(find.text('选择文件'));
+      await pumpUi(tester);
+
+      expect(find.text('文件选择器正在处理上一个文件，请稍候再试'), findsOneWidget);
+      expect(find.textContaining('already_active'), findsNothing);
+      expect(sent, isEmpty);
+    });
+
+    testWidgets('移动端超限文件提示并删除缓存副本，其余文件照常发送', (
+      tester,
+    ) async {
+      final tempDir = Directory.systemTemp.createTempSync('deer-picked-');
+      addTearDown(() {
+        try {
+          tempDir.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final small = File('${tempDir.path}/small.bin')
+        ..writeAsBytesSync(List<int>.filled(5, 1));
+      final big = File('${tempDir.path}/big.bin')
+        ..writeAsBytesSync(List<int>.filled(64, 2));
+      final sent = <List<String>>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: _AttachmentPickHost(
+            pickPaths: (_) async => [small.path, big.path],
+            sent: sent,
+            mobile: true,
+            temporaryDir: tempDir.path,
+            maxMobileFileSize: 10,
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('发送文件或图片'));
+      await pumpUi(tester);
+      await tester.tap(find.text('选择文件'));
+      await tester.runAsync(() async {
+        for (var i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump();
+          if (sent.isNotEmpty && !big.existsSync()) break;
+        }
+      });
+      await tester.pump();
+
+      expect(sent, [
+        [small.path],
+      ]);
+      expect(small.existsSync(), isTrue);
+      expect(big.existsSync(), isFalse);
+      expect(find.text('单个文件不能超过 1 GB，请改用电脑发送'), findsOneWidget);
+    });
+
+    test('文件选择异常映射到用户能看懂的文案', () {
+      expect(
+        nearbyAttachmentErrorKey(PlatformException(code: 'already_active')),
+        'nearby.picker_busy',
+      );
+      expect(
+        nearbyAttachmentErrorKey(PlatformException(code: 'other')),
+        'nearby.pick_failed',
+      );
+      expect(nearbyAttachmentErrorKey(Exception('boom')), 'nearby.pick_failed');
     });
   });
 }

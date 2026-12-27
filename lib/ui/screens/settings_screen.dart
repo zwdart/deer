@@ -12,6 +12,7 @@ import '../../core/helpers.dart';
 import '../../core/i18n.dart';
 import '../../core/image_cache.dart';
 import '../../core/settings.dart';
+import '../../nearby/nearby_controller.dart';
 import '../../services/url_opener.dart';
 import '../../state/chat_controller.dart';
 import '../../state/rss_controller.dart';
@@ -105,6 +106,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final c = context.watch<ChatController>();
     final colors = appColors(context);
     final stats = c.dbStats;
+    NearbyController? nearby;
+    try {
+      nearby = context.read<NearbyController>();
+    } catch (_) {}
 
     final view = SingleChildScrollView(
       controller: _scroll,
@@ -427,6 +432,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     label: L10n.instance.tr('ui.database_location'),
                     value: stats.path,
                   ),
+                if (nearby != null) ...[
+                  const Divider(height: 20),
+                  _NearbyFilesRow(controller: nearby),
+                ],
                 const Divider(height: 20),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -1237,6 +1246,65 @@ class _SwitchRow extends StatelessWidget {
             AdaptiveSwitch(value: value, onChanged: onChanged),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// 近聊文件占用与未引用文件清理。
+class _NearbyFilesRow extends StatefulWidget {
+  final NearbyController controller;
+
+  const _NearbyFilesRow({required this.controller});
+
+  @override
+  State<_NearbyFilesRow> createState() => _NearbyFilesRowState();
+}
+
+class _NearbyFilesRowState extends State<_NearbyFilesRow> {
+  int? _bytes;
+  bool _cleaning = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final bytes = await widget.controller.nearbyFilesUsage();
+    if (!mounted) return;
+    setState(() => _bytes = bytes);
+  }
+
+  Future<void> _clean() async {
+    if (_cleaning) return;
+    setState(() => _cleaning = true);
+    final freed = await widget.controller.cleanupNearbyOrphanFiles();
+    if (!mounted) return;
+    setState(() => _cleaning = false);
+    showAppSnack(
+      context,
+      freed > 0
+          ? L10n.instance.trf('nearby.cleanup_done', [humanSize(freed)])
+          : L10n.instance.tr('nearby.cleanup_none'),
+    );
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = appColors(context);
+    final bytes = _bytes;
+    final subtitle = bytes == null ? '…' : humanSize(bytes);
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(Icons.folder_outlined, color: colors.muted),
+      title: Text(L10n.instance.tr('nearby.files_usage')),
+      subtitle: Text(subtitle),
+      trailing: TextButton(
+        onPressed: _cleaning ? null : _clean,
+        child: Text(L10n.instance.tr('nearby.cleanup_orphans')),
       ),
     );
   }

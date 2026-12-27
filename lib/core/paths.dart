@@ -13,6 +13,10 @@ class AppPaths {
   late String cacheDir;
   late String imagesCacheDir;
   late String transfersCacheDir;
+
+  /// 系统临时缓存目录（仅移动端记录）。用于识别文件选择器复制到缓存的副本，
+  /// 避免把用户原始文件误当成缓存文件搬走。
+  String tempDir = '';
   String shareDir = '';
   String uploadDir = '';
 
@@ -31,6 +35,8 @@ class AppPaths {
   String get notesExportDir => p.join(downloadDir, 'notes');
   String get transfersPath => p.join(dataDir, 'transfers-tcp.json');
   String get httpTransfersPath => p.join(dataDir, 'transfers.json');
+  String get nearbyFilesDir => p.join(dataDir, 'nearby_files');
+  String get nearbySharedDir => p.join(dataDir, 'nearby_shared');
 
   Future<void> init() async {
     final support = await getApplicationSupportDirectory();
@@ -59,6 +65,11 @@ class AppPaths {
     cacheDir = p.join(dataDir, 'cache');
     imagesCacheDir = p.join(cacheDir, 'images');
     transfersCacheDir = p.join(cacheDir, 'transfers');
+    if (Platform.isAndroid || Platform.isIOS) {
+      try {
+        tempDir = (await getTemporaryDirectory()).path;
+      } catch (_) {}
+    }
     await Directory(downloadDir).create(recursive: true);
     await Directory(imagesCacheDir).create(recursive: true);
     await Directory(transfersCacheDir).create(recursive: true);

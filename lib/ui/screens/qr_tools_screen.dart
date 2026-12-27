@@ -19,9 +19,29 @@ import '../dialogs/qr_style_sheet.dart';
 import '../../services/qr_render_service.dart';
 import '../qr_image_pick.dart';
 import '../theme.dart';
+import '../widgets/common.dart';
+import '../widgets/feature_about_dialog.dart';
 import 'qr_scanner_screen.dart';
 
 enum _QrMode { generate, recognize }
+
+/// 二维码「关于」：生成与识别说明及底部统一的「关于 deer」卡片。
+Future<void> showQrToolsAboutDialog(BuildContext context) {
+  return showFeatureAboutDialog(
+    context,
+    icon: Icons.qr_code_2,
+    title: tr('qr.about_title'),
+    subtitle: tr('qr.about_subtitle'),
+    points: [
+      FeatureAboutPoint(icon: Icons.qr_code_2, text: tr('qr.about_generate')),
+      FeatureAboutPoint(
+        icon: Icons.qr_code_scanner,
+        text: tr('qr.about_recognize'),
+      ),
+      FeatureAboutPoint(icon: Icons.lock_outline, text: tr('qr.about_local')),
+    ],
+  );
+}
 
 /// 独立的二维码工具：文本生成（可加中心图标）与扫码/图片识别。
 /// 生成侧直接出图，识别侧在原页面展示结果，减少来回跳转。
@@ -248,7 +268,17 @@ class _QrToolsScreenState extends State<QrToolsScreen> {
   Widget build(BuildContext context) {
     final c = appColors(context);
     return Scaffold(
-      appBar: DeerAppBar(title: Text(tr('qr.title'))),
+      appBar: DeerAppBar(
+        title: Text(tr('qr.title')),
+        actions: [
+          IconAction(
+            icon: Icons.info_outline,
+            tooltip: tr('system.about'),
+            onPressed: () => showQrToolsAboutDialog(context),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(

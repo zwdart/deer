@@ -113,4 +113,21 @@ void main() {
     // 桌面端没有摄像头扫码入口。
     expect(find.text('扫码识别'), findsNothing);
   });
+
+  testWidgets('右上角关于图标打开说明弹框与关于卡片', (tester) async {
+    await pumpScreen(tester);
+
+    expect(find.byTooltip('关于'), findsOneWidget);
+    await tester.tap(find.byTooltip('关于'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('关于二维码'), findsOneWidget);
+    expect(find.textContaining('输入文字、网址或其他内容即可生成二维码'), findsOneWidget);
+    expect(find.text('关于 deer'), findsOneWidget);
+    expect(find.text('官网'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.text('关于二维码'), findsNothing);
+  });
 }

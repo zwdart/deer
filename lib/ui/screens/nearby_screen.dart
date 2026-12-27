@@ -16,6 +16,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import 'nearby_chat_screen.dart';
 import 'nearby_group_chat_screen.dart';
+import 'nearby_info_dialogs.dart';
 import 'qr_scanner_screen.dart';
 
 /// 展示扫描到的二维码内容；若是有效近聊地址且用户点了「聊天」返回 true。
@@ -29,16 +30,13 @@ Future<bool> showNearbyScanResultDialog(
   final isSelf = target?.id != null && target!.id == selfId;
   final startChat = await showDialog<bool>(
     context: context,
-    builder: (_) => _ScanResultDialog(
-      content: content,
-      target: target,
-      isSelf: isSelf,
-    ),
+    builder: (_) =>
+        _ScanResultDialog(content: content, target: target, isSelf: isSelf),
   );
   return startChat ?? false;
 }
 
-/// 「近聊快传」：同一 Wi-Fi 下连接、发文字、发文件。
+/// 「近聊快传」：同一局域网内连接、发文字、发文件。
 /// 只在这一页可见且应用在前台时发现设备。
 class NearbyScreen extends StatefulWidget {
   const NearbyScreen({super.key});
@@ -68,10 +66,25 @@ class _NearbyScreenState extends State<NearbyScreen> {
   }
 
   Future<void> _tapDevice(NearbyController c, NearbyDevice device) async {
-    if (device.isConnecting) return;
     final staged = c.draft != null && !c.draft!.isEmpty;
+    final canViewHistory =
+        device.hasHistory || c.messagesOf(device.id).isNotEmpty;
+    if (device.isConnecting) {
+      // 正在连接的历史设备也允许先进入查看记录，连接完成后页面会自动更新。
+      if (canViewHistory && !staged) {
+        await _openChat(c, device.id);
+      }
+      return;
+    }
     var id = device.id;
     if (!device.isConnected) {
+      // 有历史的设备直接进入会话查看记录，同时后台尝试连接一次；
+      // 没历史的附近新设备保持“先连接成功再进入”的原有行为。
+      if (canViewHistory && !staged) {
+        unawaited(c.connectDevice(device).catchError((_) => null));
+        await _openChat(c, id);
+        return;
+      }
       id = await c.connectDevice(device) ?? '';
       if (!mounted) return;
       if (id.isEmpty) {
@@ -103,16 +116,11 @@ class _NearbyScreenState extends State<NearbyScreen> {
     final defaultName = existing == 0 ? base : '$base ${existing + 1}';
     final result = await showDialog<_NewGroupResult>(
       context: context,
-      builder: (_) => _NewGroupDialog(
-        devices: c.sortedDevices(),
-        defaultName: defaultName,
-      ),
+      builder: (_) =>
+          _NewGroupDialog(devices: c.sortedDevices(), defaultName: defaultName),
     );
     if (!mounted || result == null) return;
-    final group = c.createGroup(
-      name: result.name,
-      memberIds: result.memberIds,
-    );
+    final group = c.createGroup(name: result.name, memberIds: result.memberIds);
     if (!mounted) return;
     await _openGroup(c, group.id);
   }
@@ -144,12 +152,45 @@ class _NearbyScreenState extends State<NearbyScreen> {
 
   Future<void> _scan(NearbyController c) async {
     final raw = await Navigator.of(context).push<String>(
-      adaptivePageRoute(
-        QrScannerScreen(hint: tr('nearby.scan_hint')),
-      ),
+      adaptivePageRoute(QrScannerScreen(hint: tr('nearby.scan_hint'))),
     );
     if (!mounted || raw == null || raw.trim().isEmpty) return;
-    await _connectRaw(c, raw, fromScan: true);
+    await _handleScanned(c, raw, fromScan: true);
+  }
+
+  Future<void> _handleScanned(
+    NearbyController c,
+    String raw, {
+    required bool fromScan,
+  }) async {
+    final content = raw.trim();
+    final target = parseNearbyTarget(content);
+    if (target != null && target.isGroup) {
+      await _joinGroupByScan(c, content, target);
+      return;
+    }
+    await _connectRaw(c, content, fromScan: fromScan);
+  }
+
+  Future<void> _joinGroupByScan(
+    NearbyController c,
+    String raw,
+    NearbyTarget target,
+  ) async {
+    final gid = target.groupId;
+    if (gid == null || gid.isEmpty) return;
+    if (target.id != null && target.id == c.selfId) {
+      showAppSnack(context, tr('nearby.join_self_qr'));
+      return;
+    }
+    if (c.group(gid) != null) {
+      await _openGroup(c, gid);
+      return;
+    }
+    final joinedId = await showNearbyGroupJoinDialog(context, c, raw, target);
+    if (!mounted || joinedId == null || joinedId.isEmpty) return;
+    showAppSnack(context, tr('nearby.joined_group'));
+    await _openGroup(c, joinedId);
   }
 
   /// 桌面端「扫一扫」：没有摄像头，直接从图片识别二维码。
@@ -159,6 +200,11 @@ class _NearbyScreenState extends State<NearbyScreen> {
     final content = raw.trim();
     if (content.isEmpty) {
       showAppSnack(context, tr('rss.no_qr_found'));
+      return;
+    }
+    final target = parseNearbyTarget(content);
+    if (target != null && target.isGroup) {
+      await _joinGroupByScan(c, content, target);
       return;
     }
     final startChat = await showNearbyScanResultDialog(
@@ -319,9 +365,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     final colors = appColors(context);
     final now = DateTime.now();
     final all = c.sortedDevices();
-    final active = all
-        .where((d) => d.link != NearbyLink.disconnected)
-        .toList();
+    final active = all.where((d) => d.link != NearbyLink.disconnected).toList();
     final nearby = all
         .where((d) => d.link == NearbyLink.disconnected && d.isFresh(now))
         .toList();
@@ -363,6 +407,9 @@ class _NearbyScreenState extends State<NearbyScreen> {
                 case 'scan':
                   _scanImage(c);
                   break;
+                case 'about':
+                  unawaited(showNearbyAboutDialog(context));
+                  break;
               }
             },
             itemBuilder: (_) => [
@@ -373,6 +420,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
               ),
               if (AppPlatform.isDesktop)
                 PopupMenuItem(value: 'scan', child: Text(tr('nearby.scan'))),
+              PopupMenuItem(value: 'about', child: Text(tr('nearby.about'))),
             ],
           ),
           const SizedBox(width: 4),
@@ -403,41 +451,25 @@ class _NearbyScreenState extends State<NearbyScreen> {
             if (active.isNotEmpty) ...[
               _SectionLabel(tr('nearby.connected')),
               for (final d in active)
-                _DeviceTile(
-                  device: d,
-                  now: now,
-                  onTap: () => _tapDevice(c, d),
-                ),
+                _DeviceTile(device: d, now: now, onTap: () => _tapDevice(c, d)),
               const SizedBox(height: 10),
             ],
             if (nearby.isNotEmpty) ...[
               _SectionLabel(tr('nearby.nearby')),
               for (final d in nearby)
-                _DeviceTile(
-                  device: d,
-                  now: now,
-                  onTap: () => _tapDevice(c, d),
-                ),
+                _DeviceTile(device: d, now: now, onTap: () => _tapDevice(c, d)),
               const SizedBox(height: 10),
             ],
             if (recent.isNotEmpty) ...[
               _SectionLabel(tr('nearby.recent')),
               for (final d in recent)
-                _DeviceTile(
-                  device: d,
-                  now: now,
-                  onTap: () => _tapDevice(c, d),
-                ),
+                _DeviceTile(device: d, now: now, onTap: () => _tapDevice(c, d)),
             ],
-            if (nearby.isEmpty && active.isEmpty) ...[
+            if (nearby.isEmpty && active.isEmpty && c.searching) ...[
               const SizedBox(height: 16),
               Center(
                 child: Text(
-                  tr(
-                    c.searching
-                        ? 'nearby.searching'
-                        : 'nearby.not_searching_hint',
-                  ),
+                  tr('nearby.searching'),
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: colors.muted),
                 ),
@@ -498,9 +530,7 @@ class _NewGroupDialogState extends State<_NewGroupDialog> {
               controller: _name,
               autofocus: true,
               textInputAction: TextInputAction.done,
-              decoration: InputDecoration(
-                labelText: tr('nearby.group_name'),
-              ),
+              decoration: InputDecoration(labelText: tr('nearby.group_name')),
             ),
             const SizedBox(height: 10),
             Text(
@@ -623,10 +653,7 @@ class _GroupTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = appColors(context);
-    final count = trf(
-      'nearby.group_member_count',
-      ['${group.memberCount}'],
-    );
+    final count = trf('nearby.group_member_count', ['${group.memberCount}']);
     final subtitle = group.lastMessage.isEmpty
         ? count
         : '$count · ${group.lastMessage}';
@@ -790,12 +817,14 @@ class _EmptyNearby extends StatelessWidget {
               color: colors.text,
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            searching ? tr('nearby.empty_hint') : tr('nearby.not_searching_hint'),
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12.5, color: colors.muted, height: 1.4),
-          ),
+          if (searching) ...[
+            const SizedBox(height: 6),
+            Text(
+              tr('nearby.empty_hint'),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.5, color: colors.muted, height: 1.4),
+            ),
+          ],
           const SizedBox(height: 18),
           Wrap(
             spacing: 10,
@@ -956,7 +985,7 @@ class _DeviceTile extends StatelessWidget {
                   )
                 else
                   Icon(
-                    connected
+                    connected || device.hasHistory
                         ? Icons.chat_bubble_outline
                         : Icons.link,
                     size: 18,

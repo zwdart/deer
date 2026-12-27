@@ -5,6 +5,7 @@ import 'package:deer/core/paths.dart';
 import 'package:deer/nearby/nearby_controller.dart';
 import 'package:deer/nearby/nearby_models.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 
 Future<void> _waitFor(
   bool Function() condition, {
@@ -54,6 +55,42 @@ void main() {
       expect(target.id, 'n_abc');
       expect(target.name, '小明的电脑');
       expect(target.platform, 'linux');
+    });
+
+    test('群二维码携带群信息，普通设备二维码不受影响', () {
+      final raw = nearbyGroupQrPayload(
+        ip: '192.168.1.21',
+        port: 42225,
+        id: 'n_inviter',
+        name: '小明的电脑',
+        platform: 'windows',
+        groupId: 'g_abc',
+        groupName: '扫码群',
+      );
+      final target = parseNearbyTarget(raw);
+      expect(target, isNotNull);
+      expect(target!.isGroup, isTrue);
+      expect(target.groupId, 'g_abc');
+      expect(target.groupName, '扫码群');
+      expect(target.ip, '192.168.1.21');
+      expect(target.port, 42225);
+      expect(target.id, 'n_inviter');
+      expect(target.name, '小明的电脑');
+      expect(target.platform, 'windows');
+
+      final normal = parseNearbyTarget(
+        nearbyQrPayload(
+          ip: '192.168.1.20',
+          port: 42224,
+          id: 'n_abc',
+          name: '设备',
+          platform: 'linux',
+        ),
+      );
+      expect(normal, isNotNull);
+      expect(normal!.isGroup, isFalse);
+      expect(normal.groupId, isNull);
+      expect(parseNearbyTarget('192.168.1.8:42224')!.isGroup, isFalse);
     });
 
     test('支持 IP 与 IP:端口，拒绝非法输入', () {
@@ -441,6 +478,213 @@ void main() {
     });
   });
 
+  group('群聊扫码加入', () {
+    String groupQr(NearbyController inviter, NearbyGroup group) =>
+        nearbyGroupQrPayload(
+          ip: '127.0.0.1',
+          port: inviter.port,
+          id: inviter.selfId,
+          name: inviter.deviceName(),
+          platform: 'linux',
+          groupId: group.id,
+          groupName: group.name,
+        );
+
+    test('扫码加入后可入群，与其他成员互发文字和文件', () async {
+      final a = await make('A');
+      final b = await make('B');
+      final c = await make('C');
+      expect(await a.connectAddress('127.0.0.1:${b.port}'), b.selfId);
+      final group = a.createGroup(name: '扫码群', memberIds: [b.selfId]);
+
+      final raw = groupQr(a, group);
+      final result = await c.joinGroupByQr(raw);
+      expect(result.ok, isTrue, reason: '${result.error}');
+      expect(result.groupId, group.id);
+      expect(c.group(group.id)!.name, '扫码群');
+      expect(c.group(group.id)!.memberCount, 3);
+      expect(
+        c.group(group.id)!.members.map((m) => m.id),
+        containsAll([a.selfId, b.selfId]),
+      );
+      expect(
+        a.group(group.id)!.members.any((m) => m.id == c.selfId),
+        isTrue,
+      );
+      await _waitFor(
+        () => b.group(group.id)?.members.any((m) => m.id == c.selfId) ?? false,
+      );
+      expect(b.group(group.id)!.memberCount, 3);
+
+      // 重复扫码直接返回已在群内，不会重复增加成员。
+      final again = await c.joinGroupByQr(raw);
+      expect(again.ok, isTrue);
+      expect(again.groupId, group.id);
+      expect(a.group(group.id)!.memberCount, 3);
+
+      // 新人发文字，原成员都能收到。
+      expect(await c.sendGroupText(group.id, '新人报到'), isTrue);
+      for (final peer in [a, b]) {
+        await _waitFor(
+          () => peer
+              .groupMessagesOf(group.id)
+              .any((m) => m.text == '新人报到'),
+        );
+      }
+
+      // 原成员给新人发文字。
+      expect(await a.sendGroupText(group.id, '欢迎'), isTrue);
+      await _waitFor(
+        () => c.groupMessagesOf(group.id).any((m) => m.text == '欢迎'),
+      );
+
+      // 新人发文件，原成员都能收到完整内容。
+      final srcDir = await Directory.systemTemp.createTemp(
+        'deer-nearby-join-file-',
+      );
+      addTearDown(() => srcDir.delete(recursive: true));
+      final bytes = Uint8List.fromList(
+        List<int>.generate(40 * 1024 + 5, (i) => i % 251),
+      );
+      final src = File('${srcDir.path}/入群文件.bin');
+      await src.writeAsBytes(bytes, flush: true);
+      expect(await c.sendGroupFiles(group.id, [src.path]), 1);
+      for (final peer in [a, b]) {
+        await _waitFor(
+          () => peer.groupMessagesOf(group.id).any(
+            (m) =>
+                m.kind == NearbyMessageKind.file &&
+                m.status == NearbyMessageStatus.sent,
+          ),
+        );
+        final fileMsg = peer
+            .groupMessagesOf(group.id)
+            .firstWhere(
+              (m) =>
+                  m.kind == NearbyMessageKind.file &&
+                  m.status == NearbyMessageStatus.sent,
+            );
+        expect(fileMsg.fileName, '入群文件.bin');
+        expect(await File(fileMsg.filePath).readAsBytes(), bytes);
+      }
+    });
+
+    test('旧成员携带旧名单发消息不会覆盖新成员，之后可自动补齐', () async {
+      final a = await make('A');
+      final b = await make('B');
+      final c = await make('C');
+      expect(await a.connectAddress('127.0.0.1:${b.port}'), b.selfId);
+      final group = a.createGroup(name: '合并群', memberIds: [b.selfId]);
+      expect(await a.sendGroupText(group.id, '初始'), isTrue);
+      await _waitFor(
+        () =>
+            b.group(group.id) != null &&
+            b.groupMessagesOf(group.id).any((m) => m.text == '初始'),
+      );
+      expect(b.group(group.id)!.memberCount, 2);
+
+      // 让 B 暂时收不到成员同步：切后台会断开并拒绝新连接。
+      b.setAppForeground(false);
+      await _waitFor(() => a.device(b.selfId)?.isConnected == false);
+      final result = await c.joinGroupByQr(groupQr(a, group));
+      expect(result.ok, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      b.setAppForeground(true);
+      expect(b.group(group.id)!.memberCount, 2);
+      expect(
+        b.group(group.id)!.members.any((m) => m.id == c.selfId),
+        isFalse,
+      );
+
+      // B 用旧名单发消息；A 收到后仍保留新成员 C。
+      expect(await b.sendGroupText(group.id, '旧成员消息'), isTrue);
+      await _waitFor(
+        () => a.groupMessagesOf(group.id).any((m) => m.text == '旧成员消息'),
+      );
+      expect(a.group(group.id)!.memberCount, 3);
+      expect(
+        a.group(group.id)!.members.any((m) => m.id == c.selfId),
+        isTrue,
+      );
+
+      // A 回复时带上最新名单，B 补齐 C 后可以给 C 发消息。
+      expect(await a.sendGroupText(group.id, '欢迎新人'), isTrue);
+      await _waitFor(
+        () => b.group(group.id)!.members.any((m) => m.id == c.selfId),
+      );
+      expect(b.group(group.id)!.memberCount, 3);
+      expect(await b.sendGroupText(group.id, 'B 也能发给 C'), isTrue);
+      await _waitFor(
+        () => c.groupMessagesOf(group.id).any((m) => m.text == 'B 也能发给 C'),
+      );
+    });
+
+    test('非法二维码、本机二维码、群不存在与无法连接返回对应失败原因', () async {
+      final a = await make('A');
+      final b = await make('B');
+      expect(
+        (await b.joinGroupByQr('not-a-qr')).error,
+        NearbyGroupJoinError.invalid,
+      );
+      expect(
+        (await b.joinGroupByQr(
+          nearbyQrPayload(
+            ip: '127.0.0.1',
+            port: a.port,
+            id: a.selfId,
+            name: 'A',
+            platform: 'linux',
+          ),
+        )).error,
+        NearbyGroupJoinError.invalid,
+      );
+      final ownRaw = nearbyGroupQrPayload(
+        ip: '127.0.0.1',
+        port: a.port,
+        id: a.selfId,
+        name: 'A',
+        platform: 'linux',
+        groupId: 'g_any',
+        groupName: '任意群',
+      );
+      expect(
+        (await a.joinGroupByQr(ownRaw)).error,
+        NearbyGroupJoinError.self,
+      );
+
+      final missingRaw = nearbyGroupQrPayload(
+        ip: '127.0.0.1',
+        port: a.port,
+        id: a.selfId,
+        name: 'A',
+        platform: 'linux',
+        groupId: 'g_missing',
+        groupName: '不存在的群',
+      );
+      expect(
+        (await b.joinGroupByQr(missingRaw)).error,
+        NearbyGroupJoinError.notFound,
+      );
+
+      final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final closedPort = probe.port;
+      await probe.close();
+      final deadRaw = nearbyGroupQrPayload(
+        ip: '127.0.0.1',
+        port: closedPort,
+        id: 'n_dead',
+        name: '离线设备',
+        platform: 'linux',
+        groupId: 'g_dead',
+        groupName: '离线群',
+      );
+      expect(
+        (await b.joinGroupByQr(deadRaw)).error,
+        NearbyGroupJoinError.unreachable,
+      );
+    });
+  });
+
   group('转发消息', () {
     test('文字和文件可转发到单聊与群聊，只有自己的群也可转发', () async {
       final a = await make('A');
@@ -601,6 +845,190 @@ void main() {
       );
       expect(await a.canForwardMessage(unfinished), isFalse);
       expect(await a.forwardMessage(unfinished, peerId: b.selfId), isFalse);
+    });
+  });
+
+  group('文件托管与清理', () {
+    Future<(NearbyController, AppPaths, Directory, Directory)> makeWithDirs(
+      String name, {
+      bool withCache = true,
+    }) async {
+      final dataDir = await Directory.systemTemp.createTemp(
+        'deer-nearby-data-$name-',
+      );
+      final cacheDir = await Directory.systemTemp.createTemp(
+        'deer-nearby-cache-$name-',
+      );
+      addTearDown(() async {
+        try {
+          await dataDir.delete(recursive: true);
+        } catch (_) {}
+        try {
+          await cacheDir.delete(recursive: true);
+        } catch (_) {}
+      });
+      final paths = AppPaths()..dataDir = dataDir.path;
+      if (withCache) paths.tempDir = cacheDir.path;
+      final c = NearbyController(
+        paths,
+        deviceName: () => name,
+        preferredPort: 0,
+      );
+      await c.init();
+      addTearDown(c.dispose);
+      return (c, paths, dataDir, cacheDir);
+    }
+
+    test('选择器缓存副本会移动到应用持久目录', () async {
+      final (c, paths, _, cacheDir) = await makeWithDirs('adopt');
+      final group = c.createGroup(name: '自己');
+      final src = File(p.join(cacheDir.path, '照片.png'))
+        ..writeAsBytesSync([1, 2, 3, 4, 5]);
+      expect(await c.sendGroupFiles(group.id, [src.path]), 1);
+      final msg = c.groupMessagesOf(group.id).single;
+      final managedDir = p.join(paths.nearbyFilesDir, 'outgoing');
+      expect(p.isWithin(managedDir, msg.filePath), isTrue);
+      expect(msg.fileName, '照片.png');
+      expect(src.existsSync(), isFalse);
+      expect(File(msg.filePath).readAsBytesSync(), [1, 2, 3, 4, 5]);
+    });
+
+    test('缓存目录外的原始文件保持原路径不动', () async {
+      final (c, _, _, _) = await makeWithDirs('keep');
+      final group = c.createGroup(name: '自己');
+      final srcDir = await Directory.systemTemp.createTemp('deer-keep-src-');
+      addTearDown(() => srcDir.delete(recursive: true));
+      final src = File(p.join(srcDir.path, '原文件.txt'))
+        ..writeAsStringSync('hello');
+      expect(await c.sendGroupFiles(group.id, [src.path]), 1);
+      final msg = c.groupMessagesOf(group.id).single;
+      expect(msg.filePath, src.path);
+      expect(src.existsSync(), isTrue);
+    });
+
+    test('清空会话只删除不再被其他消息引用的托管文件', () async {
+      final (c, _, _, cacheDir) = await makeWithDirs('refs');
+      final g1 = c.createGroup(name: '一群');
+      final g2 = c.createGroup(name: '二群');
+      final src = File(p.join(cacheDir.path, '共享.bin'))
+        ..writeAsBytesSync(List<int>.generate(64, (i) => i));
+      expect(await c.sendGroupFiles(g1.id, [src.path]), 1);
+      final msg = c.groupMessagesOf(g1.id).single;
+      final stored = msg.filePath;
+      expect(await c.forwardMessage(msg, groupId: g2.id), isTrue);
+      await _waitFor(() => c.groupMessagesOf(g2.id).isNotEmpty);
+      expect(c.groupMessagesOf(g2.id).single.filePath, stored);
+
+      c.clearGroupMessages(g1.id);
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(File(stored).existsSync(), isTrue);
+
+      c.clearGroupMessages(g2.id);
+      await _waitFor(() => !File(stored).existsSync());
+    });
+
+    test('删除群聊会清理没有其他引用的文件', () async {
+      final (c, _, _, cacheDir) = await makeWithDirs('delete');
+      final group = c.createGroup(name: '临时群');
+      final src = File(p.join(cacheDir.path, '临时.txt'))
+        ..writeAsStringSync('bye');
+      expect(await c.sendGroupFiles(group.id, [src.path]), 1);
+      final stored = c.groupMessagesOf(group.id).single.filePath;
+      c.deleteGroup(group.id);
+      await _waitFor(() => !File(stored).existsSync());
+    });
+
+    test('启动时回收孤立文件与残留暂存文件，保留引用中的文件', () async {
+      final dataDir = await Directory.systemTemp.createTemp('deer-sweep-data-');
+      final cacheDir = await Directory.systemTemp.createTemp('deer-sweep-cache-');
+      addTearDown(() async {
+        try {
+          await dataDir.delete(recursive: true);
+        } catch (_) {}
+        try {
+          await cacheDir.delete(recursive: true);
+        } catch (_) {}
+      });
+      final paths = AppPaths()
+        ..dataDir = dataDir.path
+        ..tempDir = cacheDir.path;
+      final c = NearbyController(paths, deviceName: () => 'A', preferredPort: 0);
+      await c.init();
+      final group = c.createGroup(name: '保留');
+      final src = File(p.join(cacheDir.path, '保留.bin'))
+        ..writeAsBytesSync([9, 8, 7]);
+      expect(await c.sendGroupFiles(group.id, [src.path]), 1);
+      final stored = c.groupMessagesOf(group.id).single.filePath;
+      await c.flush();
+      c.dispose();
+
+      final orphanDir = Directory(p.join(paths.nearbyFilesDir, 'orphan'))
+        ..createSync(recursive: true);
+      final orphan = File(p.join(orphanDir.path, 'old.bin'))
+        ..writeAsBytesSync([1, 2, 3, 4]);
+      final sharedDir = Directory(paths.nearbySharedDir)
+        ..createSync(recursive: true);
+      final leftover = File(p.join(sharedDir.path, 'staged.bin'))
+        ..writeAsBytesSync([5, 6]);
+      expect(orphan.existsSync(), isTrue);
+      expect(leftover.existsSync(), isTrue);
+
+      final c2 = NearbyController(
+        paths,
+        deviceName: () => 'A',
+        preferredPort: 0,
+      );
+      await c2.init();
+      addTearDown(c2.dispose);
+      expect(orphan.existsSync(), isFalse);
+      expect(leftover.existsSync(), isFalse);
+      expect(File(stored).existsSync(), isTrue);
+      expect(c2.groupMessagesOf(group.id).single.filePath, stored);
+    });
+
+    test('设置页使用的占用统计与孤立清理接口', () async {
+      final (c, _, _, cacheDir) = await makeWithDirs('usage');
+      final group = c.createGroup(name: '统计');
+      final src = File(p.join(cacheDir.path, '统计.bin'))
+        ..writeAsBytesSync(List<int>.generate(200, (i) => i % 256));
+      expect(await c.sendGroupFiles(group.id, [src.path]), 1);
+      final stored = c.groupMessagesOf(group.id).single.filePath;
+
+      final orphan = File(p.join(c.paths.nearbyFilesDir, 'unused.bin'))
+        ..writeAsBytesSync(List<int>.filled(123, 1));
+      final usageBefore = await c.nearbyFilesUsage();
+      expect(usageBefore, 200 + 123);
+
+      final freed = await c.cleanupNearbyOrphanFiles();
+      expect(freed, 123);
+      expect(orphan.existsSync(), isFalse);
+      expect(File(stored).existsSync(), isTrue);
+      expect(await c.nearbyFilesUsage(), 200);
+    });
+
+    test('丢弃草稿或发送草稿后清理分享暂存副本', () async {
+      final (c, paths, _, _) = await makeWithDirs('draft');
+      final srcDir = await Directory.systemTemp.createTemp('deer-draft-src-');
+      addTearDown(() => srcDir.delete(recursive: true));
+      final src = File(p.join(srcDir.path, '分享.txt'))
+        ..writeAsStringSync('share me');
+
+      await c.stageSharedContent(files: [src.path]);
+      final staged1 = c.draft!.files.single;
+      expect(File(staged1).existsSync(), isTrue);
+      c.clearDraft();
+      await _waitFor(() => !File(staged1).existsSync());
+
+      await c.stageSharedContent(files: [src.path]);
+      final staged2 = c.draft!.files.single;
+      await c.sendDraftTo('peer-x');
+      expect(File(staged2).existsSync(), isFalse);
+      final msg = c.messagesOf('peer-x').single;
+      expect(
+        p.isWithin(p.join(paths.nearbyFilesDir, 'outgoing'), msg.filePath),
+        isTrue,
+      );
+      expect(File(msg.filePath).readAsStringSync(), 'share me');
     });
   });
 }

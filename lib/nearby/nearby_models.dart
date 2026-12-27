@@ -317,6 +317,21 @@ class NearbyMessage {
   }
 }
 
+/// 扫码加入群聊的结果。
+enum NearbyGroupJoinError { invalid, self, unreachable, notFound, timeout }
+
+class NearbyGroupJoinResult {
+  final String? groupId;
+  final NearbyGroupJoinError? error;
+
+  const NearbyGroupJoinResult.success(String this.groupId) : error = null;
+
+  const NearbyGroupJoinResult.failure(NearbyGroupJoinError this.error)
+    : groupId = null;
+
+  bool get ok => (groupId ?? '').isNotEmpty;
+}
+
 class NearbyDraft {
   final String text;
   final List<String> files;
@@ -342,16 +357,24 @@ class NearbyTarget {
   final String? name;
   final String? platform;
 
+  /// 群二维码携带的群信息；普通设备二维码为空。
+  final String? groupId;
+  final String? groupName;
+
   const NearbyTarget(
     this.ip,
     this.port, {
     this.id,
     this.name,
     this.platform,
+    this.groupId,
+    this.groupName,
   });
+
+  bool get isGroup => (groupId ?? '').isNotEmpty;
 }
 
-/// 生成二维码内容：`deer://nearby?ip=..&port=..&id=..&name=..&platform=..`。
+/// 生成设备二维码内容：`deer://nearby?ip=..&port=..&id=..&name=..&platform=..`。
 String nearbyQrPayload({
   required String ip,
   required int port,
@@ -368,6 +391,32 @@ String nearbyQrPayload({
       'id': id,
       if (name.isNotEmpty) 'name': name,
       if (platform.isNotEmpty) 'platform': platform,
+    },
+  ).toString();
+}
+
+/// 生成群二维码内容：在设备地址基础上增加群 ID 和群名。
+/// 不带成员名单，成员变化时二维码不需要更换。
+String nearbyGroupQrPayload({
+  required String ip,
+  required int port,
+  required String id,
+  required String name,
+  required String platform,
+  required String groupId,
+  String groupName = '',
+}) {
+  return Uri(
+    scheme: 'deer',
+    host: 'nearby',
+    queryParameters: {
+      'ip': ip,
+      'port': '$port',
+      if (id.isNotEmpty) 'id': id,
+      if (name.isNotEmpty) 'name': name,
+      if (platform.isNotEmpty) 'platform': platform,
+      'gid': groupId,
+      if (groupName.isNotEmpty) 'gname': groupName,
     },
   ).toString();
 }
@@ -389,12 +438,16 @@ NearbyTarget? parseNearbyTarget(String raw) {
     final id = (uri.queryParameters['id'] ?? '').trim();
     final name = (uri.queryParameters['name'] ?? '').trim();
     final platform = (uri.queryParameters['platform'] ?? '').trim();
+    final groupId = (uri.queryParameters['gid'] ?? '').trim();
+    final groupName = (uri.queryParameters['gname'] ?? '').trim();
     return NearbyTarget(
       ip,
       port,
       id: id.isEmpty ? null : id,
       name: name.isEmpty ? null : name,
       platform: platform.isEmpty ? null : platform,
+      groupId: groupId.isEmpty ? null : groupId,
+      groupName: groupName.isEmpty ? null : groupName,
     );
   }
   final parts = s.split(':');
@@ -453,6 +506,58 @@ String formatFileSize(int bytes) {
   if (mb < 1024) return '${mb.toStringAsFixed(mb < 10 ? 1 : 0)} MB';
   final gb = mb / 1024;
   return '${gb.toStringAsFixed(1)} GB';
+}
+
+String formatTransferSpeed(double bytesPerSecond) =>
+    '${formatFileSize(bytesPerSecond.round())}/s';
+
+String formatTransferDuration(Duration duration) {
+  final total = duration.inSeconds < 1 ? 1 : duration.inSeconds;
+  final hours = total ~/ 3600;
+  final minutes = (total % 3600) ~/ 60;
+  final seconds = total % 60;
+  String two(int v) => v.toString().padLeft(2, '0');
+  if (hours > 0) return '${two(hours)}:${two(minutes)}:${two(seconds)}';
+  return '${two(minutes)}:${two(seconds)}';
+}
+
+/// 文件传输的平滑速率统计（仅内存），用于显示速度和剩余时间。
+class NearbyTransferMeter {
+  int _lastBytes;
+  DateTime _lastAt;
+  double? _bytesPerSecond;
+
+  NearbyTransferMeter({int bytes = 0, DateTime? at})
+    : _lastBytes = bytes,
+      _lastAt = at ?? DateTime.now();
+
+  double? get bytesPerSecond => _bytesPerSecond;
+
+  /// 累积足够长的采样间隔后更新平滑速度，避免按块抖动。
+  void update(
+    int bytes,
+    DateTime now, {
+    Duration minInterval = const Duration(milliseconds: 200),
+  }) {
+    final elapsed = now.difference(_lastAt).inMilliseconds;
+    if (elapsed < minInterval.inMilliseconds) return;
+    final delta = bytes - _lastBytes;
+    if (delta < 0) {
+      _lastBytes = bytes;
+      _lastAt = now;
+      _bytesPerSecond = null;
+      return;
+    }
+    if (delta > 0) {
+      final instant = delta * 1000 / elapsed;
+      final previous = _bytesPerSecond;
+      _bytesPerSecond = previous == null
+          ? instant
+          : previous * 0.7 + instant * 0.3;
+    }
+    _lastBytes = bytes;
+    _lastAt = now;
+  }
 }
 
 /// 取文件名的安全形式：只保留基础名并替换路径分隔符。

@@ -13,7 +13,26 @@ import '../dialogs/dialogs.dart';
 import '../navigation.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/feature_about_dialog.dart';
 import '../widgets/rss_cards.dart' show feedTimeLabel;
+
+/// 记事本「关于」：本地保存、整理与导入导出说明及底部统一的「关于 deer」卡片。
+Future<void> showNotesAboutDialog(BuildContext context) {
+  return showFeatureAboutDialog(
+    context,
+    icon: Icons.sticky_note_2_outlined,
+    title: tr('notes.about_title'),
+    subtitle: tr('notes.about_subtitle'),
+    points: [
+      FeatureAboutPoint(icon: Icons.edit_note, text: tr('notes.about_local')),
+      FeatureAboutPoint(
+        icon: Icons.push_pin_outlined,
+        text: tr('notes.about_organize'),
+      ),
+      FeatureAboutPoint(icon: Icons.import_export, text: tr('notes.about_csv')),
+    ],
+  );
+}
 
 /// 本地笔记本列表：搜索、置顶、长按菜单、CSV 导入导出。
 class NotesScreen extends StatefulWidget {
@@ -47,20 +66,24 @@ class _NotesScreenState extends State<NotesScreen> {
           label: tr('ui.import_csv'),
           icon: Icons.file_download_outlined,
         ),
+        AdaptiveSheetAction(
+          value: 'about',
+          label: tr('system.about'),
+          icon: Icons.info_outline,
+        ),
       ],
     );
     if (action == null || !context.mounted) return;
     if (action == 'export') {
       await _exportCsv(context, notes);
-    } else {
+    } else if (action == 'import') {
       await _importCsv(context, notes);
+    } else {
+      await showNotesAboutDialog(context);
     }
   }
 
-  Future<void> _exportCsv(
-    BuildContext context,
-    NotesController notes,
-  ) async {
+  Future<void> _exportCsv(BuildContext context, NotesController notes) async {
     final stamp = DateTime.now().toIso8601String().substring(0, 10);
     final filename = 'notes_$stamp.csv';
     final content = notes.exportCsv();
@@ -109,10 +132,7 @@ class _NotesScreenState extends State<NotesScreen> {
     }
   }
 
-  Future<void> _importCsv(
-    BuildContext context,
-    NotesController notes,
-  ) async {
+  Future<void> _importCsv(BuildContext context, NotesController notes) async {
     final picked = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: const ['csv'],
@@ -217,20 +237,18 @@ class _NotesScreenState extends State<NotesScreen> {
           child: !notes.loaded
               ? const SizedBox.shrink()
               : items.isEmpty
-                  ? _EmptyNotes(searching: notes.query.trim().isNotEmpty)
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-                      itemCount: items.length,
-                      separatorBuilder: (_, _) => Divider(
-                        height: 1,
-                        color: c.border,
-                      ),
-                      itemBuilder: (context, i) => _NoteRow(
-                        note: items[i],
-                        onTap: () => openNoteEditor(context, note: items[i]),
-                        onLongPress: () => _itemMenu(context, notes, items[i]),
-                      ),
-                    ),
+              ? _EmptyNotes(searching: notes.query.trim().isNotEmpty)
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) =>
+                      Divider(height: 1, color: c.border),
+                  itemBuilder: (context, i) => _NoteRow(
+                    note: items[i],
+                    onTap: () => openNoteEditor(context, note: items[i]),
+                    onLongPress: () => _itemMenu(context, notes, items[i]),
+                  ),
+                ),
         ),
       ],
     );

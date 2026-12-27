@@ -13,7 +13,26 @@ import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/feature_about_dialog.dart';
 import 'qr_scanner_screen.dart';
+
+/// 文件共享「关于」：HTTP 服务、目录权限与网络说明及底部统一的「关于 deer」卡片。
+Future<void> showShareAboutDialog(BuildContext context) {
+  return showFeatureAboutDialog(
+    context,
+    icon: Icons.folder_shared_outlined,
+    title: tr('share.about_title'),
+    subtitle: tr('share.about_subtitle'),
+    points: [
+      FeatureAboutPoint(icon: Icons.http, text: tr('share.about_http')),
+      FeatureAboutPoint(
+        icon: Icons.folder_open_outlined,
+        text: tr('share.about_readonly'),
+      ),
+      FeatureAboutPoint(icon: Icons.lan_outlined, text: tr('share.about_lan')),
+    ],
+  );
+}
 
 class ShareScreen extends StatelessWidget {
   const ShareScreen({super.key});
@@ -38,6 +57,11 @@ class ShareScreen extends StatelessWidget {
               tooltip: L10n.instance.tr('share.scan_sharing_qr_code'),
               onPressed: () => _scan(context, c),
             ),
+          IconAction(
+            icon: Icons.info_outline,
+            tooltip: L10n.instance.tr('system.about'),
+            onPressed: () => showShareAboutDialog(context),
+          ),
           const SizedBox(width: 4),
         ],
       ),

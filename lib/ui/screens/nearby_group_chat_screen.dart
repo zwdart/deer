@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/helpers.dart';
 import '../../core/i18n.dart';
 import '../../nearby/nearby_controller.dart';
 import '../../nearby/nearby_models.dart';
 import '../adaptive.dart';
 import '../theme.dart';
 import 'nearby_chat_screen.dart';
+import 'nearby_info_dialogs.dart';
 import 'nearby_message_actions.dart';
 
 /// 群聊会话：复用近聊的消息气泡、输入区与文件传输状态。
@@ -23,6 +25,8 @@ class NearbyGroupChatScreen extends StatefulWidget {
 
 class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
   final TextEditingController _input = TextEditingController();
+  bool _pickingAttachments = false;
+  bool _readingFile = false;
 
   @override
   void dispose() {
@@ -37,11 +41,25 @@ class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
     unawaited(c.sendGroupText(widget.groupId, text));
   }
 
-  Future<void> _pickAttachments(NearbyController c) {
-    return pickNearbyAttachments(
-      context,
-      (paths) => c.sendGroupFiles(widget.groupId, paths),
-    );
+  Future<void> _pickAttachments(NearbyController c) async {
+    if (_pickingAttachments) return;
+    setState(() => _pickingAttachments = true);
+    try {
+      await pickNearbyAttachments(
+        context,
+        (paths) => c.sendGroupFiles(widget.groupId, paths),
+        onReadingChanged: (reading) {
+          if (mounted) setState(() => _readingFile = reading);
+        },
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _pickingAttachments = false;
+          _readingFile = false;
+        });
+      }
+    }
   }
 
   void _openMessageMenu(
@@ -116,21 +134,28 @@ class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
     return Scaffold(
       appBar: DeerAppBar(
         actions: [
+          IconButton(
+            tooltip: tr('nearby.invite_group'),
+            icon: const Icon(Icons.person_add_alt_1_outlined),
+            onPressed: () => unawaited(
+              showNearbyGroupInviteDialog(context, c, widget.groupId),
+            ),
+          ),
           PopupMenuButton<String>(
             tooltip: tr('ui.more'),
             onSelected: (value) {
+              if (value == 'about') {
+                unawaited(
+                  showNearbyGroupInfoDialog(context, c, widget.groupId),
+                );
+              }
               if (value == 'clear') _confirmClear(c);
               if (value == 'delete') _confirmDelete(c);
             },
             itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'clear',
-                child: Text(tr('chat.clear_chat_history_2')),
-              ),
-              PopupMenuItem(
-                value: 'delete',
-                child: Text(tr('nearby.delete_group')),
-              ),
+              PopupMenuItem(value: 'about', child: Text(tr('nearby.about'))),
+              PopupMenuItem(value: 'clear', child: Text(tr('ui.clear_3'))),
+              PopupMenuItem(value: 'delete', child: Text(tr('ui.delete'))),
             ],
           ),
           const SizedBox(width: 4),
@@ -147,46 +172,67 @@ class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
           ],
         ),
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: messages.isEmpty
-                ? Center(
-                    child: Text(
-                      tr('nearby.group_empty_hint'),
-                      style: TextStyle(fontSize: 13, color: colors.faint),
+      body: NearbyDropArea(
+        onSendPaths: (paths) => c.sendGroupFiles(widget.groupId, paths),
+        child: Column(
+          children: [
+            Expanded(
+              child: messages.isEmpty
+                  ? Center(
+                      child: Text(
+                        tr('nearby.group_empty_hint'),
+                        style: TextStyle(fontSize: 13, color: colors.faint),
+                      ),
+                    )
+                  : ListView.builder(
+                      reverse: true,
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                      itemCount: messages.length,
+                      itemBuilder: (_, index) {
+                        final i = messages.length - 1 - index;
+                        final m = messages[i];
+                        final previous = i > 0 ? messages[i - 1] : null;
+                        final showDate =
+                            previous == null ||
+                            !sameDay(
+                              DateTime.fromMillisecondsSinceEpoch(
+                                previous.ts,
+                              ),
+                              DateTime.fromMillisecondsSinceEpoch(m.ts),
+                            );
+                        final bubble = NearbyMessageBubble(
+                          key: ValueKey('${m.senderId}-${m.id}'),
+                          message: m,
+                          onMenu: (pos) => _openMessageMenu(c, m, pos),
+                          senderName: !m.mine && m.senderName.trim().isNotEmpty
+                              ? m.senderName
+                              : null,
+                          failedLabel: tr('nearby.group_partial_failed'),
+                          onRetry:
+                              m.mine &&
+                                  m.status == NearbyMessageStatus.failed
+                              ? () => unawaited(
+                                  c.retryGroupMessage(widget.groupId, m.id),
+                                )
+                              : null,
+                        );
+                        if (!showDate) return bubble;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [NearbyDateChip(ts: m.ts), bubble],
+                        );
+                      },
                     ),
-                  )
-                : ListView.builder(
-                    reverse: true,
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-                    itemCount: messages.length,
-                    itemBuilder: (_, index) {
-                      final m = messages[messages.length - 1 - index];
-                      return NearbyMessageBubble(
-                        key: ValueKey('${m.senderId}-${m.id}'),
-                        message: m,
-                        onMenu: (pos) => _openMessageMenu(c, m, pos),
-                        senderName: !m.mine && m.senderName.trim().isNotEmpty
-                            ? m.senderName
-                            : null,
-                        failedLabel: tr('nearby.group_partial_failed'),
-                        onRetry:
-                            m.mine && m.status == NearbyMessageStatus.failed
-                            ? () => unawaited(
-                                c.retryGroupMessage(widget.groupId, m.id),
-                              )
-                            : null,
-                      );
-                    },
-                  ),
-          ),
-          NearbyComposer(
-            controller: _input,
-            onPick: () => _pickAttachments(c),
-            onSend: () => _sendText(c),
-          ),
-        ],
+            ),
+            NearbyComposer(
+              controller: _input,
+              busy: _pickingAttachments,
+              reading: _readingFile,
+              onPick: () => _pickAttachments(c),
+              onSend: () => _sendText(c),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -194,7 +240,6 @@ class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
 
 /// 从近聊页进入群聊会话。
 Future<void> openNearbyGroupChatScreen(BuildContext context, String groupId) {
-  return Navigator.of(context).push<void>(
-    adaptivePageRoute(NearbyGroupChatScreen(groupId: groupId)),
-  );
+  return Navigator.of(context)
+      .push<void>(adaptivePageRoute(NearbyGroupChatScreen(groupId: groupId)));
 }

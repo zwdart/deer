@@ -35,6 +35,13 @@ class NearbyController extends ChangeNotifier {
   final Map<String, _IncomingFile> _incoming = {};
   final Map<String, Future<String?>> _dialing = {};
 
+  /// 扫码加入群聊时等待邀请者回执的请求（key 为请求 id）。
+  final Map<String, _PendingGroupJoin> _pendingGroupJoins = {};
+  Future<NearbyGroupJoinResult>? _joinInFlight;
+
+  /// 单聊文件传输中的平滑速率（仅内存，完成/失败后清理）。
+  final Map<String, NearbyTransferMeter> _transferMeters = {};
+
   NearbyDiscovery? _discovery;
   ServerSocket? _server;
   int _port = 0;
@@ -90,10 +97,31 @@ class NearbyController extends ChangeNotifier {
     );
   }
 
+  /// 群聊邀请二维码：包含当前展示者的地址与群信息，不含成员名单。
+  /// 未连接局域网或群不存在时返回空串。
+  String groupQrPayload(String groupId) {
+    final group = _groups[groupId];
+    final ip = lanIp;
+    if (group == null || ip.isEmpty || _port <= 0) return '';
+    return nearbyGroupQrPayload(
+      ip: ip,
+      port: _port,
+      id: selfId,
+      name: deviceName(),
+      platform: currentPlatformName(),
+      groupId: group.id,
+      groupName: group.displayName,
+    );
+  }
+
   NearbyDevice? device(String id) => _devices[id];
 
   List<NearbyMessage> messagesOf(String peerId) =>
       List.unmodifiable(_messages[peerId] ?? const <NearbyMessage>[]);
+
+  /// 单聊文件传输的平滑速度（字节/秒）；尚未采样完成时返回 null。
+  double? transferSpeedFor(String messageId) =>
+      _transferMeters[messageId]?.bytesPerSecond;
 
   NearbyGroup? group(String id) => _groups[id];
 
@@ -177,6 +205,7 @@ class NearbyController extends ChangeNotifier {
       if (!_groups.containsKey(groupId)) return;
       _groupMessages[groupId] = List<NearbyMessage>.from(list);
     });
+    await _recoverNearbyFiles();
     await _ensureServer();
     _timer = Timer.periodic(const Duration(milliseconds: 500), (_) => _onTick());
     _notify();
@@ -658,6 +687,7 @@ class NearbyController extends ChangeNotifier {
       if (!c.isCompleted) c.completeError(const SocketException('连接已关闭'));
     }
     pc.conn.pendingAcks.clear();
+    _failPendingGroupJoinsForPeer(pc.peerId);
     final current = _conns[pc.peerId];
     if (!identical(current, pc)) return;
     _conns.remove(pc.peerId);
@@ -676,6 +706,7 @@ class NearbyController extends ChangeNotifier {
   }
 
   Future<void> _abortIncoming(_IncomingFile inc) async {
+    if (inc.groupId.isEmpty) _transferMeters.remove(inc.msg.id);
     try {
       await inc.sink.close();
     } catch (_) {}
@@ -697,10 +728,22 @@ class NearbyController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  void _failPendingGroupJoinsForPeer(String peerId) {
+    for (final entry in _pendingGroupJoins.entries.toList()) {
+      if (peerId.isNotEmpty && entry.value.peerId != peerId) continue;
+      _pendingGroupJoins.remove(entry.key);
+      final completer = entry.value.completer;
+      if (!completer.isCompleted) {
+        completer.complete(const _GroupJoinReply.closed());
+      }
+    }
+  }
+
   void _disconnectAll() {
     if (_conns.isEmpty) return;
     final entries = _conns.entries.toList();
     _conns.clear();
+    _failPendingGroupJoinsForPeer('');
     for (final e in entries) {
       final d = _devices[e.key];
       if (d != null) d.link = NearbyLink.disconnected;
@@ -916,16 +959,17 @@ class NearbyController extends ChangeNotifier {
   Future<int> sendFiles(String peerId, List<String> paths) async {
     var count = 0;
     for (final path in paths) {
+      final name = safeFileName(p.basename(path));
+      final storedPath = await _adoptOwnedFile(path);
       File file;
       int size;
       try {
-        file = File(path);
+        file = File(storedPath);
         if (!await file.exists()) continue;
         size = await file.length();
       } catch (_) {
         continue;
       }
-      final name = safeFileName(p.basename(path));
       final msg = NearbyMessage(
         id: _newId('f'),
         peerId: peerId,
@@ -933,7 +977,7 @@ class NearbyController extends ChangeNotifier {
         kind: NearbyMessageKind.file,
         fileName: name,
         fileSize: size,
-        filePath: path,
+        filePath: storedPath,
         mime: lookupMimeType(name) ?? 'application/octet-stream',
         status: NearbyMessageStatus.sending,
         ts: DateTime.now().millisecondsSinceEpoch,
@@ -965,6 +1009,8 @@ class NearbyController extends ChangeNotifier {
         'mime': msg.mime,
       });
       raf = await File(msg.filePath).open();
+      final meter = NearbyTransferMeter();
+      _transferMeters[msg.id] = meter;
       var sent = 0;
       var lastNotify = DateTime.now();
       while (true) {
@@ -977,6 +1023,7 @@ class NearbyController extends ChangeNotifier {
         sent += chunk.length;
         msg.transferredBytes = sent;
         final now = DateTime.now();
+        meter.update(sent, now);
         if (now.difference(lastNotify).inMilliseconds >= 120 ||
             sent >= msg.fileSize) {
           lastNotify = now;
@@ -997,6 +1044,7 @@ class NearbyController extends ChangeNotifier {
       _notify();
       return false;
     } finally {
+      _transferMeters.remove(msg.id);
       try {
         await raf?.close();
       } catch (_) {}
@@ -1009,6 +1057,7 @@ class NearbyController extends ChangeNotifier {
     if (msg.status != NearbyMessageStatus.failed) return false;
     msg.status = NearbyMessageStatus.sending;
     msg.transferredBytes = 0;
+    _transferMeters.remove(msg.id);
     _notify();
     if (msg.kind == NearbyMessageKind.text) {
       return _deliverText(msg);
@@ -1074,6 +1123,7 @@ class NearbyController extends ChangeNotifier {
     unawaited(_store.deleteGroupMessages(groupId));
     _saveGroups();
     _notify();
+    _cleanupFilesAfterRemoval(messages ?? const <NearbyMessage>[]);
   }
 
   void clearGroupMessages(String groupId) {
@@ -1091,6 +1141,7 @@ class NearbyController extends ChangeNotifier {
     _storeGroupMessages(groupId);
     _saveGroups();
     _notify();
+    _cleanupFilesAfterRemoval(old ?? const <NearbyMessage>[]);
   }
 
   String _groupSummary(NearbyMessage msg) => msg.kind == NearbyMessageKind.text
@@ -1180,8 +1231,12 @@ class NearbyController extends ChangeNotifier {
     if (gname.isNotEmpty) group.name = gname;
 
     final previous = {for (final m in group.members) m.id: m};
-    final next = <NearbyGroupMember>[];
-    final seen = <String>{selfId};
+    // 成员名单只增不减：保留本地已有成员，再用收到的名单更新/补充。
+    // 这样旧成员离线后携带的旧名单不会把新加入的成员覆盖掉。
+    final merged = <String, NearbyGroupMember>{
+      for (final m in group.members)
+        if (m.id.isNotEmpty && m.id != selfId) m.id: m,
+    };
     final roster = h['members'];
     if (roster is List) {
       for (final item in roster) {
@@ -1189,44 +1244,54 @@ class NearbyController extends ChangeNotifier {
         final m = NearbyGroupMember.fromJson(
           Map<String, dynamic>.from(item),
         );
-        if (m.id.isEmpty || !seen.add(m.id)) continue;
-        final prev = previous[m.id];
+        if (m.id.isEmpty || m.id == selfId) continue;
+        final prev = merged[m.id];
         final d = _devices[m.id];
-        if (m.name.trim().isEmpty) {
-          m.name = d != null && d.name.trim().isNotEmpty
-              ? d.name.trim()
-              : (prev?.name ?? '');
+        final name = m.name.trim().isNotEmpty
+            ? m.name.trim()
+            : (d != null && d.name.trim().isNotEmpty
+                  ? d.name.trim()
+                  : (prev?.name ?? ''));
+        final platform = m.platform.isNotEmpty
+            ? m.platform
+            : (d != null && d.platform.isNotEmpty
+                  ? d.platform
+                  : (prev?.platform ?? ''));
+        final ip = m.ip.isNotEmpty
+            ? m.ip
+            : (d != null && d.ip.isNotEmpty
+                  ? d.ip
+                  : (prev?.ip ?? ''));
+        final port = m.port > 0
+            ? m.port
+            : (d != null && d.port > 0
+                  ? d.port
+                  : (prev?.port ?? 0));
+        if (prev != null) {
+          prev.name = name;
+          prev.platform = platform;
+          prev.ip = ip;
+          prev.port = port;
+        } else {
+          merged[m.id] = NearbyGroupMember(
+            id: m.id,
+            name: name,
+            platform: platform,
+            ip: ip,
+            port: port,
+          );
         }
-        if (m.platform.isEmpty) {
-          m.platform = d != null && d.platform.isNotEmpty
-              ? d.platform
-              : (prev?.platform ?? '');
-        }
-        if (m.ip.isEmpty) {
-          if (d != null && d.ip.isNotEmpty) {
-            m.ip = d.ip;
-          } else if (prev != null) {
-            m.ip = prev.ip;
-          }
-        }
-        if (m.port <= 0) {
-          if (d != null && d.port > 0) {
-            m.port = d.port;
-          } else if (prev != null) {
-            m.port = prev.port;
-          }
-        }
-        next.add(m);
       }
     }
 
     // 发送者一定属于群成员，补上防止旧消息或异常帧导致回复对象缺失。
-    if (senderId.isNotEmpty && senderId != selfId && !seen.contains(senderId)) {
-      final prev = previous[senderId];
-      final d = _devices[senderId];
-      final name = (senderName ?? '').trim();
-      next.add(
-        NearbyGroupMember(
+    if (senderId.isNotEmpty && senderId != selfId) {
+      final existing = merged[senderId];
+      if (existing == null) {
+        final prev = previous[senderId];
+        final d = _devices[senderId];
+        final name = (senderName ?? '').trim();
+        merged[senderId] = NearbyGroupMember(
           id: senderId,
           name: name.isNotEmpty
               ? name
@@ -1236,13 +1301,143 @@ class NearbyController extends ChangeNotifier {
           platform: d?.platform ?? prev?.platform ?? '',
           ip: d != null && d.ip.isNotEmpty ? d.ip : (prev?.ip ?? ''),
           port: d != null && d.port > 0 ? d.port : (prev?.port ?? 0),
-        ),
-      );
+        );
+      } else {
+        final typed = (senderName ?? '').trim();
+        if (typed.isNotEmpty) existing.name = typed;
+        final d = _devices[senderId];
+        if (d != null) {
+          if (d.name.trim().isNotEmpty) existing.name = d.name.trim();
+          if (d.platform.isNotEmpty) existing.platform = d.platform;
+          if (d.ip.isNotEmpty) existing.ip = d.ip;
+          if (d.port > 0) existing.port = d.port;
+        }
+      }
     }
 
-    group.members = next;
+    group.members = merged.values.toList();
     _saveGroups();
     return group;
+  }
+
+  /// 扫码加入群聊：连接邀请者并发送入群请求，等待回执中的群信息与成员名单。
+  Future<NearbyGroupJoinResult> joinGroupByQr(String raw) {
+    final running = _joinInFlight;
+    if (running != null) return running;
+    final future = _doJoinGroupByQr(raw);
+    _joinInFlight = future;
+    future.whenComplete(() {
+      if (identical(_joinInFlight, future)) _joinInFlight = null;
+    });
+    return future;
+  }
+
+  Future<NearbyGroupJoinResult> _doJoinGroupByQr(String raw) async {
+    final target = parseNearbyTarget(raw);
+    if (target == null || !target.isGroup) {
+      return const NearbyGroupJoinResult.failure(
+        NearbyGroupJoinError.invalid,
+      );
+    }
+    final gid = target.groupId!;
+    if (target.id != null && target.id == selfId) {
+      return const NearbyGroupJoinResult.failure(NearbyGroupJoinError.self);
+    }
+    if (_groups.containsKey(gid)) {
+      return NearbyGroupJoinResult.success(gid);
+    }
+    final peerId = await connectAddress(raw);
+    if (peerId == null || peerId.isEmpty) {
+      return const NearbyGroupJoinResult.failure(
+        NearbyGroupJoinError.unreachable,
+      );
+    }
+    final pc = _conns[peerId];
+    if (pc == null || pc.conn.closed) {
+      return const NearbyGroupJoinResult.failure(
+        NearbyGroupJoinError.unreachable,
+      );
+    }
+    final reqId = _newId('j');
+    final pending = _PendingGroupJoin(
+      peerId: peerId,
+      completer: Completer<_GroupJoinReply>(),
+    );
+    _pendingGroupJoins[reqId] = pending;
+    try {
+      await pc.conn.sendFrame({
+        't': 'group-join',
+        'id': reqId,
+        'gid': gid,
+        'gname': target.groupName ?? '',
+      });
+      final reply = await pending.completer.future.timeout(
+        const Duration(seconds: 5),
+      );
+      if (reply.closed) {
+        return const NearbyGroupJoinResult.failure(
+          NearbyGroupJoinError.unreachable,
+        );
+      }
+      final header = reply.header;
+      if (!reply.ok || header == null) {
+        return const NearbyGroupJoinResult.failure(
+          NearbyGroupJoinError.notFound,
+        );
+      }
+      final d = _devices[peerId];
+      final inviterName = d != null && d.name.trim().isNotEmpty
+          ? d.name.trim()
+          : (target.name ?? '');
+      final group = _applyIncomingGroupMeta(
+        header,
+        peerId,
+        senderName: inviterName,
+      );
+      if (group == null) {
+        return const NearbyGroupJoinResult.failure(
+          NearbyGroupJoinError.notFound,
+        );
+      }
+      _saveGroups();
+      _notify();
+      return NearbyGroupJoinResult.success(group.id);
+    } on TimeoutException {
+      return const NearbyGroupJoinResult.failure(
+        NearbyGroupJoinError.timeout,
+      );
+    } catch (_) {
+      return const NearbyGroupJoinResult.failure(
+        NearbyGroupJoinError.unreachable,
+      );
+    } finally {
+      _pendingGroupJoins.remove(reqId);
+    }
+  }
+
+  /// 把群成员变化同步给其他成员；失败忽略，后续群消息还会携带名单兜底。
+  Future<void> _syncGroupMembers(
+    NearbyGroup group, {
+    String excludeId = '',
+  }) async {
+    final targets = group.members
+        .where((m) => m.id != selfId && m.id != excludeId)
+        .toList();
+    if (targets.isEmpty) return;
+    final header = <String, dynamic>{
+      't': 'group-sync',
+      ..._groupHeaderFields(group),
+    };
+    await Future.wait([
+      for (final member in targets)
+        () async {
+          try {
+            final pc = await _ensureGroupMemberConn(member);
+            if (pc == null || pc.conn.closed) return;
+            await pc.conn.sendFrame(header);
+          } catch (_) {}
+        }(),
+    ]);
   }
 
   Future<_PeerConn?> _ensureGroupMemberConn(
@@ -1477,16 +1672,17 @@ class NearbyController extends ChangeNotifier {
     if (group == null) return 0;
     var count = 0;
     for (final path in paths) {
+      final name = safeFileName(p.basename(path));
+      final storedPath = await _adoptOwnedFile(path);
       File file;
       int size;
       try {
-        file = File(path);
+        file = File(storedPath);
         if (!await file.exists()) continue;
         size = await file.length();
       } catch (_) {
         continue;
       }
-      final name = safeFileName(p.basename(path));
       final msg = NearbyMessage(
         id: _newId('f'),
         peerId: groupId,
@@ -1494,7 +1690,7 @@ class NearbyController extends ChangeNotifier {
         kind: NearbyMessageKind.file,
         fileName: name,
         fileSize: size,
-        filePath: path,
+        filePath: storedPath,
         mime: lookupMimeType(name) ?? 'application/octet-stream',
         senderId: selfId,
         senderName: deviceName(),
@@ -1541,11 +1737,12 @@ class NearbyController extends ChangeNotifier {
     }
     final targets = group.members
         .where((m) {
+          if (!msg.groupDelivery.containsKey(m.id)) return false;
           final st = msg.groupDelivery[m.id];
           return st == null || st == NearbyMessageStatus.failed;
         })
         .toList();
-    final sendTargets = targets.isEmpty ? group.members : targets;
+    final sendTargets = targets;
     if (sendTargets.isEmpty) {
       msg.status = NearbyMessageStatus.sent;
       _storeGroupMessages(groupId);
@@ -1612,6 +1809,83 @@ class NearbyController extends ChangeNotifier {
       case 'pong':
         break;
       case 'bye':
+        break;
+      case 'group-join':
+        final reqId = h['id']?.toString() ?? '';
+        final gid = h['gid']?.toString() ?? '';
+        if (reqId.isEmpty || gid.isEmpty) break;
+        final group = _groups[gid];
+        if (group == null) {
+          unawaited(
+            pc.conn
+                .sendFrame({
+                  't': 'group-join-fail',
+                  'id': reqId,
+                  'gid': gid,
+                })
+                .catchError((_) {}),
+          );
+          break;
+        }
+        final device = _devices[peerId];
+        if (device == null) break;
+        final displayName = device.name.trim().isNotEmpty
+            ? device.name.trim()
+            : device.displayName;
+        final index = group.members.indexWhere((m) => m.id == peerId);
+        if (index >= 0) {
+          group.members[index]
+            ..name = displayName
+            ..platform = device.platform
+            ..ip = device.ip
+            ..port = device.port;
+        } else {
+          group.members.add(
+            NearbyGroupMember(
+              id: peerId,
+              name: displayName,
+              platform: device.platform,
+              ip: device.ip,
+              port: device.port,
+            ),
+          );
+        }
+        _saveGroups();
+        _notify();
+        try {
+          await pc.conn.sendFrame({
+            't': 'group-join-ok',
+            'id': reqId,
+            ..._groupHeaderFields(group),
+          });
+        } catch (_) {}
+        unawaited(_syncGroupMembers(group, excludeId: peerId));
+        break;
+      case 'group-join-ok':
+        final reqId = h['id']?.toString() ?? '';
+        final pending = _pendingGroupJoins[reqId];
+        if (pending != null && !pending.completer.isCompleted) {
+          pending.completer.complete(_GroupJoinReply.ok(h));
+        }
+        break;
+      case 'group-join-fail':
+        final reqId = h['id']?.toString() ?? '';
+        final pending = _pendingGroupJoins[reqId];
+        if (pending != null && !pending.completer.isCompleted) {
+          pending.completer.complete(const _GroupJoinReply.failed());
+        }
+        break;
+      case 'group-sync':
+        final gid = h['gid']?.toString() ?? '';
+        if (gid.isEmpty) break;
+        final fromName = h['fromName']?.toString().trim() ?? '';
+        final group = _applyIncomingGroupMeta(
+          h,
+          peerId,
+          senderName: fromName,
+        );
+        if (group == null) break;
+        _notify();
         break;
       case 'text':
         final id = h['id']?.toString() ?? '';
@@ -1767,6 +2041,7 @@ class NearbyController extends ChangeNotifier {
           senderId: peerId,
           groupId: '',
         );
+        _transferMeters[msg.id] = NearbyTransferMeter();
         _appendMessage(msg);
         _notify();
         break;
@@ -1780,10 +2055,13 @@ class NearbyController extends ChangeNotifier {
           inc.sink.writeFromSync(frame.payload);
           inc.received += frame.payload.length;
           inc.msg.transferredBytes = inc.received;
+          final now = DateTime.now();
+          if (inc.groupId.isEmpty) {
+            _transferMeters[inc.msg.id]?.update(inc.received, now);
+          }
           if (inc.received >= inc.msg.fileSize) {
             await _finishIncoming(key, inc);
           } else {
-            final now = DateTime.now();
             if (now.difference(inc.lastNotify).inMilliseconds >= 120) {
               inc.lastNotify = now;
               _notify();
@@ -1816,6 +2094,7 @@ class NearbyController extends ChangeNotifier {
 
   Future<void> _finishIncoming(String key, _IncomingFile inc) async {
     _incoming.remove(key);
+    if (inc.groupId.isEmpty) _transferMeters.remove(inc.msg.id);
     try {
       await inc.sink.close();
     } catch (_) {}
@@ -1843,7 +2122,7 @@ class NearbyController extends ChangeNotifier {
 
   Future<String> _uniqueIncomingPath(String peerId, String name) async {
     final safePeer = Uri.encodeComponent(peerId).replaceAll('%', '_');
-    final dir = p.join(paths.dataDir, 'nearby_files', safePeer);
+    final dir = p.join(paths.nearbyFilesDir, safePeer);
     var path = p.join(dir, name);
     if (!await File(path).exists()) return path;
     final ext = p.extension(name);
@@ -1853,6 +2132,177 @@ class NearbyController extends ChangeNotifier {
       if (!await File(path).exists()) return path;
     }
     return p.join(dir, '${base}_${DateTime.now().millisecondsSinceEpoch}$ext');
+  }
+
+  /// 把选择器复制到系统缓存里的文件移动进应用持久目录，
+  /// 避免消息长期依赖可被系统清理的缓存副本。桌面端原始路径保持不变。
+  Future<String> _adoptOwnedFile(String path) async {
+    if (path.isEmpty) return path;
+    final normalized = _normalizePath(path);
+    final managedDir = _managedOutgoingDir;
+    if (_isWithinDir(managedDir, normalized)) return path;
+    final tempDir = paths.tempDir;
+    final fromTemp =
+        tempDir.isNotEmpty && _isWithinDir(tempDir, normalized);
+    final fromShared = _isWithinDir(paths.nearbySharedDir, normalized);
+    if (!fromTemp && !fromShared) return path;
+    try {
+      final src = File(path);
+      if (!await src.exists()) return path;
+      final dir = Directory(managedDir);
+      await dir.create(recursive: true);
+      final target = await _uniquePathIn(
+        managedDir,
+        safeFileName(p.basename(path)),
+      );
+      try {
+        final moved = await src.rename(target);
+        return moved.path;
+      } catch (_) {
+        try {
+          await src.copy(target);
+          try {
+            await src.delete();
+          } catch (_) {}
+          return target;
+        } catch (_) {
+          return path;
+        }
+      }
+    } catch (_) {
+      return path;
+    }
+  }
+
+  String get _managedOutgoingDir =>
+      p.join(paths.nearbyFilesDir, 'outgoing');
+
+  String _normalizePath(String path) {
+    try {
+      return p.normalize(File(path).absolute.path);
+    } catch (_) {
+      return p.normalize(path);
+    }
+  }
+
+  bool _isWithinDir(String dir, String path) {
+    if (dir.isEmpty || path.isEmpty) return false;
+    final root = _normalizePath(dir);
+    final target = _normalizePath(path);
+    return p.equals(root, target) || p.isWithin(root, target);
+  }
+
+  /// 当前仍被会话、传输中文件或待发草稿引用的文件路径集合。
+  Set<String> _referencedFilePaths() {
+    final refs = <String>{};
+    void add(NearbyMessage m) {
+      if (m.filePath.isEmpty) return;
+      refs.add(_normalizePath(m.filePath));
+    }
+
+    for (final list in _messages.values) {
+      list.forEach(add);
+    }
+    for (final list in _groupMessages.values) {
+      list.forEach(add);
+    }
+    for (final inc in _incoming.values) {
+      add(inc.msg);
+    }
+    for (final path in draft?.files ?? const <String>[]) {
+      if (path.isNotEmpty) refs.add(_normalizePath(path));
+    }
+    return refs;
+  }
+
+  void _cleanupFilesAfterRemoval(Iterable<NearbyMessage> removed) {
+    final candidates = <String>{};
+    final active = <String>{};
+    for (final m in removed) {
+      if (m.kind != NearbyMessageKind.file || m.filePath.isEmpty) continue;
+      final normalized = _normalizePath(m.filePath);
+      if (m.status == NearbyMessageStatus.sending) {
+        active.add(normalized);
+      } else {
+        candidates.add(normalized);
+      }
+    }
+    if (candidates.isEmpty) return;
+    unawaited(_deleteUnreferencedFiles(candidates, extraRefs: active));
+  }
+
+  Future<int> _deleteUnreferencedFiles(
+    Set<String> candidates, {
+    Set<String> extraRefs = const {},
+  }) async {
+    final refs = _referencedFilePaths();
+    var deletedBytes = 0;
+    for (final path in candidates) {
+      if (refs.contains(path) || extraRefs.contains(path)) continue;
+      if (!_isWithinDir(paths.nearbyFilesDir, path)) continue;
+      try {
+        final f = File(path);
+        if (!await f.exists()) continue;
+        final size = await f.length();
+        await f.delete();
+        deletedBytes += size;
+      } catch (_) {}
+    }
+    return deletedBytes;
+  }
+
+  /// 清理应用启动时残留的暂存/接收文件，以及当前没有任何消息引用的文件。
+  Future<void> _recoverNearbyFiles() async {
+    try {
+      await cleanupNearbyOrphanFiles();
+    } catch (_) {}
+  }
+
+  /// 近聊文件占用（应用私有目录内的托管文件与暂存文件）。
+  Future<int> nearbyFilesUsage() async {
+    var total = 0;
+    for (final dirPath in [paths.nearbyFilesDir, paths.nearbySharedDir]) {
+      try {
+        final dir = Directory(dirPath);
+        if (!await dir.exists()) continue;
+        await for (final entity in dir.list(
+          recursive: true,
+          followLinks: false,
+        )) {
+          if (entity is! File) continue;
+          try {
+            total += await entity.length();
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+    return total;
+  }
+
+  /// 删除当前没有任何消息（或待发草稿）引用的近聊文件，返回释放的字节数。
+  Future<int> cleanupNearbyOrphanFiles() async {
+    final refs = _referencedFilePaths();
+    var freed = 0;
+    for (final dirPath in [paths.nearbyFilesDir, paths.nearbySharedDir]) {
+      try {
+        final dir = Directory(dirPath);
+        if (!await dir.exists()) continue;
+        await for (final entity in dir.list(
+          recursive: true,
+          followLinks: false,
+        )) {
+          if (entity is! File) continue;
+          final normalized = _normalizePath(entity.path);
+          if (refs.contains(normalized)) continue;
+          try {
+            final size = await entity.length();
+            await entity.delete();
+            freed += size;
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+    return freed;
   }
 
   int? _asInt(Object? v) {
@@ -1871,7 +2321,7 @@ class NearbyController extends ChangeNotifier {
     final trimmed = text.trim();
     final copied = <String>[];
     if (files.isNotEmpty) {
-      final dir = Directory(p.join(paths.dataDir, 'nearby_shared'));
+      final dir = Directory(paths.nearbySharedDir);
       try {
         await dir.create(recursive: true);
       } catch (_) {}
@@ -1906,6 +2356,12 @@ class NearbyController extends ChangeNotifier {
 
   /// 清空与某台设备的聊天记录（设备历史保留）。
   void clearMessages(String peerId) {
+    final old = _messages[peerId];
+    if (old != null) {
+      for (final m in old) {
+        _transferMeters.remove(m.id);
+      }
+    }
     _messages[peerId] = [];
     final d = _devices[peerId];
     if (d != null) {
@@ -1915,12 +2371,29 @@ class NearbyController extends ChangeNotifier {
     _storeMessages(peerId);
     _saveDevices();
     _notify();
+    _cleanupFilesAfterRemoval(old ?? const <NearbyMessage>[]);
   }
 
   void clearDraft() {
+    final files = draft?.files ?? const <String>[];
     if (draft == null) return;
     draft = null;
     _notify();
+    unawaited(_deleteStagedFiles(files));
+  }
+
+  Future<void> _deleteStagedFiles(Iterable<String> stagedPaths) async {
+    final refs = _referencedFilePaths();
+    for (final path in stagedPaths) {
+      if (path.isEmpty) continue;
+      final normalized = _normalizePath(path);
+      if (refs.contains(normalized)) continue;
+      if (!_isWithinDir(paths.nearbySharedDir, normalized)) continue;
+      try {
+        final f = File(normalized);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }
   }
 
   Future<void> sendDraftTo(String peerId) async {
@@ -1929,7 +2402,10 @@ class NearbyController extends ChangeNotifier {
     draft = null;
     _notify();
     if (d.text.trim().isNotEmpty) unawaited(sendText(peerId, d.text));
-    if (d.files.isNotEmpty) await sendFiles(peerId, d.files);
+    if (d.files.isNotEmpty) {
+      await sendFiles(peerId, d.files);
+      await _deleteStagedFiles(d.files);
+    }
   }
 
   /// 消息是否具备转发条件：文字非空；文件需已传输完成且本地源文件仍存在。
@@ -2036,6 +2512,7 @@ class NearbyController extends ChangeNotifier {
       unawaited(inc.sink.close());
     }
     _incoming.clear();
+    _transferMeters.clear();
     super.dispose();
   }
 }
@@ -2084,4 +2561,23 @@ class _IncomingFile {
     required this.senderId,
     required this.groupId,
   });
+}
+
+class _GroupJoinReply {
+  final bool ok;
+  final bool closed;
+  final Map<String, dynamic>? header;
+
+  const _GroupJoinReply.ok(this.header) : ok = true, closed = false;
+
+  const _GroupJoinReply.failed() : ok = false, closed = false, header = null;
+
+  const _GroupJoinReply.closed() : ok = false, closed = true, header = null;
+}
+
+class _PendingGroupJoin {
+  final String peerId;
+  final Completer<_GroupJoinReply> completer;
+
+  _PendingGroupJoin({required this.peerId, required this.completer});
 }
