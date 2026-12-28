@@ -12,7 +12,15 @@ def googleMaven = 'https://dl.google.com/dl/android/maven2/'
 // 若缺少该仓库会退化到 repo.maven.apache.org 并被共享出口 IP 限流成 429。
 def flutterMaven = 'https://storage.googleapis.com/download.flutter.io/'
 
+// ~/.gradle/init.d/ 下的脚本对 included build 同样生效。Flutter SDK 的
+// included build（:gradle，即 flutter_tools/gradle）把 repositoriesMode 设为
+// FAIL_ON_PROJECT_REPOS（"prefer settings repositories over project repositories"），
+// 一旦向它的 settings / project 注入仓库就会在解析插件阶段直接配置失败：
+//   Build was configured to prefer settings repositories over project repositories
+//   but repository 'maven' was added by settings file 'settings.gradle.kts'
+// 因此只为主构建（gradle.parent == null）注入仓库，跳过所有 included build。
 beforeSettings { settings ->
+    if (settings.gradle.parent != null) return
     settings.pluginManagement.repositories {
         maven { url = centralMirror }
         maven { url = googleMaven }
@@ -32,8 +40,9 @@ beforeSettings { settings ->
 // 在模块 build.gradle 里只声明 google() / mavenCentral()，settings 级的
 // pluginManagement 和根工程的 allprojects.repositories 都覆盖不到这条 classpath
 // 与模块的 releaseRuntimeClasspath，于是仍然直连 Maven Central 被 429 限流。
-// 这里在每个工程评估前把镜像和 Flutter 仓库插到仓库列表最前面。
+// 这里在每个工程评估前把镜像和 Flutter 仓库插到仓库列表最前面（仅主构建）。
 gradle.beforeProject { project ->
+    if (project.gradle.parent != null) return
     project.buildscript.repositories {
         maven { url = centralMirror }
         maven { url = googleMaven }
