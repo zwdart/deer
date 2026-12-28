@@ -19,11 +19,18 @@ class NearbyController extends ChangeNotifier {
     this.paths, {
     required this.deviceName,
     this.preferredPort = defaultNearbyPort,
+    this.discoveryPort = nearbyDiscoveryPort,
   }) : _store = NearbyStore(paths.dataDir);
 
   final AppPaths paths;
   final String Function() deviceName;
-  final int preferredPort;
+
+  /// 近聊快传的监听端口：设置里可改，运行中由 [applyPreferredPort] 重绑。
+  int preferredPort;
+
+  /// 发现用的 UDP 端口：默认端口始终保留为兜底通道，
+  /// 运行中改端口由 [applyPreferredDiscoveryPort] 重启发现。
+  int discoveryPort;
   final NearbyStore _store;
 
   final Map<String, NearbyDevice> _devices = {};
@@ -303,6 +310,21 @@ class NearbyController extends ChangeNotifier {
   // ---------------------------------------------------------------------------
   // 生命周期：页面可见才发现；切后台断开所有连接，回来由用户点重连。
 
+  /// 设置里改了端口后立即生效：关掉旧监听，按新端口重新绑定。
+  /// 已建立的连接是 accept 出来的独立 socket，不受影响，只有新连接走新端口。
+  Future<void> applyPreferredPort(int port) async {
+    if (port == preferredPort && _server != null) return;
+    preferredPort = port;
+    final server = _server;
+    _server = null;
+    _port = 0;
+    await server?.close();
+    if (_pageVisible && _foreground) {
+      await _ensureServer();
+    }
+    if (!_disposed) _notify();
+  }
+
   void setPageVisible(bool visible) {
     if (_pageVisible == visible) return;
     _pageVisible = visible;
@@ -365,13 +387,24 @@ class NearbyController extends ChangeNotifier {
     }
   }
 
+  /// 设置里改了发现端口后立即生效：正在查找时重启一次发现，不打断已有连接。
+  Future<void> applyPreferredDiscoveryPort(int port) async {
+    if (port == discoveryPort) return;
+    discoveryPort = port;
+    if (_searching && _pageVisible && _foreground) {
+      await _stopDiscovery();
+      await _startDiscovery();
+    }
+    if (!_disposed) _notify();
+  }
+
   Future<void> _startDiscovery() async {
     if (_discovery != null) return;
     final d = NearbyDiscovery()
       ..selfId = selfId
       ..onAnnouncement = _onAnnouncement;
     try {
-      await d.start(selfId: selfId);
+      await d.start(selfId: selfId, port: discoveryPort);
     } catch (_) {
       return;
     }
@@ -1111,6 +1144,20 @@ class NearbyController extends ChangeNotifier {
     return group;
   }
 
+  /// 修改群名：本地保存后通过 group-sync 广播；
+  /// 接收端只在 group-sync / join-ok 这类显式同步里更新群名。
+  void renameGroup(String groupId, String name) {
+    final group = _groups[groupId];
+    if (group == null) return;
+    final trimmed = name.trim();
+    final next = trimmed.isEmpty ? '群聊' : trimmed;
+    if (next == group.name) return;
+    group.name = next;
+    _saveGroups();
+    _notify();
+    unawaited(_syncGroupMembers(group));
+  }
+
   void deleteGroup(String groupId) {
     final removed = _groups.remove(groupId);
     if (removed == null) return;
@@ -1210,10 +1257,13 @@ class NearbyController extends ChangeNotifier {
     'fromName': deviceName(),
   };
 
+  /// [trustName] 为 true 时允许用头里的 gname 更新已存在群的名字；
+  /// 普通文字/文件帧传 false，避免离线成员带着旧名字发消息把群名改回去。
   NearbyGroup? _applyIncomingGroupMeta(
     Map<String, dynamic> h,
     String senderId, {
     String? senderName,
+    bool trustName = true,
   }) {
     final gid = h['gid']?.toString() ?? '';
     if (gid.isEmpty) return null;
@@ -1228,7 +1278,7 @@ class NearbyController extends ChangeNotifier {
       _groups[gid] = group;
       _groupMessages.putIfAbsent(gid, () => []);
     }
-    if (gname.isNotEmpty) group.name = gname;
+    if (gname.isNotEmpty && trustName) group.name = gname;
 
     final previous = {for (final m in group.members) m.id: m};
     // 成员名单只增不减：保留本地已有成员，再用收到的名单更新/补充。
@@ -1898,6 +1948,7 @@ class NearbyController extends ChangeNotifier {
             h,
             peerId,
             senderName: fromName,
+            trustName: false,
           );
           if (group == null) break;
           if (_findGroupMessage(gid, id, senderId: peerId) != null) {
@@ -1966,6 +2017,7 @@ class NearbyController extends ChangeNotifier {
             h,
             peerId,
             senderName: fromName,
+            trustName: false,
           );
           if (group == null) break;
           if (_findGroupMessage(gid, id, senderId: peerId) != null) break;

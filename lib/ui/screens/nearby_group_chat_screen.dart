@@ -8,6 +8,7 @@ import '../../core/i18n.dart';
 import '../../nearby/nearby_controller.dart';
 import '../../nearby/nearby_models.dart';
 import '../adaptive.dart';
+import '../dialogs/dialogs.dart';
 import '../theme.dart';
 import 'nearby_chat_screen.dart';
 import 'nearby_info_dialogs.dart';
@@ -76,6 +77,19 @@ class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
         globalPosition: globalPosition,
       ),
     );
+  }
+
+  Future<void> _renameGroup(NearbyController c) async {
+    final group = c.group(widget.groupId);
+    if (group == null) return;
+    final name = await promptText(
+      context,
+      title: tr('ui.rename_group'),
+      label: tr('nearby.group_name'),
+      initial: group.name,
+    );
+    if (name == null || !mounted) return;
+    c.renameGroup(widget.groupId, name);
   }
 
   Future<void> _confirmClear(NearbyController c) async {
@@ -149,6 +163,7 @@ class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
                   showNearbyGroupInfoDialog(context, c, widget.groupId),
                 );
               }
+              if (value == 'rename') unawaited(_renameGroup(c));
               if (value == 'clear') _confirmClear(c);
               if (value == 'delete') _confirmDelete(c);
             },
@@ -156,6 +171,10 @@ class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
               PopupMenuItem(value: 'about', child: Text(tr('nearby.about'))),
               PopupMenuItem(value: 'clear', child: Text(tr('ui.clear_3'))),
               PopupMenuItem(value: 'delete', child: Text(tr('ui.delete'))),
+              PopupMenuItem(
+                value: 'rename',
+                child: Text(tr('ui.rename_group')),
+              ),
             ],
           ),
           const SizedBox(width: 4),
@@ -207,7 +226,7 @@ class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
                           senderName: !m.mine && m.senderName.trim().isNotEmpty
                               ? m.senderName
                               : null,
-                          failedLabel: tr('nearby.group_partial_failed'),
+                          failedLabel: tr('ui.retry'),
                           onRetry:
                               m.mine &&
                                   m.status == NearbyMessageStatus.failed

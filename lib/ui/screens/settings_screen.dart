@@ -395,11 +395,54 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       c,
                       title: L10n.instance.tr('share.change_sharing_port'),
                       initial: c.settings.sharePort,
+                      resetValue: '42230',
                       onSaved: c.setSharePort,
                     ),
                     child: Text(L10n.instance.tr('ui.change_2')),
                   ),
                 ),
+                if (nearby != null)
+                  InfoRow(
+                    label: L10n.instance.tr('nearby.port_tcp'),
+                    value: '${c.settings.nearbyPort}',
+                    trailing: TextButton(
+                      onPressed: () => _editPort(
+                        context,
+                        c,
+                        title: L10n.instance.tr('nearby.change_port'),
+                        initial: c.settings.nearbyPort,
+                        resetValue: '42224',
+                        onSaved: (port) async {
+                          await c.setSettings((s) => s.nearbyPort = port);
+                          await nearby!.applyPreferredPort(port);
+                        },
+                      ),
+                      child: Text(L10n.instance.tr('ui.change_2')),
+                    ),
+                  ),
+                if (nearby != null)
+                  InfoRow(
+                    label: L10n.instance.tr('nearby.port_udp'),
+                    value: '${c.settings.nearbyDiscoveryPort}',
+                    trailing: TextButton(
+                      onPressed: () => _editPort(
+                        context,
+                        c,
+                        title: L10n.instance.tr(
+                          'nearby.change_discovery_port',
+                        ),
+                        initial: c.settings.nearbyDiscoveryPort,
+                        resetValue: '42223',
+                        onSaved: (port) async {
+                          await c.setSettings(
+                            (s) => s.nearbyDiscoveryPort = port,
+                          );
+                          await nearby!.applyPreferredDiscoveryPort(port);
+                        },
+                      ),
+                      child: Text(L10n.instance.tr('ui.change_2')),
+                    ),
+                  ),
                 InfoRow(
                   label: L10n.instance.tr('share.file_sharing_service'),
                   value: c.shareRunning
@@ -644,12 +687,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required String title,
     required int initial,
     required Future<void> Function(int) onSaved,
+    String? resetValue,
   }) async {
     final value = await promptText(
       context,
       title: title,
       label: L10n.instance.tr('device.port_1024_65535'),
       initial: '$initial',
+      resetValue: resetValue,
     );
     if (value == null) return;
     final port = int.tryParse(value);

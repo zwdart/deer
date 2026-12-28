@@ -336,6 +336,31 @@ void main() {
       expect(c2.groupMessagesOf(group.id).last.fileName, '笔记.txt');
     });
 
+    test('改名会本地保存并同步给成员，空白名回落到默认群名', () async {
+      final a = await make('A');
+      final b = await make('B');
+      expect(await a.connectAddress('127.0.0.1:${b.port}'), b.selfId);
+      final group = a.createGroup(name: '旧名字', memberIds: [b.selfId]);
+      expect(await a.sendGroupText(group.id, '第一条'), isTrue);
+      await _waitFor(() => b.group(group.id)?.name == '旧名字');
+
+      a.renameGroup(group.id, '  新名字  ');
+      expect(a.group(group.id)?.name, '新名字');
+      await _waitFor(() => b.group(group.id)?.name == '新名字');
+
+      // 成员随后发的普通消息不会把群名改回旧名字。
+      expect(await b.sendGroupText(group.id, '回复'), isTrue);
+      await _waitFor(
+        () => a.groupMessagesOf(group.id).any((m) => m.text == '回复'),
+      );
+      expect(a.group(group.id)?.name, '新名字');
+      expect(b.group(group.id)?.name, '新名字');
+
+      // 空白名回落成默认群名。
+      a.renameGroup(group.id, '   ');
+      expect(a.group(group.id)?.name, '群聊');
+    });
+
     test('多人群聊发文字和文件，成员回复可发给其他人', () async {
       final a = await make('A');
       final b = await make('B');

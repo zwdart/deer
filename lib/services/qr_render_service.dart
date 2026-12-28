@@ -167,23 +167,50 @@ Future<Uint8List> renderQrCardPng({
 
   final wordmark = _paragraph(
     'deer',
-    size: 27,
+    size: 26,
     color: const Color(0xFF23262B),
     weight: ui.FontWeight.w700,
-    letterSpacing: 0.6,
+    letterSpacing: 0.2,
+    // 字标与图标并排、由调用方计算水平位置，必须左对齐；
+    // 若沿用居中对齐，字形会被推到 200px 排版框中间，形成一大段空隙。
+    align: ui.TextAlign.left,
   );
   wordmark.layout(const ui.ParagraphConstraints(width: 200));
-  final iconSide = brandIcon == null ? 0.0 : 38.0;
-  final gap = brandIcon == null ? 0.0 : 10.0;
-  final rowWidth = iconSide + gap + wordmark.maxIntrinsicWidth;
+
+  final note = caption.isEmpty
+      ? null
+      : _paragraph(
+          caption,
+          size: 13.5,
+          color: const Color(0xFF9AA0AA),
+          weight: ui.FontWeight.w500,
+          letterSpacing: 0.2,
+        );
+  note?.layout(const ui.ParagraphConstraints(width: 480));
+
+  // 品牌行与说明作为一个整体，在分割线和卡片底部之间垂直居中；
+  // 图标与字标按各自高度居中对齐，间距收紧，避免底部显得零散。
+  const iconSide = 34.0;
+  final gap = brandIcon == null ? 0.0 : 7.0;
+  final rowHeight = math.max(iconSide, wordmark.height);
+  final rowWidth = (brandIcon == null ? 0.0 : iconSide + gap) +
+      wordmark.maxIntrinsicWidth;
+  const cardBottom = 896.0;
+  final noteGap = note == null ? 0.0 : 12.0;
+  final blockHeight = rowHeight + noteGap + (note?.height ?? 0);
+  final rowTop = (dividerY + cardBottom) / 2 - blockHeight / 2;
   final left = (_cardWidth - rowWidth) / 2;
-  const rowTop = 776.0;
 
   if (brandIcon != null) {
-    final dst = ui.Rect.fromLTWH(left, rowTop, iconSide, iconSide);
+    final dst = ui.Rect.fromLTWH(
+      left,
+      rowTop + (rowHeight - iconSide) / 2,
+      iconSide,
+      iconSide,
+    );
     canvas.save();
     canvas.clipRRect(
-      ui.RRect.fromRectAndRadius(dst, const ui.Radius.circular(9)),
+      ui.RRect.fromRectAndRadius(dst, const ui.Radius.circular(8)),
     );
     final cover = math.max(
       iconSide / brandIcon.width,
@@ -204,21 +231,16 @@ Future<Uint8List> renderQrCardPng({
   }
   canvas.drawParagraph(
     wordmark,
-    ui.Offset(left + iconSide + gap, rowTop + 3),
+    ui.Offset(
+      left + (brandIcon == null ? 0.0 : iconSide + gap),
+      rowTop + (rowHeight - wordmark.height) / 2,
+    ),
   );
 
-  if (caption.isNotEmpty) {
-    final note = _paragraph(
-      caption,
-      size: 13.5,
-      color: const Color(0xFF9AA0AA),
-      weight: ui.FontWeight.w500,
-      letterSpacing: 1.2,
-    );
-    note.layout(const ui.ParagraphConstraints(width: 400));
+  if (note != null) {
     canvas.drawParagraph(
       note,
-      ui.Offset((_cardWidth - 400) / 2, rowTop + 52),
+      ui.Offset((_cardWidth - 480) / 2, rowTop + rowHeight + noteGap),
     );
   }
 
@@ -237,11 +259,12 @@ ui.Paragraph _paragraph(
   required Color color,
   required ui.FontWeight weight,
   double letterSpacing = 0,
+  ui.TextAlign align = ui.TextAlign.center,
 }) {
   final builder =
       ui.ParagraphBuilder(
           ui.ParagraphStyle(
-            textAlign: ui.TextAlign.center,
+            textAlign: align,
             textDirection: ui.TextDirection.ltr,
             fontSize: size,
             fontWeight: weight,

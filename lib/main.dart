@@ -11,7 +11,6 @@ import 'nearby/nearby_controller.dart';
 import 'services/desktop_service.dart';
 import 'services/share_intake.dart';
 import 'state/chat_controller.dart';
-import 'state/chats_view_model.dart';
 import 'state/home_view_model.dart';
 import 'state/rss_controller.dart';
 
@@ -28,7 +27,12 @@ Future<void> main() async {
   await paths.init();
   final controller = ChatController(paths);
   await controller.init();
-  final nearby = NearbyController(paths, deviceName: () => controller.profile.name);
+  final nearby = NearbyController(
+    paths,
+    deviceName: () => controller.profile.name,
+    preferredPort: controller.settings.nearbyPort,
+    discoveryPort: controller.settings.nearbyDiscoveryPort,
+  );
   await nearby.init();
   // 解码后的位图内存 LRU：默认 1000 张/100MB，RSS 正文多图会挤掉聊天图片。
   PaintingBinding.instance.imageCache
@@ -39,7 +43,6 @@ Future<void> main() async {
   final rss = RssController(paths);
   await rss.init();
   final home = HomeViewModel();
-  final chats = ChatsViewModel();
   final desktop = DesktopService(controller: controller, home: home);
   await desktop.init();
   runApp(
@@ -48,7 +51,6 @@ Future<void> main() async {
       nearby: nearby,
       rss: rss,
       home: home,
-      chats: chats,
       desktop: desktop,
     ),
   );

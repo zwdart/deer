@@ -192,9 +192,20 @@ class _SideRail extends StatelessWidget {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        Text(
-                          L10n.instance.tr('nearby.title'),
-                          style: TextStyle(fontSize: 11, color: c.muted),
+                        // 只让副标题这一行作为近聊快传入口，头像与昵称保持个人身份语义。
+                        InkWell(
+                          borderRadius: BorderRadius.circular(4),
+                          onTap: home.openNearby,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 2,
+                              vertical: 1,
+                            ),
+                            child: Text(
+                              L10n.instance.tr('nearby.title'),
+                              style: TextStyle(fontSize: 11, color: c.muted),
+                            ),
+                          ),
                         ),
                       ],
                     ),

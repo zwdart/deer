@@ -6,7 +6,6 @@ import 'nearby/nearby_controller.dart';
 import 'services/desktop_service.dart';
 import 'services/keep_awake_service.dart';
 import 'state/chat_controller.dart';
-import 'state/chats_view_model.dart';
 import 'state/home_view_model.dart';
 import 'state/notes_controller.dart';
 import 'state/rss_controller.dart';
@@ -23,7 +22,6 @@ class DeerApp extends StatefulWidget {
   final NearbyController nearby;
   final RssController rss;
   final HomeViewModel home;
-  final ChatsViewModel chats;
   final DesktopService desktop;
 
   const DeerApp({
@@ -32,7 +30,6 @@ class DeerApp extends StatefulWidget {
     required this.nearby,
     required this.rss,
     required this.home,
-    required this.chats,
     required this.desktop,
   });
 
@@ -47,17 +44,10 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    widget.controller.onOpenConversation = _openConversation;
     widget.nearby.onOpenNearby = _openNearby;
     widget.controller.addListener(_syncKeepAwake);
     HardwareKeyboard.instance.addHandler(_onKeyEvent);
     _syncKeepAwake();
-  }
-
-  void _openConversation(String convId) {
-    final context = deerNavigatorKey.currentContext;
-    if (context == null) return;
-    openChatScreen(context, convId);
   }
 
   void _openNearby() {
@@ -121,7 +111,6 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
     widget.controller.removeListener(_syncKeepAwake);
     HardwareKeyboard.instance.removeHandler(_onKeyEvent);
     KeepAwakeService.instance.release();
-    widget.controller.onOpenConversation = null;
     widget.nearby.onOpenNearby = null;
     widget.desktop.dispose();
     super.dispose();
@@ -135,7 +124,6 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
         ChangeNotifierProvider<NearbyController>.value(value: widget.nearby),
         ChangeNotifierProvider<RssController>.value(value: widget.rss),
         ChangeNotifierProvider<HomeViewModel>.value(value: widget.home),
-        ChangeNotifierProvider<ChatsViewModel>.value(value: widget.chats),
         ChangeNotifierProvider<NotesController>(
           create: (_) => NotesController(widget.controller.paths)..init(),
         ),

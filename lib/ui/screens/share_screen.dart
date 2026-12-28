@@ -303,6 +303,7 @@ class ShareScreen extends StatelessWidget {
                         title: L10n.instance.tr('share.change_sharing_port'),
                         label: L10n.instance.tr('device.port_1024_65535'),
                         initial: '${c.settings.sharePort}',
+                        resetValue: '42230',
                       );
                       if (value == null) return;
                       final port = int.tryParse(value);

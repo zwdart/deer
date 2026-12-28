@@ -771,13 +771,21 @@ class NearbyMessageBubble extends StatelessWidget {
           ],
           if (mine && failed) ...[
             GestureDetector(
+              // 文案缩短后补一点内边距，保证移动端容易点中。
+              behavior: HitTestBehavior.opaque,
               onTap: onRetry,
-              child: Text(
-                failedLabel ?? tr('nearby.send_failed_retry'),
-                style: TextStyle(
-                  fontSize: 10,
-                  color: colors.danger,
-                  decoration: TextDecoration.underline,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 4,
+                  vertical: 2,
+                ),
+                child: Text(
+                  failedLabel ?? tr('nearby.send_failed_retry'),
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: colors.danger,
+                    decoration: TextDecoration.underline,
+                  ),
                 ),
               ),
             ),

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/i18n.dart';
 import '../../nearby/nearby_controller.dart';
 import '../../nearby/nearby_models.dart';
 import '../theme.dart';
 import '../widgets/feature_about_dialog.dart';
+import 'nearby_qr_dialog.dart';
 
 String _addressText(String ip, int port) {
   final host = ip.trim();
@@ -196,107 +196,45 @@ class _GroupInviteDialog extends StatelessWidget {
                 ),
               );
             }
-            final payload = controller.groupQrPayload(groupId);
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    tr('nearby.invite_group_title'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: colors.text,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 9,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.background,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: colors.border),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            group.displayName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: colors.text,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          trf('nearby.group_member_count', [
-                            '${group.memberCount}',
-                          ]),
-                          style: TextStyle(fontSize: 12, color: colors.muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  if (payload.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 28),
+            final memberText = trf('nearby.group_member_count', [
+              '${group.memberCount}',
+            ]);
+            return NearbyQrView(
+              title: tr('nearby.invite_group_title'),
+              payload: controller.groupQrPayload(groupId),
+              caption: '${group.displayName} · $memberText',
+              hint: tr('nearby.group_qr_hint'),
+              info: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.background,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: colors.border),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
                       child: Text(
-                        tr('nearby.no_wifi'),
-                        textAlign: TextAlign.center,
+                        group.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 13,
-                          color: colors.muted,
-                          height: 1.4,
-                        ),
-                      ),
-                    )
-                  else ...[
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: QrImageView(
-                          data: payload,
-                          version: QrVersions.auto,
-                          size: 196,
-                          backgroundColor: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: colors.text,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(width: 8),
                     Text(
-                      tr('nearby.group_qr_hint'),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colors.muted,
-                        height: 1.4,
-                      ),
+                      memberText,
+                      style: TextStyle(fontSize: 12, color: colors.muted),
                     ),
                   ],
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: Text(tr('nearby.close')),
-                    ),
-                  ),
-                ],
+                ),
               ),
             );
           },
@@ -773,6 +711,18 @@ class _GroupMemberRow extends StatelessWidget {
                         ),
                       ),
                     ],
+                    // 状态放在名称行，地址行独占整行宽度，避免 IP:端口 折行。
+                    if (data.status.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        data.status,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: data.connected ? colors.accent : colors.muted,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 2),
@@ -787,16 +737,6 @@ class _GroupMemberRow extends StatelessWidget {
               ],
             ),
           ),
-          if (!data.isSelf) ...[
-            const SizedBox(width: 8),
-            Text(
-              data.status,
-              style: TextStyle(
-                fontSize: 11,
-                color: data.connected ? colors.accent : colors.muted,
-              ),
-            ),
-          ],
         ],
       ),
     );

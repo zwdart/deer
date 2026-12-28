@@ -1,9 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/i18n.dart';
 import '../../core/models.dart' show relativeSeenText;
@@ -18,6 +16,7 @@ import 'nearby_chat_screen.dart';
 import 'nearby_files_screen.dart';
 import 'nearby_group_chat_screen.dart';
 import 'nearby_info_dialogs.dart';
+import 'nearby_qr_dialog.dart';
 import 'qr_scanner_screen.dart';
 
 /// 展示扫描到的二维码内容；若是有效近聊地址且用户点了「聊天」返回 true。
@@ -99,16 +98,22 @@ class _NearbyScreenState extends State<NearbyScreen> {
   }
 
   Future<void> _openChat(NearbyController c, String id) async {
-    // 进入会话后列表页被盖住，发现就地停止；返回时再恢复。
+    // 进入会话后列表页被盖住，发现就地停止；返回时恢复原来的查找状态。
+    final wasSearching = c.searching;
     c.setPageVisible(false);
     await openNearbyChatScreen(context, id);
-    if (mounted) c.setPageVisible(true);
+    if (!mounted) return;
+    c.setPageVisible(true);
+    if (wasSearching && !c.searching) c.toggleSearch();
   }
 
   Future<void> _openGroup(NearbyController c, String groupId) async {
+    final wasSearching = c.searching;
     c.setPageVisible(false);
     await openNearbyGroupChatScreen(context, groupId);
-    if (mounted) c.setPageVisible(true);
+    if (!mounted) return;
+    c.setPageVisible(true);
+    if (wasSearching && !c.searching) c.toggleSearch();
   }
 
   Future<void> _newGroup(NearbyController c) async {
@@ -227,136 +232,44 @@ class _NearbyScreenState extends State<NearbyScreen> {
   }
 
   Future<void> _showAddressQr(NearbyController c) async {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        final colors = appColors(dialogContext);
-        final payload = c.qrPayload;
-        final address = '${c.lanIp}:${c.port}';
-        return Dialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: SizedBox(
-            width: 280,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    tr('nearby.address_qr'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: colors.text,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  if (payload.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 28),
-                      child: Text(
-                        tr('nearby.no_wifi'),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: colors.muted,
-                          height: 1.4,
-                        ),
-                      ),
-                    )
-                  else ...[
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: QrImageView(
-                          data: payload,
-                          version: QrVersions.auto,
-                          size: 196,
-                          backgroundColor: Colors.white,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.background,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: colors.border),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            tr('nearby.my_address'),
-                            style: TextStyle(fontSize: 11, color: colors.muted),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            address,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: colors.text,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      tr('nearby.qr_scan_hint'),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: colors.faint),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      if (payload.isNotEmpty)
-                        TextButton(
-                          onPressed: () async {
-                            await Clipboard.setData(
-                              ClipboardData(text: address),
-                            );
-                            if (dialogContext.mounted) {
-                              Navigator.pop(dialogContext);
-                            }
-                            if (mounted) {
-                              showAppSnack(context, tr('nearby.copied'));
-                            }
-                          },
-                          child: Text(tr('nearby.copy')),
-                        ),
-                      TextButton(
-                        onPressed: () => Navigator.pop(dialogContext),
-                        child: Text(tr('nearby.close')),
-                      ),
-                    ],
-                  ),
-                ],
+    final payload = c.qrPayload;
+    final address = '${c.lanIp}:${c.port}';
+    final colors = appColors(context);
+    await showNearbyQrDialog(
+      context,
+      title: tr('nearby.address_qr'),
+      payload: payload,
+      caption: address,
+      hint: tr('nearby.qr_scan_hint'),
+      copyValue: payload.isEmpty ? null : address,
+      info: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: colors.background,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: colors.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              tr('nearby.my_address'),
+              style: TextStyle(fontSize: 11, color: colors.muted),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              address,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: colors.text,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-          ),
-        );
-      },
+          ],
+        ),
+      ),
     );
   }
 
@@ -388,7 +301,8 @@ class _NearbyScreenState extends State<NearbyScreen> {
               onPressed: () => _scan(c),
             ),
           IconAction(
-            icon: c.searching ? Icons.wifi_tethering : Icons.wifi,
+            // 图标跟随状态：未查找是普通信号，查找中用「搜索信号」图标并高亮。
+            icon: c.searching ? Icons.wifi_find : Icons.wifi,
             tooltip: tr(
               c.searching ? 'nearby.stop_search' : 'nearby.start_search',
             ),
@@ -421,13 +335,13 @@ class _NearbyScreenState extends State<NearbyScreen> {
               }
             },
             itemBuilder: (_) => [
+              if (AppPlatform.isDesktop)
+                PopupMenuItem(value: 'scan', child: Text(tr('nearby.scan'))),
               PopupMenuItem(value: 'qr', child: Text(tr('nearby.address_qr'))),
               PopupMenuItem(
                 value: 'manual',
                 child: Text(tr('nearby.enter_address')),
               ),
-              if (AppPlatform.isDesktop)
-                PopupMenuItem(value: 'scan', child: Text(tr('nearby.scan'))),
               PopupMenuItem(
                 value: 'cache',
                 child: Text(tr('nearby.clear_cache')),
@@ -456,6 +370,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
           if (empty)
             _EmptyNearby(
               searching: c.searching,
+              onStartSearch: () => c.toggleSearch(),
               onScan: AppPlatform.isMobile ? () => _scan(c) : null,
               onManual: () => _manualInput(c),
             )
@@ -795,11 +710,13 @@ class _DraftCard extends StatelessWidget {
 
 class _EmptyNearby extends StatelessWidget {
   final bool searching;
+  final VoidCallback? onStartSearch;
   final VoidCallback? onScan;
   final VoidCallback onManual;
 
   const _EmptyNearby({
     required this.searching,
+    this.onStartSearch,
     this.onScan,
     required this.onManual,
   });
@@ -829,20 +746,25 @@ class _EmptyNearby extends StatelessWidget {
               color: colors.text,
             ),
           ),
-          if (searching) ...[
-            const SizedBox(height: 6),
-            Text(
-              tr('nearby.empty_hint'),
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12.5, color: colors.muted, height: 1.4),
-            ),
-          ],
+          const SizedBox(height: 6),
+          Text(
+            searching ? tr('nearby.empty_hint') : tr('nearby.search_page_hint'),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12.5, color: colors.muted, height: 1.4),
+          ),
           const SizedBox(height: 18),
           Wrap(
             spacing: 10,
             runSpacing: 10,
             alignment: WrapAlignment.center,
             children: [
+              // 未开启时把「开始查找」放在最显眼的位置，比只靠右上角图标直观。
+              if (!searching && onStartSearch != null)
+                FilledButton.icon(
+                  onPressed: onStartSearch,
+                  icon: const Icon(Icons.wifi_find, size: 18),
+                  label: Text(tr('nearby.start_search_button')),
+                ),
               if (onScan != null)
                 FilledButton.icon(
                   onPressed: onScan,

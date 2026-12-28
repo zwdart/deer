@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:deer/core/i18n.dart';
 import 'package:deer/core/paths.dart';
 import 'package:deer/state/chat_controller.dart';
-import 'package:deer/state/chats_view_model.dart';
 import 'package:deer/state/home_view_model.dart';
 import 'package:deer/state/rss_controller.dart';
 import 'package:deer/ui/adaptive.dart';
@@ -46,17 +45,14 @@ void main() {
   testWidgets('最大化切换不会重建菜单 Overlay', (tester) async {
     final controller = ChatController(AppPaths());
     final home = HomeViewModel();
-    final chats = ChatsViewModel();
     addTearDown(controller.dispose);
     addTearDown(home.dispose);
-    addTearDown(chats.dispose);
 
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           ChangeNotifierProvider<ChatController>.value(value: controller),
           ChangeNotifierProvider<HomeViewModel>.value(value: home),
-          ChangeNotifierProvider<ChatsViewModel>.value(value: chats),
         ],
         child: MaterialApp(
           navigatorKey: deerNavigatorKey,
@@ -90,17 +86,14 @@ void main() {
   testWidgets('标题栏双击最大化只在近距离内生效', (tester) async {
     final controller = ChatController(AppPaths());
     final home = HomeViewModel();
-    final chats = ChatsViewModel();
     addTearDown(controller.dispose);
     addTearDown(home.dispose);
-    addTearDown(chats.dispose);
 
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           ChangeNotifierProvider<ChatController>.value(value: controller),
           ChangeNotifierProvider<HomeViewModel>.value(value: home),
-          ChangeNotifierProvider<ChatsViewModel>.value(value: chats),
         ],
         child: MaterialApp(
           navigatorKey: deerNavigatorKey,
@@ -135,11 +128,9 @@ void main() {
   testWidgets('desktop menu bar renders above the navigator', (tester) async {
     final controller = ChatController(AppPaths());
     final home = HomeViewModel();
-    final chats = ChatsViewModel();
     final rss = RssController(AppPaths()..dataDir = Directory.systemTemp.path);
     addTearDown(controller.dispose);
     addTearDown(home.dispose);
-    addTearDown(chats.dispose);
     addTearDown(rss.dispose);
 
     var wentHome = false;
@@ -148,7 +139,6 @@ void main() {
         providers: [
           ChangeNotifierProvider<ChatController>.value(value: controller),
           ChangeNotifierProvider<HomeViewModel>.value(value: home),
-          ChangeNotifierProvider<ChatsViewModel>.value(value: chats),
           ChangeNotifierProvider<RssController>.value(value: rss),
         ],
         child: MaterialApp(

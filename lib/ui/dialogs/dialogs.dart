@@ -6,7 +6,6 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../core/models.dart';
 import '../../services/folder_opener.dart';
-import '../../state/chat_controller.dart';
 import '../../state/group_draft_model.dart';
 import '../adaptive.dart';
 import '../theme.dart';
@@ -19,78 +18,124 @@ Future<String?> promptText(
   String label = '',
   String initial = '',
   String? confirm,
+  /// 传默认值时显示「恢复默认」按钮：只把输入框填成默认值，仍需用户确认。
+  String? resetValue,
   bool multiline = false,
   int maxLines = 1,
 }) {
-  final confirmLabel = confirm ?? L10n.instance.tr('ui.ok');
-  final controller = TextEditingController(text: initial);
-  final future = AppPlatform.usesCupertino
-      ? showCupertinoDialog<String>(
-          context: context,
-          builder: (context) {
-            return CupertinoAlertDialog(
-              title: Text(title),
-              content: Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: CupertinoTextField(
-                  controller: controller,
-                  autofocus: true,
-                  maxLines: multiline ? maxLines : 1,
-                  minLines: multiline ? 2 : 1,
-                  placeholder: label.isEmpty ? null : label,
-                ),
-              ),
-              actions: [
-                CupertinoDialogAction(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(L10n.instance.tr('ui.cancel')),
-                ),
-                CupertinoDialogAction(
-                  isDefaultAction: true,
-                  onPressed: () => _submit(context, controller),
-                  child: Text(confirmLabel),
-                ),
-              ],
-            );
-          },
-        )
-      : showDialog<String>(
-          context: context,
-          builder: (context) {
-            final c = appColors(context);
-            return AlertDialog(
-              title: Text(title),
-              content: TextField(
-                controller: controller,
-                autofocus: true,
-                maxLines: multiline ? maxLines : 1,
-                minLines: multiline ? 2 : 1,
-                decoration: InputDecoration(
-                  labelText: label.isEmpty ? null : label,
-                  hintStyle: TextStyle(color: c.faint),
-                ),
-                onSubmitted: multiline
-                    ? null
-                    : (_) => _submit(context, controller),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(L10n.instance.tr('ui.cancel')),
-                ),
-                FilledButton(
-                  onPressed: () => _submit(context, controller),
-                  child: Text(confirmLabel),
-                ),
-              ],
-            );
-          },
-        );
-  return future.whenComplete(controller.dispose);
+  final dialog = _PromptDialog(
+    title: title,
+    label: label,
+    initial: initial,
+    confirmLabel: confirm ?? L10n.instance.tr('ui.ok'),
+    resetValue: resetValue,
+    multiline: multiline,
+    maxLines: maxLines,
+  );
+  return AppPlatform.usesCupertino
+      ? showCupertinoDialog<String>(context: context, builder: (_) => dialog)
+      : showDialog<String>(context: context, builder: (_) => dialog);
 }
 
-void _submit(BuildContext context, TextEditingController controller) {
-  Navigator.pop(context, controller.text.trim());
+/// 输入框弹框：控制器由 State 持有，等路由真正移除后再释放，
+/// 避免退场动画期间用到已 dispose 的 TextEditingController。
+class _PromptDialog extends StatefulWidget {
+  final String title;
+  final String label;
+  final String initial;
+  final String confirmLabel;
+  final String? resetValue;
+  final bool multiline;
+  final int maxLines;
+
+  const _PromptDialog({
+    required this.title,
+    required this.label,
+    required this.initial,
+    required this.confirmLabel,
+    required this.resetValue,
+    required this.multiline,
+    required this.maxLines,
+  });
+
+  @override
+  State<_PromptDialog> createState() => _PromptDialogState();
+}
+
+class _PromptDialogState extends State<_PromptDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.pop(context, _controller.text.trim());
+
+  @override
+  Widget build(BuildContext context) {
+    if (AppPlatform.usesCupertino) {
+      return CupertinoAlertDialog(
+        title: Text(widget.title),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: CupertinoTextField(
+            controller: _controller,
+            autofocus: true,
+            maxLines: widget.multiline ? widget.maxLines : 1,
+            minLines: widget.multiline ? 2 : 1,
+            placeholder: widget.label.isEmpty ? null : widget.label,
+          ),
+        ),
+        actions: [
+          if (widget.resetValue != null)
+            CupertinoDialogAction(
+              onPressed: () => _controller.text = widget.resetValue!,
+              child: Text(L10n.instance.tr('ui.restore_default')),
+            ),
+          CupertinoDialogAction(
+            onPressed: () => Navigator.pop(context),
+            child: Text(L10n.instance.tr('ui.cancel')),
+          ),
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: _submit,
+            child: Text(widget.confirmLabel),
+          ),
+        ],
+      );
+    }
+    final c = appColors(context);
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLines: widget.multiline ? widget.maxLines : 1,
+        minLines: widget.multiline ? 2 : 1,
+        decoration: InputDecoration(
+          labelText: widget.label.isEmpty ? null : widget.label,
+          hintStyle: TextStyle(color: c.faint),
+        ),
+        onSubmitted: widget.multiline ? null : (_) => _submit(),
+      ),
+      actions: [
+        if (widget.resetValue != null)
+          TextButton(
+            onPressed: () => _controller.text = widget.resetValue!,
+            child: Text(L10n.instance.tr('ui.restore_default')),
+          ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(L10n.instance.tr('ui.cancel')),
+        ),
+        FilledButton(onPressed: _submit, child: Text(widget.confirmLabel)),
+      ],
+    );
+  }
 }
 
 Future<bool> confirmAction(
@@ -330,32 +375,6 @@ void showAppSnack(BuildContext context, String text) {
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text)));
-}
-
-/// 让用户挑一台设备作为转发目标，返回 peer id；没有设备时提示并返回 null。
-/// 在线设备排在前面，其余按名称排序，和聊天页的转发菜单保持一致。
-Future<String?> pickForwardPeer(BuildContext context, ChatController c) async {
-  final targets = c.peers.values.where((p) => p.id != c.profile.id).toList()
-    ..sort((a, b) {
-      if (a.connected != b.connected) return a.connected ? -1 : 1;
-      return a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
-    });
-  if (targets.isEmpty) {
-    showAppSnack(context, L10n.instance.tr('chat.no_devices_to_forward'));
-    return null;
-  }
-  return showAdaptiveActionSheet<String>(
-    context,
-    title: L10n.instance.tr('chat.forward_to'),
-    actions: [
-      for (final p in targets)
-        AdaptiveSheetAction(
-          value: p.id,
-          label: p.displayName,
-          icon: p.connected ? Icons.devices : Icons.devices_other,
-        ),
-    ],
-  );
 }
 
 Future<void> showTextInfo(

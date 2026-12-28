@@ -323,6 +323,15 @@ class _FakeNearby extends NearbyController {
   }
 
   @override
+  void renameGroup(String groupId, String name) {
+    final group = this.group(groupId);
+    if (group == null) return;
+    final trimmed = name.trim();
+    group.name = trimmed.isEmpty ? '群聊' : trimmed;
+    notifyListeners();
+  }
+
+  @override
   List<NearbyMessage> groupMessagesOf(String groupId) =>
       fakeGroupMessages[groupId] ?? const [];
 
@@ -577,6 +586,8 @@ void main() {
 
       expect(find.text('近聊快传'), findsOneWidget);
       expect(find.text('未在查找附近设备'), findsOneWidget);
+      // 未查找时用一行说明替代原来的进入弹框，指向图标与按钮。
+      expect(find.textContaining('查找只在当前页面进行'), findsOneWidget);
       expect(find.textContaining('点击右上角「查找」'), findsNothing);
       expect(find.text('地址连接'), findsOneWidget);
       expect(find.byTooltip('查找'), findsOneWidget);
@@ -593,15 +604,19 @@ void main() {
       await tester.pump();
 
       expect(controller.searching, isFalse);
+      // 图标跟随状态：未查找是普通信号，查找中换成搜索信号并高亮。
+      expect(find.byIcon(Icons.wifi), findsOneWidget);
       await tester.tap(find.byTooltip('查找'));
       await tester.pump();
       expect(controller.searching, isTrue);
       expect(find.byTooltip('取消查找'), findsOneWidget);
+      expect(find.byIcon(Icons.wifi_find), findsOneWidget);
       expect(find.text('正在查找附近设备…'), findsOneWidget);
 
       await tester.tap(find.byTooltip('取消查找'));
       await tester.pump();
       expect(controller.searching, isFalse);
+      expect(find.byIcon(Icons.wifi), findsOneWidget);
       expect(find.byTooltip('查找'), findsOneWidget);
       expect(find.text('未在查找附近设备'), findsOneWidget);
 
@@ -615,6 +630,86 @@ void main() {
       expect(find.text('扫一扫'), findsOneWidget);
       expect(find.text('清理缓存'), findsOneWidget);
       expect(find.text('关于'), findsOneWidget);
+    });
+
+    testWidgets('开着查找进入会话，返回后继续查找并保持高亮', (tester) async {
+      final controller = _FakeNearby(
+        devices: [
+          NearbyDevice(
+            id: 'p1',
+            name: '小明的电脑',
+            platform: 'windows',
+            ip: '192.168.1.8',
+            port: 42224,
+            lastConnectedAt: DateTime.now(),
+            link: NearbyLink.connected,
+          ),
+        ],
+        messages: {
+          'p1': [
+            NearbyMessage(
+              id: 'm1',
+              peerId: 'p1',
+              mine: false,
+              kind: NearbyMessageKind.text,
+              text: '历史消息',
+              status: NearbyMessageStatus.sent,
+              ts: DateTime.now().millisecondsSinceEpoch,
+            ),
+          ],
+        },
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(wrap(controller, const NearbyScreen()));
+      await tester.pump();
+
+      await tester.tap(find.byTooltip('查找'));
+      await tester.pump();
+      expect(controller.searching, isTrue);
+
+      await tester.tap(find.text('小明的电脑'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NearbyChatScreen), findsOneWidget);
+      expect(controller.searching, isFalse);
+
+      Navigator.of(tester.element(find.byType(NearbyChatScreen))).pop();
+      await tester.pumpAndSettle();
+
+      // 返回列表后恢复原来的查找状态，图标继续高亮。
+      expect(controller.searching, isTrue);
+      expect(find.byIcon(Icons.wifi_find), findsOneWidget);
+      expect(find.byTooltip('取消查找'), findsOneWidget);
+    });
+
+    testWidgets('未开启查找进入会话，返回后仍保持关闭', (tester) async {
+      final controller = _FakeNearby(
+        devices: [
+          NearbyDevice(
+            id: 'p1',
+            name: '小明的电脑',
+            platform: 'windows',
+            ip: '192.168.1.8',
+            port: 42224,
+            lastConnectedAt: DateTime.now(),
+            link: NearbyLink.connected,
+          ),
+        ],
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(wrap(controller, const NearbyScreen()));
+      await tester.pump();
+
+      expect(controller.searching, isFalse);
+      await tester.tap(find.text('小明的电脑'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NearbyChatScreen), findsOneWidget);
+
+      Navigator.of(tester.element(find.byType(NearbyChatScreen))).pop();
+      await tester.pumpAndSettle();
+
+      expect(controller.searching, isFalse);
+      expect(find.byIcon(Icons.wifi), findsOneWidget);
+      expect(find.byTooltip('查找'), findsOneWidget);
     });
 
     testWidgets('右上角菜单可进入清理缓存页', (tester) async {
@@ -682,8 +777,11 @@ void main() {
       expect(find.text('二维码'), findsOneWidget);
       expect(find.byType(QrImageView), findsOneWidget);
       expect(find.text('192.168.1.5:42224'), findsOneWidget);
+      // 关闭按钮换成保存：点遮罩即可关闭。
+      expect(find.text('保存二维码'), findsOneWidget);
+      expect(find.text('关闭'), findsNothing);
 
-      await tester.tap(find.text('关闭'));
+      await tester.tapAt(const Offset(4, 4));
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
@@ -995,9 +1093,9 @@ void main() {
       expect(find.text('3 人'), findsOneWidget);
       expect(find.text('小明的电脑'), findsOneWidget);
       expect(find.text('大家好'), findsOneWidget);
-      expect(find.text('部分未送达，点击重试'), findsOneWidget);
+      expect(find.text('重试'), findsOneWidget);
 
-      await tester.tap(find.text('部分未送达，点击重试'));
+      await tester.tap(find.text('重试'));
       await tester.pump();
       expect(controller.groupRetried, ['m2']);
     });
@@ -1058,10 +1156,54 @@ void main() {
       expect(find.textContaining('192.168.1.9:42224'), findsOneWidget);
       expect(find.text('已连接'), findsOneWidget);
       expect(find.text('未连接'), findsOneWidget);
+      // 状态移到名称行：与成员名垂直居中对齐，地址行独占整行宽度。
+      final dialogName = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.text('小明的电脑'),
+      );
+      expect(dialogName, findsOneWidget);
+      expect(
+        tester.getCenter(dialogName).dy,
+        tester.getCenter(find.text('已连接')).dy,
+      );
 
       await tester.tap(find.text('关闭'));
       await pumpUi(tester);
       expect(find.text('群聊信息'), findsNothing);
+    });
+
+    testWidgets('群聊菜单可修改群名', (tester) async {
+      final group = NearbyGroup(id: 'g1', name: '旧名字');
+      final controller = _FakeNearby(groups: [group]);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        wrap(controller, const NearbyGroupChatScreen(groupId: 'g1')),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await pumpUi(tester);
+      await tester.tap(find.text('修改群名'));
+      await pumpUi(tester);
+      expect(find.text('群聊名称'), findsWidgets);
+
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        '新群名',
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('确定'),
+        ),
+      );
+      await pumpUi(tester);
+
+      expect(controller.group('g1')?.name, '新群名');
+      expect(find.text('新群名'), findsOneWidget);
     });
 
     testWidgets('群聊成员很多时关于弹框可滚动并显示滚动条', (tester) async {
@@ -1141,8 +1283,10 @@ void main() {
       expect(find.text('2 人'), findsWidgets);
       expect(find.byType(QrImageView), findsOneWidget);
       expect(find.textContaining('扫一扫'), findsOneWidget);
+      expect(find.text('保存二维码'), findsOneWidget);
 
-      await tester.tap(find.text('关闭'));
+      // 弹框不再提供「关闭」，点遮罩关闭。
+      await tester.tapAt(const Offset(4, 4));
       await pumpUi(tester);
       expect(find.text('邀请加入群聊'), findsNothing);
       expect(find.byType(QrImageView), findsNothing);

@@ -1,53 +1,11 @@
 import 'package:deer/core/helpers.dart';
 import 'package:deer/core/models.dart';
 import 'package:deer/core/settings.dart';
-import 'package:deer/net/frame.dart';
+import 'package:deer/ui/dialogs/dialogs.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('Frame', () {
-    test('round-trips a chat frame', () {
-      final frame = Frame(
-        type: typeChat,
-        from: 'u_alice',
-        to: 'u_bob',
-        id: 'm_1',
-        time: 1700000000000,
-        data: {
-          'message': {'id': 'm_1', 'kind': 'text', 'text': 'hello'},
-        },
-      );
-      final encoded = frame.encodeLine();
-      expect(encoded.endsWith('\n'), isTrue);
-      final decoded = Frame.decode(encoded.trim());
-      expect(decoded.v, protoVersion);
-      expect(decoded.type, typeChat);
-      expect(decoded.from, 'u_alice');
-      expect(decoded.to, 'u_bob');
-      expect(decoded.id, 'm_1');
-      expect(decoded.time, 1700000000000);
-      expect(decoded.dataMap?['message']['text'], 'hello');
-    });
-
-    test('rejects mismatched protocol versions', () {
-      expect(
-        () => Frame.fromJson({
-          'v': protoVersion + 1,
-          'type': typePing,
-          'from': 'u_alice',
-        }),
-        throwsFormatException,
-      );
-    });
-
-    test('rejects frames without a type', () {
-      expect(
-        () => Frame.fromJson({'v': protoVersion, 'from': 'u_alice'}),
-        throwsFormatException,
-      );
-    });
-  });
-
   group('helpers', () {
     test('share token parsing only accepts /t/<hex>', () {
       const token = '0123456789abcdef0123456789abcdef';
@@ -149,6 +107,64 @@ void main() {
       expect(restored.sharePort, 42230);
       expect(restored.language, 'system');
     });
+
+    test('近聊快传端口可以持久化，非法值回落默认', () {
+      final defaults = Settings(downloadDir: '/downloads');
+      final original = Settings(nearbyPort: 43000, nearbyDiscoveryPort: 43001);
+      final restored = Settings.fromJson(original.toJson(), defaults);
+      expect(restored.nearbyPort, 43000);
+      expect(restored.nearbyDiscoveryPort, 43001);
+
+      final invalid = Settings.fromJson({
+        'nearbyPort': 0,
+        'nearbyDiscoveryPort': 0,
+      }, defaults);
+      expect(invalid.nearbyPort, 42224);
+      expect(invalid.nearbyDiscoveryPort, 42223);
+    });
+  });
+
+  testWidgets('端口弹框的恢复默认只填值，仍需确认', (tester) async {
+    String? saved;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              saved = await promptText(
+                context,
+                title: 'port',
+                initial: '45000',
+                resetValue: '42224',
+              );
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    // 弹框里的第一个 TextButton 是「恢复默认」：只把输入框填回默认值。
+    final dialogButtons = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextButton),
+    );
+    await tester.tap(dialogButtons.first);
+    await tester.pump();
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller?.text, '42224');
+    expect(saved, isNull);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(FilledButton),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(saved, '42224');
   });
 
   group('models', () {

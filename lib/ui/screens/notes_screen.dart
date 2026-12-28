@@ -51,38 +51,6 @@ class _NotesScreenState extends State<NotesScreen> {
     super.dispose();
   }
 
-  Future<void> _openMenu(BuildContext context, NotesController notes) async {
-    final action = await showAdaptiveActionSheet<String>(
-      context,
-      title: tr('notes.title'),
-      actions: [
-        AdaptiveSheetAction(
-          value: 'export',
-          label: tr('ui.export_csv'),
-          icon: Icons.file_upload_outlined,
-        ),
-        AdaptiveSheetAction(
-          value: 'import',
-          label: tr('ui.import_csv'),
-          icon: Icons.file_download_outlined,
-        ),
-        AdaptiveSheetAction(
-          value: 'about',
-          label: tr('system.about'),
-          icon: Icons.info_outline,
-        ),
-      ],
-    );
-    if (action == null || !context.mounted) return;
-    if (action == 'export') {
-      await _exportCsv(context, notes);
-    } else if (action == 'import') {
-      await _importCsv(context, notes);
-    } else {
-      await showNotesAboutDialog(context);
-    }
-  }
-
   Future<void> _exportCsv(BuildContext context, NotesController notes) async {
     final stamp = DateTime.now().toIso8601String().substring(0, 10);
     final filename = 'notes_$stamp.csv';
@@ -265,10 +233,27 @@ class _NotesScreenState extends State<NotesScreen> {
             tooltip: tr('notes.new_note'),
             onPressed: () => openNoteEditor(context),
           ),
-          IconAction(
-            icon: Icons.more_horiz,
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_horiz),
             tooltip: tr('ui.more'),
-            onPressed: () => _openMenu(context, notes),
+            onSelected: (value) {
+              switch (value) {
+                case 'export':
+                  _exportCsv(context, notes);
+                  break;
+                case 'import':
+                  _importCsv(context, notes);
+                  break;
+                case 'about':
+                  showNotesAboutDialog(context);
+                  break;
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'export', child: Text(tr('ui.export_csv'))),
+              PopupMenuItem(value: 'import', child: Text(tr('ui.import_csv'))),
+              PopupMenuItem(value: 'about', child: Text(tr('system.about'))),
+            ],
           ),
           const SizedBox(width: 2),
         ],

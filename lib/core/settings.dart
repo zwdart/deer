@@ -18,7 +18,7 @@ KeepAwakeMode keepAwakeModeFrom(Object? value, KeepAwakeMode fallback) {
 }
 
 int normalizeKeepAwakeMinutes(int minutes) =>
-    keepAwakeMinuteOptions.contains(minutes) ? minutes : 1;
+    keepAwakeMinuteOptions.contains(minutes) ? minutes : 10;
 
 class Settings {
   String appearance;
@@ -36,6 +36,10 @@ class Settings {
   String shareDir;
   String uploadDir;
   int sharePort;
+  /// 近聊快传的 TCP 端口（连接与文件传输都走它）。
+  int nearbyPort;
+  /// 近聊快传的 UDP 发现端口（默认端口始终保留为兜底通道）。
+  int nearbyDiscoveryPort;
   bool shareOnStart;
   bool haptics;
   bool notifyPreview;
@@ -58,6 +62,8 @@ class Settings {
     this.shareDir = '',
     this.uploadDir = '',
     this.sharePort = 42230,
+    this.nearbyPort = 42224,
+    this.nearbyDiscoveryPort = 42223,
     this.shareOnStart = false,
     this.haptics = true,
     this.notifyPreview = true,
@@ -82,6 +88,8 @@ class Settings {
     if (shareDir.isNotEmpty) 'shareDir': shareDir,
     if (uploadDir.isNotEmpty) 'uploadDir': uploadDir,
     'sharePort': sharePort,
+    'nearbyPort': nearbyPort,
+    'nearbyDiscoveryPort': nearbyDiscoveryPort,
     'shareOnStart': shareOnStart,
     'haptics': haptics,
     'notifyPreview': notifyPreview,
@@ -129,6 +137,11 @@ class Settings {
       shareDir: asString(m['shareDir']),
       uploadDir: asString(m['uploadDir']),
       sharePort: asInt(m['sharePort'], defaults.sharePort),
+      nearbyPort: asInt(m['nearbyPort'], defaults.nearbyPort),
+      nearbyDiscoveryPort: asInt(
+        m['nearbyDiscoveryPort'],
+        defaults.nearbyDiscoveryPort,
+      ),
       shareOnStart: asBool(m['shareOnStart'], defaults.shareOnStart),
       haptics: asBool(m['haptics'], defaults.haptics),
       notifyPreview: asBool(m['notifyPreview'], defaults.notifyPreview),
@@ -140,6 +153,8 @@ class Settings {
     if (s.port == 0) s.port = 42224;
     if (s.transferPort == 0) s.transferPort = 42225;
     if (s.sharePort == 0) s.sharePort = 42230;
+    if (s.nearbyPort == 0) s.nearbyPort = 42224;
+    if (s.nearbyDiscoveryPort == 0) s.nearbyDiscoveryPort = 42223;
     if (s.language.isEmpty) s.language = 'system';
     // 旧版本可能保存过内置字体或已删除的自定义字体，统一回落到系统字体。
     final customId = customFontIdOf(s.fontFamily);
