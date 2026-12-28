@@ -15,6 +15,7 @@ import '../../core/helpers.dart';
 import '../../core/i18n.dart';
 import '../../nearby/nearby_controller.dart';
 import '../../nearby/nearby_models.dart';
+import '../../services/apk_installer.dart';
 import '../../services/folder_opener.dart';
 import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
@@ -602,6 +603,14 @@ class NearbyMessageBubble extends StatelessWidget {
 
   Future<void> _openFile(BuildContext context) async {
     if (message.filePath.isEmpty) return;
+    if (Platform.isAndroid &&
+        ApkInstaller.isApk(message.fileName.isNotEmpty
+            ? message.fileName
+            : message.filePath)) {
+      final error = await ApkInstaller.install(message.filePath);
+      if (error != null && context.mounted) showAppSnack(context, tr(error));
+      return;
+    }
     final ok = await FolderOpener.open(message.filePath);
     if (!ok && context.mounted) {
       showAppSnack(context, tr('ui.could_not_open_download_folder'));

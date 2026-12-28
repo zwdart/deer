@@ -8,7 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../mobile_bridge.dart';
+import '../apk_installer.dart';
 import 'update_models.dart';
 import 'update_platform.dart';
 
@@ -373,14 +373,12 @@ class UpdateService {
       );
       return;
     }
-    // Android 8+ 必须用户显式授予「安装未知应用」权限，先引导授权再打开安装包。
-    if (Platform.isAndroid && !await MobileBridge.canInstallUnknownApps()) {
-      final opened = await MobileBridge.openInstallPermissionSettings();
-      throw UpdateException(
-        opened
-            ? 'update.allow_unknown_sources'
-            : 'update.cannot_open_install_settings',
-      );
+    // Android 走专用安装通道：先检查「安装未知应用」权限，再用 MediaStore /
+    // FileProvider 的 content:// URI 交给系统安装程序，兼容新版分区存储与包可见性。
+    if (Platform.isAndroid) {
+      final error = await ApkInstaller.install(file.path);
+      if (error != null) throw UpdateException(error);
+      return;
     }
     final result = await OpenFilex.open(file.path);
     if (result.type != ResultType.done) {

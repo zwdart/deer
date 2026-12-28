@@ -1327,5 +1327,7 @@
   "notes.about_subtitle": "Jot down ideas and article excerpts",
   "notes.about_local": "Notes are saved on this device automatically; you can write a note from an article and its source is attached.",
   "notes.about_organize": "Search, pin, and sort by time; long-press a note to pin or delete, and deletions can be undone.",
-  "notes.about_csv": "Import and export notes as CSV for backup and migration; exported files can be saved or shared."
+  "notes.about_csv": "Import and export notes as CSV for backup and migration; exported files can be saved or shared.",
+  "ui.no_apk_installer": "No package installer found",
+  "ui.install_apk": "Install APK"
 }

@@ -2,6 +2,7 @@ package xin.dart.deer
 
 import android.app.DownloadManager
 import android.content.ClipboardManager
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -12,10 +13,14 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.Locale
+
+private const val APK_MIME = "application/vnd.android.package-archive"
 
 class MainActivity : FlutterActivity() {
     private var multicastLock: WifiManager.MulticastLock? = null
@@ -158,6 +163,16 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
+                "installApk" -> {
+                    val path = call.argument<String>("path").orEmpty()
+                    val outcome = try {
+                        installApk(path)
+                    } catch (e: Exception) {
+                        mapOf("status" to "error", "detail" to (e.message ?: "exception"))
+                    }
+                    result.success(outcome)
+                }
+
                 "deviceLabel" -> {
                     val manufacturer = Build.MANUFACTURER.orEmpty().trim()
                     val model = Build.MODEL.orEmpty().trim()
@@ -174,11 +189,134 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /// 把 APK 交给系统软件包安装程序。
+    ///
+    /// 新版 Android 的安装校验要求：
+    /// 1. Android 8+ 必须由用户对本应用授予「安装未知应用」权限；
+    /// 2. 安装程序必须能通过 content:// URI 读取文件，file:// 与私有目录直传会被拒绝；
+    /// 3. MIME 必须是 application/vnd.android.package-archive。
+    ///
+    /// URI 优先取公共 Download/deer 下 MediaStore 的 content://（与文件管理器一致，
+    /// 系统可长期读取），退回本应用 FileProvider；找不到安装程序时返回 no_installer。
+    private fun installApk(path: String): Map<String, String> {
+        val source = File(path)
+        if (path.isEmpty() || !source.exists()) {
+            return mapOf("status" to "missing")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            val settingsOpened = try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName"),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+                true
+            } catch (_: Exception) {
+                false
+            }
+            return mapOf(
+                "status" to "permission",
+                "settingsOpened" to settingsOpened.toString(),
+            )
+        }
+
+        val uri = resolveInstallUri(source)
+            ?: return mapOf("status" to "error", "detail" to "no readable uri")
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, APK_MIME)
+            addCategory(Intent.CATEGORY_DEFAULT)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val handlers = try {
+            packageManager.queryIntentActivities(intent, 0)
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (handlers.isEmpty()) {
+            return mapOf("status" to "no_installer")
+        }
+        return try {
+            startActivity(intent)
+            mapOf("status" to "ok")
+        } catch (e: Exception) {
+            mapOf("status" to "error", "detail" to (e.message ?: "start failed"))
+        }
+    }
+
+    /// 优先从 MediaStore 记录取 content:// URI（与文件管理器一致，系统可长期读取），
+    /// 找不到再退回本应用 FileProvider（覆盖应用私有目录里的文件）。
+    private fun resolveInstallUri(source: File): Uri? {
+        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Files.getContentUri("external")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val relativePath = Environment.DIRECTORY_DOWNLOADS + "/deer/"
+            queryMediaStoreUri(
+                collection,
+                "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?",
+                arrayOf(relativePath, source.name),
+            )?.let { return it }
+        }
+        queryMediaStoreUri(
+            collection,
+            "${MediaStore.MediaColumns.DATA}=?",
+            arrayOf(source.absolutePath),
+        )?.let { return it }
+        return try {
+            FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                source,
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun queryMediaStoreUri(
+        collection: Uri,
+        selection: String,
+        selectionArgs: Array<String>,
+    ): Uri? {
+        return try {
+            contentResolver.query(
+                collection,
+                arrayOf(MediaStore.MediaColumns._ID),
+                selection,
+                selectionArgs,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val id = cursor.getLong(
+                        cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID),
+                    )
+                    ContentUris.withAppendedId(collection, id)
+                } else {
+                    null
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun saveToPublicDownloads(path: String, name: String, mime: String): String? {
         val source = File(path)
         if (!source.exists()) return null
         val displayName = name.ifBlank { source.name }
-        val type = mime.ifBlank { "application/octet-stream" }
+        // 接收方拿到的 mime 可能为空或被对端写成 octet-stream；
+        // APK 必须写成标准 MIME，否则 MediaStore 里的记录会被「打开方式」错配，
+        // 安装程序也可能拒绝解析。
+        val type = if (displayName.lowercase(Locale.ROOT).endsWith(".apk")) {
+            APK_MIME
+        } else {
+            mime.ifBlank { "application/octet-stream" }
+        }
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = contentResolver
             val values = ContentValues().apply {

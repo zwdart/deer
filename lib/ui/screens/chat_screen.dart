@@ -13,6 +13,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/helpers.dart';
 import '../../core/i18n.dart';
 import '../../core/models.dart';
+import '../../services/apk_installer.dart';
 import '../../services/folder_opener.dart';
 import '../../state/chat_controller.dart';
 import '../../state/chat_view_model.dart';
@@ -535,7 +536,18 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     final saved = await _ensureDownloaded(c, m);
     if (saved == null || saved.isEmpty || !context.mounted) return;
+    if (Platform.isAndroid && ApkInstaller.isApk(m.file?.name ?? saved)) {
+      await _installApk(context, saved);
+      return;
+    }
     await _openFolder(context, saved);
+  }
+
+  Future<void> _installApk(BuildContext context, String path) async {
+    final error = await ApkInstaller.install(path);
+    if (error != null && context.mounted) {
+      showAppSnack(context, tr(error));
+    }
   }
 
   Future<void> _openFolder(BuildContext context, String path) async {
@@ -549,6 +561,10 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _openPath(BuildContext context, String path, String mime) async {
+    if (Platform.isAndroid && ApkInstaller.isApk(path)) {
+      await _installApk(context, path);
+      return;
+    }
     if (mime.toLowerCase().startsWith('image/')) {
       if (!context.mounted) return;
       await Navigator.of(context).push(
@@ -600,6 +616,12 @@ class _ChatScreenState extends State<ChatScreen> {
             label: L10n.instance.tr('chat.forward'),
           ),
         if (m.file != null) ...[
+          if (Platform.isAndroid && ApkInstaller.isApk(m.file!.name))
+            AdaptiveSheetAction(
+              value: 'install',
+              icon: Icons.install_mobile_outlined,
+              label: L10n.instance.tr('ui.install_apk'),
+            ),
           AdaptiveSheetAction(
             value: 'download',
             icon: Icons.download_outlined,
@@ -645,6 +667,12 @@ class _ChatScreenState extends State<ChatScreen> {
         break;
       case 'forward':
         await _forwardMessage(context, c, m);
+        break;
+      case 'install':
+        final saved = await _ensureDownloaded(c, m);
+        if (saved != null && saved.isNotEmpty && context.mounted) {
+          await _installApk(context, saved);
+        }
         break;
       case 'download':
         await _download(context, c, m);

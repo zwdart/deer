@@ -125,4 +125,22 @@ class MobileBridge {
       return false;
     }
   }
+
+  /// 把本地 APK 交给系统「软件包安装程序」安装。
+  ///
+  /// 返回原生结果 map，包含 status：
+  /// ok / permission / no_installer / missing / error（可带 detail、settingsOpened）。
+  static Future<Map<String, dynamic>?> installApk(String path) async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'installApk',
+        {'path': path},
+      );
+      if (raw == null) return null;
+      return raw.map((key, value) => MapEntry(key.toString(), value));
+    } catch (_) {
+      return null;
+    }
+  }
 }

@@ -5,6 +5,10 @@ allprojects {
             maven { url = uri(it) }
         }
         google()
+        // Flutter 引擎产物（io.flutter:flutter_embedding_release 等）只在 Flutter
+        // 官方 Maven 仓库发布，Maven Central 上没有；缺少它会导致插件模块解析
+        // releaseRuntimeClasspath 时落到 repo.maven.apache.org 并被限流。
+        maven { url = uri("https://storage.googleapis.com/download.flutter.io/") }
         mavenCentral()
     }
 }

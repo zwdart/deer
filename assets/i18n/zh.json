@@ -1327,5 +1327,7 @@
   "notes.about_subtitle": "随手记录想法与文章摘录",
   "notes.about_local": "笔记保存在本机并自动保存，可从文章直接写笔记并自动带上来源。",
   "notes.about_organize": "支持搜索、置顶和按时间排序；长按笔记可以置顶或删除，删除后还能撤销。",
-  "notes.about_csv": "支持通过 CSV 导入导出，方便备份和迁移；导出文件可保存或分享。"
+  "notes.about_csv": "支持通过 CSV 导入导出，方便备份和迁移；导出文件可保存或分享。",
+  "ui.no_apk_installer": "未找到可用的软件包安装程序",
+  "ui.install_apk": "安装 APK"
 }
