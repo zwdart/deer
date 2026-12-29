@@ -2783,6 +2783,43 @@ class NearbyController extends ChangeNotifier {
     _cleanupFilesAfterRemoval(old ?? const <NearbyMessage>[]);
   }
 
+  /// 删除「最近连接」里的设备：移除设备记录与单聊记录，并清理不再被引用的本地文件。
+  /// 只处理已断开且不在附近在线窗口内的设备，冲突时忽略，避免误删正在连接或附近的设备。
+  Future<int> deleteRecentDevices(Set<String> ids) async {
+    final now = DateTime.now();
+    final targets = <String>[];
+    for (final id in ids) {
+      final d = _devices[id];
+      if (d == null) continue;
+      if (d.link != NearbyLink.disconnected) continue;
+      if (d.isFresh(now)) continue;
+      if (_conns.containsKey(id) || _dialing.containsKey(id)) continue;
+      targets.add(id);
+    }
+    if (targets.isEmpty) return 0;
+
+    final removed = <NearbyMessage>[];
+    for (final id in targets) {
+      _abortIncomingFor(peerId: id);
+      final old = _messages.remove(id);
+      if (old != null) {
+        for (final m in old) {
+          _transferMeters.remove(m.id);
+        }
+        removed.addAll(old);
+      }
+      _devices.remove(id);
+      unawaited(_store.deleteMessages(id));
+    }
+    _saveDevices();
+    _notify();
+    if (removed.isNotEmpty) {
+      unawaited(NearbyVoicePlayer.instance.stop());
+      _cleanupFilesAfterRemoval(removed);
+    }
+    return targets.length;
+  }
+
   void clearDraft() {
     final files = draft?.files ?? const <String>[];
     if (draft == null) return;

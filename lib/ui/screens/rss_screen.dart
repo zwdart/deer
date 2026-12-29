@@ -226,7 +226,7 @@ class _RssScreenState extends State<RssScreen> {
                       isDense: true,
                       suffixIcon: IconButton(
                         icon: const Icon(Icons.close, size: 18),
-                        onPressed: () => rss.openScope(RssScope.all),
+                        onPressed: () => _exitSearch(rss),
                       ),
                     ),
                     onSubmitted: (value) {

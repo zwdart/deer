@@ -233,6 +233,28 @@ void main() {
       expect(back.single.title, 'A, B');
       expect(back.single.feedType, 'atom');
       expect(back.single.url, 'https://e.com/a.xml');
+      final parsed = RssExchange.parseCsvWithFolders(csv);
+      expect(parsed.folders.map((f) => f.name), ['阅读']);
+      expect(parsed.folders.single.urls, [source.url]);
+    });
+
+    test('csv import reads quoted folder names and tolerates legacy rows', () {
+      final a = FeedSource(title: 'A', url: 'https://e.com/a.xml');
+      final b = FeedSource(title: 'B', url: 'https://e.com/b.xml');
+      final csv = RssExchange.exportCsv([a, b], folderOf: {
+        a.url: '阅读, 科技',
+        b.url: '阅读, 科技',
+      });
+      final parsed = RssExchange.parseCsvWithFolders(csv);
+      expect(parsed.sources.length, 2);
+      expect(parsed.folders.map((f) => f.name), ['阅读, 科技']);
+      expect(parsed.folders.single.urls, containsAll([a.url, b.url]));
+
+      final legacy = RssExchange.parseCsvWithFolders(
+        'title,url,site_url,feed_type,category\nLegacy,https://e.com/legacy.xml',
+      );
+      expect(legacy.sources.single.url, 'https://e.com/legacy.xml');
+      expect(legacy.folders, isEmpty);
     });
   });
 

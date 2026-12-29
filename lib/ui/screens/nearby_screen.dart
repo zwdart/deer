@@ -143,6 +143,43 @@ class _NearbyScreenState extends State<NearbyScreen> {
     await _openGroup(c, group.id);
   }
 
+  Future<void> _deleteRecentDevice(
+    NearbyController c,
+    NearbyDevice device,
+  ) async {
+    final ok = await confirmAction(
+      context,
+      title: tr('nearby.remove_recent'),
+      message: trf('nearby.remove_recent_confirm', [device.displayName]),
+      confirm: tr('ui.remove_3'),
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    final removed = await c.deleteRecentDevices({device.id});
+    if (!mounted || removed == 0) return;
+    showAppSnack(context, trf('nearby.removed_devices', [removed]));
+  }
+
+  Future<void> _clearRecent(
+    NearbyController c,
+    List<NearbyDevice> recent,
+  ) async {
+    if (recent.isEmpty) return;
+    final ok = await confirmAction(
+      context,
+      title: tr('nearby.clear_recent'),
+      message: trf('nearby.clear_recent_confirm', ['${recent.length}']),
+      confirm: tr('ui.clear_3'),
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    final removed = await c.deleteRecentDevices(
+      recent.map((d) => d.id).toSet(),
+    );
+    if (!mounted || removed == 0) return;
+    showAppSnack(context, trf('nearby.removed_devices', [removed]));
+  }
+
   Future<void> _connectRaw(
     NearbyController c,
     String raw, {
@@ -400,9 +437,16 @@ class _NearbyScreenState extends State<NearbyScreen> {
               const SizedBox(height: 10),
             ],
             if (recent.isNotEmpty) ...[
-              _SectionLabel(tr('nearby.recent')),
+              _RecentSectionHeader(
+                onClear: () => _clearRecent(c, recent),
+              ),
               for (final d in recent)
-                _DeviceTile(device: d, now: now, onTap: () => _tapDevice(c, d)),
+                _DeviceTile(
+                  device: d,
+                  now: now,
+                  onTap: () => _tapDevice(c, d),
+                  onRemove: () => _deleteRecentDevice(c, d),
+                ),
             ],
             if (nearby.isEmpty && active.isEmpty && c.searching) ...[
               const SizedBox(height: 16),
@@ -820,15 +864,46 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
+class _RecentSectionHeader extends StatelessWidget {
+  final VoidCallback onClear;
+
+  const _RecentSectionHeader({required this.onClear});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = appColors(context);
+    return Row(
+      children: [
+        Expanded(child: _SectionLabel(tr('nearby.recent'))),
+        TextButton(
+          onPressed: onClear,
+          style: TextButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            minimumSize: const Size(0, 32),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: Text(
+            tr('nearby.clear_recent'),
+            style: TextStyle(fontSize: 12.5, color: colors.muted),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _DeviceTile extends StatelessWidget {
   final NearbyDevice device;
   final DateTime now;
   final VoidCallback onTap;
+  final VoidCallback? onRemove;
 
   const _DeviceTile({
     required this.device,
     required this.now,
     required this.onTap,
+    this.onRemove,
   });
 
   IconData get _platformIcon {
@@ -875,6 +950,8 @@ class _DeviceTile extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
+          onLongPress: onRemove,
+          onSecondaryTap: onRemove,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(

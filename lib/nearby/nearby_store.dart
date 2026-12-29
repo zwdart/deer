@@ -155,6 +155,13 @@ class NearbyStore {
     });
   }
 
+  Future<void> deleteMessages(String peerId) {
+    return _enqueue(() async {
+      final f = File(_messageFile(peerId));
+      if (await f.exists()) await f.delete();
+    });
+  }
+
   Future<void> deleteGroupMessages(String groupId) {
     return _enqueue(() async {
       final f = File(_messageFileIn(groupMessagesDir, groupId));

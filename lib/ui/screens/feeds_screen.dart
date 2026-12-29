@@ -98,6 +98,26 @@ class _FeedsScreenState extends State<FeedsScreen> {
     );
   }
 
+  Future<void> _markSelectedFeedsRead(RssController rss) async {
+    final ids = {..._selectedFeedIds};
+    if (ids.isEmpty) return;
+    final unread = rss.feeds
+        .where((f) => f.id != null && ids.contains(f.id))
+        .fold<int>(0, (sum, f) => sum + f.unreadCount);
+    final ok = await confirmAction(
+      context,
+      title: tr('ui.mark_read'),
+      message: trf('ui.mark__arg_0__unread_articles_as_read', [unread]),
+    );
+    if (!ok || !mounted) return;
+    await rss.markFeedsRead(ids);
+    if (!mounted) return;
+    setState(() {
+      _selecting = false;
+      _selectedFeedIds.clear();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final rss = context.watch<RssController>();
@@ -177,6 +197,24 @@ class _FeedsScreenState extends State<FeedsScreen> {
                       ? Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            if (AppPlatform.isDesktop)
+                              TextButton.icon(
+                                onPressed: _selectedFeedIds.isEmpty
+                                    ? null
+                                    : () => _markSelectedFeedsRead(rss),
+                                icon: const Icon(Icons.done_all, size: 17),
+                                label: Text(tr('ui.mark_read')),
+                              )
+                            else
+                              IconButton(
+                                tooltip: tr('ui.mark_read'),
+                                onPressed: _selectedFeedIds.isEmpty
+                                    ? null
+                                    : () => _markSelectedFeedsRead(rss),
+                                icon: const Icon(Icons.done_all, size: 19),
+                                visualDensity: VisualDensity.compact,
+                                color: c.muted,
+                              ),
                             TextButton.icon(
                               onPressed: _selectedFeedIds.isEmpty
                                   ? null

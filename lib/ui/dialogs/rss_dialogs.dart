@@ -46,7 +46,7 @@ enum RssFeedAction {
   delete,
 }
 
-enum RssFolderAction { rename, members, delete }
+enum RssFolderAction { rename, members, readAll, delete }
 
 enum RssArticleAction { star, unread, note, original, copy, share, delete }
 
@@ -609,6 +609,11 @@ Future<void> showFolderMenu(
         icon: Icons.group_outlined,
       ),
       AdaptiveSheetAction(
+        value: RssFolderAction.readAll,
+        label: tr('ui.mark_everything_read'),
+        icon: Icons.done_all,
+      ),
+      AdaptiveSheetAction(
         value: RssFolderAction.rename,
         label: tr('ui.rename_2'),
         icon: Icons.edit_outlined,
@@ -629,6 +634,17 @@ Future<void> showFolderMenu(
         title: trf('ui.manage__arg_0', [folder.name]),
         child: _FolderMembersView(rss: rss, folder: folder),
       );
+    case RssFolderAction.readAll:
+      final confirmed = await confirmAction(
+        context,
+        title: tr('ui.mark_everything_read'),
+        message: trf('ui.mark__arg_0__unread_articles_as_read', [
+          folder.unreadCount,
+        ]),
+      );
+      if (!confirmed) return;
+      final members = await rss.folderSources(id);
+      await rss.markFeedsRead(members.map((s) => s.id).whereType<int>().toSet());
     case RssFolderAction.rename:
       final name = await promptText(
         context,

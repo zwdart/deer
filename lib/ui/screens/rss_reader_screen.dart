@@ -98,8 +98,11 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
     final fresh = await rss.article(id);
     if (!mounted) return;
     setState(() => _full = fresh);
-    if (fresh != null && !fresh.isRead) {
+    if (fresh != null &&
+        !fresh.isRead &&
+        rss.settings.markReadOnOpen) {
       await rss.setRead(fresh, read: true);
+      if (mounted) _full = fresh.copyWith(isRead: true);
     }
     final saved = rss.readOffset(id);
     if (saved == null || saved <= 0 || !mounted) return;
@@ -213,14 +216,48 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
 
   /// 收藏状态以 controller 里的文章列表为准：setStarred 用 copyWith 生成新对象，
   /// [_full] 持有的还是旧实例，直接读会显示过期状态。
+  /// 星标切换后文章可能被移出当前列表（例如收藏页取消收藏），此时用 [_starredOverride] 兜底。
+  bool? _starredOverride;
+
   bool _starred(RssController rss) {
     final article = _full ?? widget.article;
     final id = article.id;
-    if (id == null) return article.isStarred;
-    for (final a in rss.articles) {
-      if (a.id == id) return a.isStarred;
+    if (id != null) {
+      for (final a in rss.articles) {
+        if (a.id == id) return a.isStarred;
+      }
     }
-    return article.isStarred;
+    return _starredOverride ?? article.isStarred;
+  }
+
+  /// 菜单显示和操作使用最新的已读 / 星标状态，避免 [_full] 里是加载时的旧值。
+  RssArticle _effectiveArticle(RssController rss) {
+    final base = _full ?? widget.article;
+    final id = base.id;
+    var isRead = base.isRead;
+    bool? starred;
+    if (id != null) {
+      for (final a in rss.articles) {
+        if (a.id == id) {
+          isRead = a.isRead;
+          starred = a.isStarred;
+          break;
+        }
+      }
+    }
+    final isStarredNow = starred ?? _starredOverride ?? base.isStarred;
+    if (isRead == base.isRead && isStarredNow == base.isStarred) return base;
+    return base.copyWith(isRead: isRead, isStarred: isStarredNow);
+  }
+
+  Future<void> _toggleStar(
+    RssController rss,
+    RssArticle article,
+    bool starred,
+  ) async {
+    final next = !starred;
+    if (mounted) setState(() => _starredOverride = next);
+    await rss.setStarred(article, starred: next);
   }
 
   @override
@@ -289,7 +326,7 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
             icon: isStarred ? Icons.star : Icons.star_border,
             tooltip: isStarred ? tr('rss.unstar') : tr('rss.star'),
             color: isStarred ? c.accent : null,
-            onPressed: () => rss.toggleStar(article),
+            onPressed: () => _toggleStar(rss, article, isStarred),
           ),
           if (!compact)
             IconAction(
@@ -301,11 +338,15 @@ class _RssReaderScreenState extends State<RssReaderScreen> {
             icon: Icons.more_horiz,
             tooltip: tr('ui.more'),
             onPressed: () async {
-              final wasRead = article.isRead;
+              final current = _effectiveArticle(rss);
+              final wasRead = current.isRead;
               final action = compact
-                  ? await _showReaderMenu(context, rss, article, streamIndex)
-                  : await showArticleMenu(context, rss, article);
+                  ? await _showReaderMenu(context, rss, current, streamIndex)
+                  : await showArticleMenu(context, rss, current);
               if (!context.mounted) return;
+              if (action == RssArticleAction.star && mounted) {
+                setState(() => _starredOverride = !current.isStarred);
+              }
               // 删除后留着没意义；从已读改回未读也应退回列表。
               // 但把未读标为已读是正常阅读动作，不该打断当前页。
               if (action == RssArticleAction.delete ||

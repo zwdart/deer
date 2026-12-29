@@ -438,17 +438,22 @@ WHERE rowid NOT IN (SELECT MIN(rowid) FROM rss_folder_items GROUP BY source_id)'
     });
   }
 
-  Future<void> markFeedRead(int feedId) async {
+  Future<void> markFeedRead(int feedId) async => markFeedsRead({feedId});
+
+  /// 单事务把多个订阅源下所有未读文章标为已读，并清零这些源的未读数。
+  Future<void> markFeedsRead(Set<int> feedIds) async {
     final db = _db;
-    if (db == null) return;
+    if (db == null || feedIds.isEmpty) return;
+    final ids = feedIds.toList();
+    final marks = List.filled(ids.length, '?').join(',');
     await db.transaction((txn) async {
       await txn.rawUpdate(
-        'UPDATE articles SET is_read = 1 WHERE feed_source_id = ? AND is_read = 0',
-        [feedId],
+        'UPDATE articles SET is_read = 1 WHERE feed_source_id IN ($marks) AND is_read = 0',
+        ids,
       );
       await txn.rawUpdate(
-        'UPDATE feed_sources SET unread_count = 0 WHERE id = ?',
-        [feedId],
+        'UPDATE feed_sources SET unread_count = 0 WHERE id IN ($marks)',
+        ids,
       );
     });
   }
@@ -511,7 +516,8 @@ WHERE rowid NOT IN (SELECT MIN(rowid) FROM rss_folder_items GROUP BY source_id)'
   Future<int> clearHistory({int? feedId, DateTime? before}) async {
     final db = _db;
     if (db == null) return 0;
-    final where = <String>[];
+    // 星标收藏不参与历史清理：清掉后下次同步可能拿到 304，文章就永久丢了。
+    final where = <String>['is_starred = 0'];
     final args = <Object?>[];
     if (feedId != null) {
       where.add('feed_source_id = ?');
@@ -521,12 +527,12 @@ WHERE rowid NOT IN (SELECT MIN(rowid) FROM rss_folder_items GROUP BY source_id)'
       where.add('sort_at < ?');
       args.add(before.millisecondsSinceEpoch);
     }
-    final clause = where.isEmpty ? '' : ' WHERE ${where.join(' AND ')}';
+    final clause = ' WHERE ${where.join(' AND ')}';
     final affected = await db.rawQuery(
       'SELECT feed_source_id AS f, COUNT(*) AS c FROM articles$clause GROUP BY feed_source_id',
       args,
     );
-    await db.delete('articles', where: where.isEmpty ? null : where.join(' AND '), whereArgs: args.isEmpty ? null : args);
+    await db.delete('articles', where: where.join(' AND '), whereArgs: args.isEmpty ? null : args);
     await db.transaction((txn) async {
       for (final row in affected) {
         final id = asInt(row['f']);

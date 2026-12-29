@@ -464,6 +464,7 @@ class RssController extends ChangeNotifier {
     syncing = false;
     syncTarget = null;
     await loadFeeds();
+    folders = await db.folders();
     await refreshCounters();
     // 列表非空时不重建：后台/单源同步不该把用户正在看的位置顶回顶部。
     if (articles.isEmpty) await reload();
@@ -592,6 +593,7 @@ class RssController extends ChangeNotifier {
     syncing = false;
     syncTarget = null;
     await loadFeeds();
+    folders = await db.folders();
     await refreshCounters();
     if (scope == RssScope.folder && scopeFolderId != null) {
       _folderMembers[scopeFolderId!] = await db.folderSources(scopeFolderId!);
@@ -820,6 +822,7 @@ class RssController extends ChangeNotifier {
       for (final a in articles)
         if (a.id == id) a.copyWith(isRead: read) else a,
     ];
+    folders = await db.folders();
     await loadFeeds();
     totalUnread = await db.totalUnread();
     notifyListeners();
@@ -849,6 +852,7 @@ class RssController extends ChangeNotifier {
     if (id == null) return;
     await db.deleteArticle(id);
     articles.removeWhere((a) => a.id == id);
+    folders = await db.folders();
     await loadFeeds();
     totalUnread = await db.totalUnread();
     starredTotal = await db.starredCount();
@@ -856,37 +860,47 @@ class RssController extends ChangeNotifier {
     _scheduleOfflinePrefetch();
   }
 
-  Future<void> markFeedRead(int feedId) async {
-    await db.markFeedRead(feedId);
-    await loadFeeds();
+  Future<void> markFeedRead(int feedId) async => markFeedsRead({feedId});
+
+  /// 批量把多个订阅源标为已读：单事务落库 + 末尾一次通知，避免多次全页重建。
+  Future<void> markFeedsRead(Set<int> feedIds) async {
+    if (feedIds.isEmpty) return;
+    await db.markFeedsRead(feedIds);
     if (scope == RssScope.unread) {
-      articles.removeWhere((a) => a.feedId == feedId);
+      articles.removeWhere((a) => feedIds.contains(a.feedId));
     } else {
       articles = [
         for (final a in articles)
-          if (a.feedId == feedId) a.copyWith(isRead: true) else a,
+          if (feedIds.contains(a.feedId)) a.copyWith(isRead: true) else a,
       ];
     }
+    folders = await db.folders();
+    await loadFeeds();
     totalUnread = await db.totalUnread();
     notifyListeners();
   }
 
   Future<void> markAllRead() async {
-    for (final feed in feeds.where((f) => f.unreadCount > 0)) {
-      await db.markFeedRead(feed.id!);
-    }
-    await loadFeeds();
+    final ids = feeds
+        .where((f) => f.unreadCount > 0)
+        .map((f) => f.id)
+        .whereType<int>()
+        .toSet();
+    await db.markFeedsRead(ids);
     if (scope == RssScope.unread) {
       articles = [];
     } else {
       articles = [for (final a in articles) a.copyWith(isRead: true)];
     }
+    folders = await db.folders();
+    await loadFeeds();
     totalUnread = 0;
     notifyListeners();
   }
 
   Future<void> clearFeedArticles(int feedId) async {
     await db.clearFeedArticles(feedId);
+    folders = await db.folders();
     await loadFeeds();
     if (scopeFeedId == feedId || scope == RssScope.all) {
       await reload();
@@ -894,6 +908,7 @@ class RssController extends ChangeNotifier {
       articles.removeWhere((a) => a.feedId == feedId);
     }
     totalUnread = await db.totalUnread();
+    starredTotal = await db.starredCount();
     notifyListeners();
     _scheduleOfflinePrefetch();
   }
@@ -901,6 +916,7 @@ class RssController extends ChangeNotifier {
   Future<int> clearHistory({DateTime? before}) async {
     final removed = await db.clearHistory(before: before);
     totalUnread = await db.totalUnread();
+    folders = await db.folders();
     await loadFeeds();
     await reload();
     notifyListeners();
@@ -1036,8 +1052,8 @@ class RssController extends ChangeNotifier {
   }
 
   Future<(int, int)> importCsv(String text) async {
-    final sources = RssExchange.parseCsv(text);
-    return _applyImport(sources, const []);
+    final parsed = RssExchange.parseCsvWithFolders(text);
+    return _applyImport(parsed.sources, parsed.folders);
   }
 
   Future<(int, int)> _applyImport(

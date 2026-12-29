@@ -132,8 +132,10 @@ class RssExchange {
     return buffer.toString();
   }
 
-  static List<FeedSource> parseCsv(String csv) {
+  /// 解析 CSV，并按第 6 列 folder 还原分组；兼容无 folder 列的旧 CSV。
+  static OpmlImport parseCsvWithFolders(String csv) {
     final sources = <FeedSource>[];
+    final folders = <String, OpmlFolder>{};
     final seen = <String>{};
     final lines = csv.split(RegExp(r'\r?\n')).where((l) => l.trim().isNotEmpty);
     var first = true;
@@ -155,9 +157,19 @@ class RssExchange {
             : 'rss2',
         category: fields.length > 4 ? fields[4].trim() : '',
       ));
+      final folderName = fields.length > 5 ? fields[5].trim() : '';
+      if (folderName.isNotEmpty) {
+        folders
+            .putIfAbsent(folderName, () => OpmlFolder(folderName, []))
+            .urls
+            .add(url);
+      }
     }
-    return sources;
+    return OpmlImport(sources: sources, folders: folders.values.toList());
   }
+
+  static List<FeedSource> parseCsv(String csv) =>
+      parseCsvWithFolders(csv).sources;
 
   static String _csvEscape(String value) {
     if (value.isEmpty) return '""';
