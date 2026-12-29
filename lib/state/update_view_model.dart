@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -27,6 +28,10 @@ class UpdateViewModel extends ChangeNotifier {
   final String? _architecture;
   final String Function()? readUpdateBaseUrl;
 
+  /// 桌面端打开安装包后调用，用于先退出当前版本再让安装器覆盖文件。
+  /// 移动端为 null：系统安装器会自行处理旧进程。
+  final Future<void> Function()? quitForInstall;
+
   UpdateStatus status = UpdateStatus.idle;
   UpdateCheckResult? result;
   String? error;
@@ -41,6 +46,7 @@ class UpdateViewModel extends ChangeNotifier {
     UpdatePlatform? platform,
     String? architecture,
     this.readUpdateBaseUrl,
+    this.quitForInstall,
   }) : service = service ?? UpdateService(),
        platform = platform ?? UpdatePlatform.current,
        // ignore: prefer_initializing_formals
@@ -177,6 +183,12 @@ class UpdateViewModel extends ChangeNotifier {
     if (file == null) return '安装包尚未下载';
     try {
       await service.openDownloaded(file);
+      // 安装包已交给系统，桌面端此时退出当前进程：
+      // 关闭到托盘时窗口只是隐藏，旧进程仍占用 deer.exe，安装器会卡住。
+      final quit = quitForInstall;
+      if (quit != null) {
+        unawaited(quit().catchError((_) {}));
+      }
       return null;
     } catch (e) {
       return e is UpdateException ? e.message : e.toString();

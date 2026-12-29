@@ -214,6 +214,123 @@ void main() {
     });
   });
 
+  group('传输中断与重试', () {
+    test('传输中切后台后接收端变为失败，重试可完整收下', () async {
+      final a = await make('A');
+      final b = await make('B');
+      final peerId = await a.connectAddress('127.0.0.1:${b.port}');
+      expect(peerId, b.selfId);
+      await _waitFor(() => b.device(a.selfId)?.isConnected ?? false);
+
+      final srcDir = await Directory.systemTemp.createTemp(
+        'deer-nearby-retry-',
+      );
+      addTearDown(() => srcDir.delete(recursive: true));
+      // 足够大，保证断开时还在传输中。
+      final bytes = Uint8List(2 * 1024 * 1024);
+      for (var i = 0; i < bytes.length; i++) {
+        bytes[i] = i % 251;
+      }
+      final src = File('${srcDir.path}/big.bin');
+      await src.writeAsBytes(bytes, flush: true);
+
+      expect(a.transferActive, isFalse);
+      expect(b.transferActive, isFalse);
+      final count = await a.sendFiles(peerId!, [src.path]);
+      expect(count, 1);
+      await _waitFor(() => a.transferActive || b.transferActive);
+      expect(a.transferActive || b.transferActive, isTrue);
+
+      // 模拟移动端切后台：主动断开，接收中的文件应按失败处理，
+      // 而不是永远停在“接收中”。
+      b.setAppForeground(false);
+      await _waitFor(
+        () => b.messagesOf(a.selfId).any(
+          (m) => m.kind == NearbyMessageKind.file &&
+              m.status == NearbyMessageStatus.failed,
+        ),
+        timeout: const Duration(seconds: 10),
+      );
+      final failedMsg = b
+          .messagesOf(a.selfId)
+          .firstWhere((m) => m.kind == NearbyMessageKind.file);
+      expect(failedMsg.status, NearbyMessageStatus.failed);
+      expect(b.transferActive, isFalse);
+
+      // 发送端同一侧也会失败，重试入口可用。
+      await _waitFor(
+        () => a.messagesOf(peerId).any(
+          (m) => m.kind == NearbyMessageKind.file &&
+              m.status == NearbyMessageStatus.failed,
+        ),
+        timeout: const Duration(seconds: 10),
+      );
+      final sentMsg = a
+          .messagesOf(peerId)
+          .firstWhere((m) => m.kind == NearbyMessageKind.file);
+      expect(sentMsg.status, NearbyMessageStatus.failed);
+
+      // 回前台后手动重连，再点重试：接收端应接受同 id 的重试并收完整文件。
+      b.setAppForeground(true);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      final again = await a.connectAddress('127.0.0.1:${b.port}');
+      expect(again, b.selfId);
+      await _waitFor(() => b.device(a.selfId)?.isConnected ?? false);
+
+      expect(await a.retryMessage(peerId, sentMsg.id), isTrue);
+      await _waitFor(
+        () => b.messagesOf(a.selfId).any(
+          (m) => m.id == failedMsg.id && m.status == NearbyMessageStatus.sent,
+        ),
+        timeout: const Duration(seconds: 15),
+      );
+      final got = b.messagesOf(a.selfId).firstWhere((m) => m.id == failedMsg.id);
+      expect(await File(got.filePath).readAsBytes(), bytes);
+      // 重试不应在接收端多出一条重复记录。
+      expect(
+        b.messagesOf(a.selfId).where((m) => m.kind == NearbyMessageKind.file),
+        hasLength(1),
+      );
+    });
+
+    test('已成功的消息点重试不会影响接收端记录', () async {
+      final a = await make('A');
+      final b = await make('B');
+      final peerId = await a.connectAddress('127.0.0.1:${b.port}');
+      await _waitFor(() => b.device(a.selfId)?.isConnected ?? false);
+
+      final srcDir = await Directory.systemTemp.createTemp('deer-nearby-dup-');
+      addTearDown(() => srcDir.delete(recursive: true));
+      final src = File('${srcDir.path}/once.bin')
+        ..writeAsBytesSync(<int>[1, 2, 3, 4]);
+      expect(await a.sendFiles(peerId!, [src.path]), 1);
+      await _waitFor(
+        () => b.messagesOf(a.selfId).any(
+          (m) => m.kind == NearbyMessageKind.file &&
+              m.status == NearbyMessageStatus.sent,
+        ),
+      );
+      final msg = b
+          .messagesOf(a.selfId)
+          .firstWhere((m) => m.kind == NearbyMessageKind.file);
+      final bytes = await File(msg.filePath).readAsBytes();
+
+      // 已成功的发送端消息没有重试入口；即使调用也应直接失败，
+      // 接收端已成功的记录不能被改回接收中或被覆盖。
+      expect(await a.retryMessage(peerId, msg.id), isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      final still = b
+          .messagesOf(a.selfId)
+          .firstWhere((m) => m.kind == NearbyMessageKind.file);
+      expect(still.status, NearbyMessageStatus.sent);
+      expect(await File(still.filePath).readAsBytes(), bytes);
+      expect(
+        b.messagesOf(a.selfId).where((m) => m.kind == NearbyMessageKind.file),
+        hasLength(1),
+      );
+    });
+  });
+
   group('系统分享待发与历史记录', () {
     test('分享内容暂存为待发，选设备后文字与文件一起发出', () async {
       final a = await make('A');

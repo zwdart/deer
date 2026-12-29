@@ -228,7 +228,17 @@ class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
                           senderName: !m.mine && m.senderName.trim().isNotEmpty
                               ? m.senderName
                               : null,
-                          failedLabel: tr('ui.retry'),
+                          // 有成员已收到、有成员失败时提示“部分未送达”，
+                          // 全部失败仍用通用的“发送失败，点击重试”。
+                          failedLabel:
+                              m.groupDelivery.values.any(
+                                (s) => s == NearbyMessageStatus.sent,
+                              ) &&
+                                  m.groupDelivery.values.any(
+                                    (s) => s == NearbyMessageStatus.failed,
+                                  )
+                              ? tr('nearby.group_partial_failed')
+                              : tr('nearby.send_failed_retry'),
                           onRetry:
                               m.mine &&
                                   m.status == NearbyMessageStatus.failed

@@ -43,7 +43,11 @@ Future<void> main() async {
   final rss = RssController(paths);
   await rss.init();
   final home = HomeViewModel();
-  final desktop = DesktopService(controller: controller, home: home);
+  final desktop = DesktopService(
+    controller: controller,
+    home: home,
+    nearby: nearby,
+  );
   await desktop.init();
   runApp(
     DeerApp(

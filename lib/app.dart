@@ -49,6 +49,7 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     widget.nearby.onOpenNearby = _openNearby;
     widget.controller.addListener(_syncKeepAwake);
+    widget.nearby.addListener(_syncKeepAwake);
     HardwareKeyboard.instance.addHandler(_onKeyEvent);
     _syncKeepAwake();
   }
@@ -83,7 +84,8 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
       mode: settings.keepAwakeMode,
       idleMinutes: settings.keepAwakeMinutes,
       foreground: _foreground,
-      busy: widget.controller.transferActive,
+      // 旧聊天与近聊传输都保持屏幕常亮，避免大文件传一半熄屏断连。
+      busy: widget.controller.transferActive || widget.nearby.transferActive,
     );
   }
 
@@ -105,6 +107,7 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       widget.controller.flushSaves();
+      unawaited(widget.nearby.flush());
       unawaited(NearbyVoicePlayer.instance.stop());
     }
   }
@@ -113,6 +116,7 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_syncKeepAwake);
+    widget.nearby.removeListener(_syncKeepAwake);
     HardwareKeyboard.instance.removeHandler(_onKeyEvent);
     KeepAwakeService.instance.release();
     widget.nearby.onOpenNearby = null;
@@ -134,6 +138,9 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
         ChangeNotifierProvider<UpdateViewModel>(
           create: (_) => UpdateViewModel(
             readUpdateBaseUrl: () => widget.rss.settings.updateBaseUrl,
+            quitForInstall: AppPlatform.isDesktop
+                ? widget.desktop.quit
+                : null,
           ),
         ),
       ],

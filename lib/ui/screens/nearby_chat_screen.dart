@@ -609,6 +609,20 @@ class NearbyMessageBubble extends StatelessWidget {
 
   Future<void> _openFile(BuildContext context) async {
     if (message.filePath.isEmpty) return;
+    // 先确认文件还在本地，避免点开后只弹“无法打开”的误导提示。
+    try {
+      if (!File(message.filePath).existsSync()) {
+        if (context.mounted) {
+          showAppSnack(context, tr('nearby.file_missing'));
+        }
+        return;
+      }
+    } catch (_) {
+      if (context.mounted) {
+        showAppSnack(context, tr('nearby.file_missing'));
+      }
+      return;
+    }
     if (Platform.isAndroid &&
         ApkInstaller.isApk(message.fileName.isNotEmpty
             ? message.fileName
@@ -619,7 +633,7 @@ class NearbyMessageBubble extends StatelessWidget {
     }
     final ok = await FolderOpener.open(message.filePath);
     if (!ok && context.mounted) {
-      showAppSnack(context, tr('ui.could_not_open_download_folder'));
+      showAppSnack(context, tr('nearby.file_open_failed'));
     }
   }
 
@@ -751,9 +765,16 @@ class NearbyMessageBubble extends StatelessWidget {
       }
       return;
     }
-    final ok = await NearbyVoicePlayer.instance.toggle(message.id, path);
-    if (!ok && context.mounted) {
-      showAppSnack(context, tr('nearby.voice_play_failed'));
+    final failure = await NearbyVoicePlayer.instance.toggle(message.id, path);
+    if (failure != null && context.mounted) {
+      showAppSnack(
+        context,
+        tr(
+          failure == VoicePlayFailure.noOutputDevice
+              ? 'nearby.voice_no_output_device'
+              : 'nearby.voice_play_failed',
+        ),
+      );
     }
   }
 

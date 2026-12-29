@@ -19,6 +19,18 @@ import 'nearby_info_dialogs.dart';
 import 'nearby_qr_dialog.dart';
 import 'qr_scanner_screen.dart';
 
+/// 会话列表里的摘要。历史数据中的 `[语音]`/`[文件]` 标记是固定中文，
+/// 展示时映射成当前语言，避免英文界面出现中文；存储格式保持不变。
+String localizeNearbySummary(String raw) {
+  if (raw == '[语音]') return tr('nearby.summary_voice');
+  if (raw.startsWith('[文件]')) {
+    final name = raw.substring('[文件]'.length).trim();
+    final label = tr('nearby.summary_file');
+    return name.isEmpty ? label : '$label $name';
+  }
+  return raw;
+}
+
 /// 展示扫描到的二维码内容；若是有效近聊地址且用户点了「聊天」返回 true。
 Future<bool> showNearbyScanResultDialog(
   BuildContext context,
@@ -583,7 +595,7 @@ class _GroupTile extends StatelessWidget {
     final count = trf('nearby.group_member_count', ['${group.memberCount}']);
     final subtitle = group.lastMessage.isEmpty
         ? count
-        : '$count · ${group.lastMessage}';
+        : '$count · ${localizeNearbySummary(group.lastMessage)}';
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
@@ -659,7 +671,9 @@ class _DraftCard extends StatelessWidget {
     final colors = appColors(context);
     final draft = controller.draft!;
     final label = draft.files.isNotEmpty
-        ? trf('nearby.draft_files', ['${draft.files.length} 个文件'])
+        ? trf('nearby.draft_files', [
+            trf('nearby.file_count', ['${draft.files.length}']),
+          ])
         : tr('nearby.draft_text');
     final detail = draft.summary;
     return Container(
@@ -839,7 +853,7 @@ class _DeviceTile extends StatelessWidget {
     if (device.isConnected) {
       return device.lastMessage.isEmpty
           ? tr('nearby.connected')
-          : device.lastMessage;
+          : localizeNearbySummary(device.lastMessage);
     }
     if (device.isFresh(now)) return tr('nearby.nearby');
     final rel = relativeSeenText(device.lastConnectedAt, now);

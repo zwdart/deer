@@ -466,6 +466,87 @@ void main() {
     });
   });
 
+  group('桌面端打开安装包后退出当前进程', () {
+    Future<(Directory, File, UpdateCheckResult)> setUpWindowsPackage() async {
+      final dir = await Directory.systemTemp.createTemp('deer-update-open-');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/deer-windows-x64-setup.exe')
+        ..writeAsBytesSync([1, 2, 3]);
+      const asset = UpdateAsset(
+        name: 'deer-windows-x64-setup.exe',
+        url: 'https://example.com/deer-windows-x64-setup.exe',
+        size: 3,
+      );
+      final result = UpdateCheckResult(
+        localVersion: AppVersion.parse('1.0.0'),
+        remoteVersion: AppVersion.parse('v1.1.0'),
+        release: UpdateRelease(
+          version: 'v1.1.0',
+          tagName: 'v1.1.0',
+          name: 'deer 1.1.0',
+          notes: '',
+          htmlUrl: 'https://example.com',
+          assets: [asset],
+        ),
+        asset: asset,
+        platform: UpdatePlatform.windows,
+      );
+      return (dir, file, result);
+    }
+
+    test('打开成功后调用退出回调，让安装器接管', () async {
+      final (_, file, result) = await setUpWindowsPackage();
+      final service = _FakeUpdateService(result, file);
+      var quits = 0;
+      final model = UpdateViewModel(
+        service: service,
+        platform: UpdatePlatform.windows,
+        quitForInstall: () async => quits++,
+      );
+      addTearDown(model.dispose);
+      await model.check(localVersion: '1.0.0');
+
+      expect(await model.openDownloaded(), isNull);
+      expect(service.openedFile?.path, file.path);
+      await Future<void>.delayed(Duration.zero);
+      expect(quits, 1);
+    });
+
+    test('打开失败时保留当前进程并返回错误', () async {
+      final (_, file, result) = await setUpWindowsPackage();
+      final service = _FakeUpdateService(result, file, openOk: false);
+      var quits = 0;
+      final model = UpdateViewModel(
+        service: service,
+        platform: UpdatePlatform.windows,
+        quitForInstall: () async => quits++,
+      );
+      addTearDown(model.dispose);
+      await model.check(localVersion: '1.0.0');
+
+      expect(
+        await model.openDownloaded(),
+        'update.could_not_open_the_package',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(quits, 0);
+    });
+
+    test('没有退出回调时（移动端）只打开安装包', () async {
+      final (_, file, result) = await setUpWindowsPackage();
+      final service = _FakeUpdateService(result, file);
+      final model = UpdateViewModel(
+        service: service,
+        platform: UpdatePlatform.windows,
+      );
+      addTearDown(model.dispose);
+      await model.check(localVersion: '1.0.0');
+
+      expect(await model.openDownloaded(), isNull);
+      expect(service.openedFile?.path, file.path);
+    });
+  });
+
   test('update result compares local and remote versions', () {
     const release = UpdateRelease(
       version: '1.1.0',
@@ -614,11 +695,26 @@ class _FakeUpdateService extends UpdateService {
   final UpdateCheckResult result;
   final File? cached;
   final bool shareOk;
+  bool openOk;
+  File? openedFile;
 
-  _FakeUpdateService(this.result, this.cached, {this.shareOk = true});
+  _FakeUpdateService(
+    this.result,
+    this.cached, {
+    this.shareOk = true,
+    this.openOk = true,
+  });
 
   @override
   Future<bool> shareDownloaded(File file) async => shareOk;
+
+  @override
+  Future<void> openDownloaded(File file) async {
+    if (!openOk) {
+      throw const UpdateException('update.could_not_open_the_package');
+    }
+    openedFile = file;
+  }
 
   @override
   Future<UpdateCheckResult> check({

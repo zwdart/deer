@@ -1093,11 +1093,52 @@ void main() {
       expect(find.text('3 人'), findsOneWidget);
       expect(find.text('小明的电脑'), findsOneWidget);
       expect(find.text('大家好'), findsOneWidget);
-      expect(find.text('重试'), findsOneWidget);
+      // 全部成员失败时仍显示通用的失败重试文案。
+      expect(find.text('发送失败，点击重试'), findsOneWidget);
 
-      await tester.tap(find.text('重试'));
+      await tester.tap(find.text('发送失败，点击重试'));
       await tester.pump();
       expect(controller.groupRetried, ['m2']);
+    });
+
+    testWidgets('群聊部分成员未送达时提示“部分未送达”', (tester) async {
+      final partial = NearbyMessage(
+        id: 'm3',
+        peerId: 'g1',
+        mine: true,
+        kind: NearbyMessageKind.text,
+        text: '只到了一半',
+        senderId: 'self',
+        senderName: '测试机',
+        status: NearbyMessageStatus.failed,
+        groupDelivery: {
+          'p1': NearbyMessageStatus.sent,
+          'p2': NearbyMessageStatus.failed,
+        },
+        ts: DateTime.now().millisecondsSinceEpoch,
+      );
+      final controller = _FakeNearby(
+        groups: [
+          NearbyGroup(
+            id: 'g1',
+            name: '三人行',
+            members: [
+              NearbyGroupMember(id: 'p1', name: '小明的电脑'),
+              NearbyGroupMember(id: 'p2', name: '旧手机'),
+            ],
+          ),
+        ],
+        groupMessages: {
+          'g1': [partial],
+        },
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        wrap(controller, const NearbyGroupChatScreen(groupId: 'g1')),
+      );
+      await tester.pump();
+
+      expect(find.text('部分未送达，点击重试'), findsOneWidget);
     });
 
     testWidgets('群聊关于弹框展示成员信息与地址', (tester) async {
@@ -1453,7 +1494,7 @@ void main() {
       await pumpUi(tester);
       expect(controller.forwardedTargets, ['p:p2']);
       expect(controller.forwardedTexts, ['第一段 第二段 第三段']);
-      expect(find.text('已转发到 旧手机'), findsOneWidget);
+      expect(find.text('已开始转发到 旧手机'), findsOneWidget);
     });
 
     testWidgets('文字消息可选择部分文字复制', (tester) async {
@@ -1950,7 +1991,7 @@ void main() {
       await pumpUi(tester);
       expect(controller.forwardedTargets, ['g:g2']);
       expect(controller.forwardedTexts, ['大家好']);
-      expect(find.text('已转发到 另一群'), findsOneWidget);
+      expect(find.text('已开始转发到 另一群'), findsOneWidget);
     });
   });
 

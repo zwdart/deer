@@ -45,6 +45,12 @@
 #endif
 
 [Setup]
+; deer 关闭窗口默认隐藏到托盘而不是退出。若交给 Inno 默认的自动关闭
+; （CloseApplications=yes），安装器会向 deer.exe 发关闭请求后一直等待，
+; 向导就会卡在 closing。这里关闭自动处理，改由 [Code] 中的
+; PrepareToInstall 检测旧进程并明确提示退出或确认强制结束。
+CloseApplications=no
+RestartApplications=no
 AppId={#MyAppId}
 AppName={#MyAppName}
 AppVersion={#AppVersion}
@@ -83,3 +89,59 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName} now"; Flags: nowait postinstall skipifsilent
+
+[Code]
+; deer 是否仍在运行（包括隐藏到托盘的情况）。
+; 不用窗口类名判断：Flutter 桌面模板的窗口类名是通用的，容易误判其他应用。
+function IsDeerRunning(): Boolean;
+var
+  ResultCode: Integer;
+begin
+  Result :=
+    Exec(
+      'powershell.exe',
+      '-NoProfile -NonInteractive -WindowStyle Hidden -Command ' +
+      '"if (Get-Process -Name ''deer'' -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"',
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and
+    (ResultCode = 0);
+end;
+
+; 仅在用户确认后调用。deer 隐藏到托盘时普通关闭会被转成继续隐藏，只能强制结束。
+function StopDeer(): Boolean;
+var
+  ResultCode: Integer;
+begin
+  Exec(
+    'taskkill.exe',
+    '/IM deer.exe /F',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(300);
+  Result := not IsDeerRunning();
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if IsDeerRunning() then
+  begin
+    if WizardSilent then
+    begin
+      Result :=
+        'deer is still running. Quit deer (from the system tray if hidden) and run the installer again.';
+    end
+    else if MsgBox(
+      'deer is still running, possibly hidden in the system tray.' + #13#10 +
+      'Click Yes to close deer and continue installing. Any file transfers in progress will be interrupted.' + #13#10 +
+      'Click No to cancel the installation, quit deer from the system tray, and run the installer again.',
+      mbConfirmation, MB_YESNO) <> IDYES then
+    begin
+      Result :=
+        'Setup was cancelled because deer is still running. Quit deer and run the installer again.';
+    end
+    else if not StopDeer() then
+    begin
+      Result :=
+        'Could not close the running deer. Quit deer from the system tray and run the installer again.';
+    end;
+  end;
+end;

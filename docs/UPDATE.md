@@ -11,7 +11,7 @@
   - 应用内直接下载安装包；
   - 复制下载链接；
   - 在系统浏览器中打开下载页面。
-- 下载完成后可直接打开安装包；iOS 会打开系统分享面板。
+- 下载完成后可直接打开安装包；iOS 会打开系统分享面板。桌面端打开前会确认并退出当前进程，Windows 安装向导会明确处理仍在运行的旧版本，避免卡在 closing。
 - 所有界面文案支持中英文（`assets/i18n/en.json`、`assets/i18n/zh.json`）。
 - 默认数据源：`https://api.github.com/repos/zwdart/deer/releases/latest`。
 
@@ -176,9 +176,9 @@ ChangeNotifierProvider<UpdateViewModel>(
 | --- | --- | --- | --- |
 | Android | `.apk` | `deer-android.apk` | 调用系统安装器；需要允许安装未知应用 |
 | iOS | `.ipa`、`.zip` | `deer-ios-unsigned.zip` | 保存后打开系统分享面板，不直接安装 |
-| macOS | `.dmg`、`.pkg`、`.zip` | `deer-macos.zip` | 用默认应用打开 DMG/PKG/压缩包 |
-| Windows | `.exe`、`.msi`、`.zip` | `deer-windows-x64.zip` | 用默认应用打开安装器或压缩包 |
-| Linux | `.AppImage`、`.deb`、`.rpm`、`.pkg.tar.zst`、`.tar.gz`、`.tar.xz`、`.zip` | `deer-linux-x64.tar.gz` | AppImage 会先 `chmod +x`，再打开；其他交给默认应用 |
+| macOS | `.dmg`、`.pkg`、`.zip` | `deer-macos.zip` | 确认并退出当前进程后，用默认应用打开 DMG/PKG/压缩包 |
+| Windows | `.exe`、`.msi`、`.zip` | `deer-windows-x64.zip` | 确认并退出当前进程后，用默认应用打开安装器或压缩包 |
+| Linux | `.AppImage`、`.deb`、`.rpm`、`.pkg.tar.zst`、`.tar.gz`、`.tar.xz`、`.zip` | `deer-linux-x64.tar.gz` | 确认并退出当前进程；AppImage 会先 `chmod +x`，再打开，其他交给默认应用 |
 
 评分规则：
 
@@ -211,8 +211,18 @@ deer-windows-x64.zip
 - 下载完成后：
   - Android：`OpenFilex` 打开 APK 安装器；
   - iOS：`SharePlus` 打开分享面板；
-  - macOS/Windows/Linux：交给系统默认应用打开；
+  - macOS/Windows/Linux：先确认并退出当前进程，再交给系统默认应用打开；
   - Linux `.AppImage`：自动增加可执行权限。
+
+### 7.1 桌面端更新与旧进程处理
+
+- 应用内点击「打开安装包」：桌面端会先弹出确认提示，确认后拉起安装包并退出 deer（正在进行的传输会中断，安装完成后需重新打开）。
+- Windows 安装向导（`.github/installer/deer.iss`）：
+  - 设置 `CloseApplications=no`、`RestartApplications=no`，不再交由 Inno 默认的 Restart Manager 等待关闭，避免卡在 closing，也避免安装完成后与 `[Run]` 重复启动。
+  - `PrepareToInstall` 检测 `deer.exe` 是否仍在运行（包含隐藏到托盘的情况）：
+    - 交互安装：提示选择「是：关闭 deer 并继续安装」或「否：取消安装」。确认后使用 `taskkill /IM deer.exe /F`，因为 deer 关闭窗口默认只是隐藏到托盘，普通关闭消息无法让进程退出。
+    - 静默安装：不弹窗也不自动结束进程，直接返回错误提示，由调用方先退出 deer 再安装。
+- macOS/Linux 不会卡 closing；打开安装包前退出只是避免旧进程常驻或占用可执行文件（如 Linux 覆盖运行中的 AppImage）。
 
 ## 8. 界面状态
 
@@ -265,6 +275,7 @@ flutter analyze
 - Android、iOS、macOS、Windows、Linux 的安装包选择。
 - 架构提示和 SHA256 等非安装包过滤。
 - 无匹配平台资源时返回空。
+- 桌面端打开安装包成功后触发退出回调、打开失败不退出；桌面端确认框的取消/确认/移动端不弹确认。
 
 ## 12. 后续可扩展项
 

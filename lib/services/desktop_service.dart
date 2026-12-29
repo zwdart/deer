@@ -10,6 +10,7 @@ import 'package:tray_manager/legacy.dart' as tray;
 import 'package:window_manager/window_manager.dart';
 
 import '../core/i18n.dart';
+import '../nearby/nearby_controller.dart';
 import '../state/chat_controller.dart';
 import '../state/home_view_model.dart';
 import '../ui/adaptive.dart';
@@ -18,6 +19,7 @@ import '../ui/navigation.dart';
 class DesktopService with WindowListener, tray.TrayListener {
   final ChatController controller;
   final HomeViewModel home;
+  final NearbyController nearby;
 
   bool _started = false;
   bool _quitting = false;
@@ -29,7 +31,11 @@ class DesktopService with WindowListener, tray.TrayListener {
   /// 会被一次性跳到结尾，等窗口出现时只剩主界面。
   final ValueNotifier<bool> windowShown = ValueNotifier<bool>(false);
 
-  DesktopService({required this.controller, required this.home});
+  DesktopService({
+    required this.controller,
+    required this.home,
+    required this.nearby,
+  });
 
   static bool get supported => AppPlatform.isDesktop;
 
@@ -196,6 +202,10 @@ class DesktopService with WindowListener, tray.TrayListener {
   Future<void> quit() async {
     if (_quitting) return;
     _quitting = true;
+    try {
+      // 近聊消息可能还有防抖未写盘的，先落盘再退出。
+      await nearby.flush();
+    } catch (_) {}
     try {
       await controller.shutdown();
     } catch (_) {}

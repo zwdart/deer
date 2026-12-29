@@ -722,19 +722,20 @@ class NearbyController extends ChangeNotifier {
     }
     pc.conn.pendingAcks.clear();
     _failPendingGroupJoinsForPeer(pc.peerId);
+    // 无论是否仍是当前连接，都要中止这条连接上未传完的文件。
+    // 否则主动清理（切后台/超时/替换连接）时消息会永远停在“接收中”。
+    for (final entry in _incoming.entries.toList()) {
+      final inc = entry.value;
+      if (!identical(inc.owner, pc)) continue;
+      _incoming.remove(entry.key);
+      unawaited(_abortIncoming(inc));
+    }
     final current = _conns[pc.peerId];
     if (!identical(current, pc)) return;
     _conns.remove(pc.peerId);
     final d = _devices[pc.peerId];
     if (d != null && d.link != NearbyLink.disconnected) {
       d.link = NearbyLink.disconnected;
-    }
-    // 该连接上没传完的文件按失败处理。
-    for (final entry in _incoming.entries.toList()) {
-      final inc = entry.value;
-      if (inc.senderId != pc.peerId) continue;
-      _incoming.remove(entry.key);
-      unawaited(_abortIncoming(inc));
     }
     _notify();
   }
@@ -1250,6 +1251,7 @@ class NearbyController extends ChangeNotifier {
   void deleteGroup(String groupId) {
     final removed = _groups.remove(groupId);
     if (removed == null) return;
+    _abortIncomingFor(groupId: groupId);
     final messages = _groupMessages.remove(groupId);
     if (messages != null) {
       for (final m in messages) {
@@ -1265,6 +1267,7 @@ class NearbyController extends ChangeNotifier {
   void clearGroupMessages(String groupId) {
     final group = _groups[groupId];
     if (group == null) return;
+    _abortIncomingFor(groupId: groupId);
     final old = _groupMessages[groupId];
     if (old != null) {
       for (final m in old) {
@@ -1279,6 +1282,20 @@ class NearbyController extends ChangeNotifier {
     _notify();
     unawaited(NearbyVoicePlayer.instance.stop());
     _cleanupFilesAfterRemoval(old ?? const <NearbyMessage>[]);
+  }
+
+  /// 中止指定会话/群上仍在进行的接收，避免清空后继续写入孤儿文件。
+  void _abortIncomingFor({String peerId = '', String groupId = ''}) {
+    for (final entry in _incoming.entries.toList()) {
+      final inc = entry.value;
+      if (groupId.isNotEmpty) {
+        if (inc.groupId != groupId) continue;
+      } else {
+        if (inc.groupId.isNotEmpty || inc.senderId != peerId) continue;
+      }
+      _incoming.remove(entry.key);
+      unawaited(_abortIncoming(inc));
+    }
   }
 
   String _summaryOf(NearbyMessage msg) {
@@ -1629,6 +1646,7 @@ class NearbyController extends ChangeNotifier {
       _groupProgress.remove(msg.id);
     } else {
       msg.status = NearbyMessageStatus.failed;
+      _groupProgress.remove(msg.id);
     }
   }
 
@@ -2117,84 +2135,51 @@ class NearbyController extends ChangeNotifier {
             trustName: false,
           );
           if (group == null) break;
-          if (_findGroupMessage(gid, id, senderId: peerId) != null) break;
-          final savedPath = await _uniqueIncomingPath('group_$gid', name);
-          RandomAccessFile sink;
-          try {
-            final f = File(savedPath);
-            await f.parent.create(recursive: true);
-            sink = await f.open(mode: FileMode.write);
-          } catch (_) {
+          final existingGroupMsg = _findGroupMessage(
+            gid,
+            id,
+            senderId: peerId,
+          );
+          if (existingGroupMsg != null &&
+              !_canRestartIncoming(
+                existingGroupMsg,
+                _incomingKey(id, gid: gid, senderId: peerId),
+              )) {
             break;
           }
-          final d = _devices[peerId];
-          final senderName = fromName.isNotEmpty
+          final groupD = _devices[peerId];
+          final groupSenderName = fromName.isNotEmpty
               ? fromName
-              : (d?.displayName ?? '');
-          final msg = NearbyMessage(
+              : (groupD?.displayName ?? '');
+          await _beginIncomingReceive(
+            pc,
             id: id,
-            peerId: gid,
-            mine: false,
-            kind: NearbyMessageKind.file,
-            fileName: name,
-            fileSize: size,
-            filePath: savedPath,
-            mime: mime.isEmpty
-                ? (lookupMimeType(name) ?? 'application/octet-stream')
-                : mime,
+            name: name,
+            size: size,
+            mime: mime,
             voiceMs: voiceMs,
-            senderId: peerId,
-            senderName: senderName,
-            status: NearbyMessageStatus.sending,
-            ts: DateTime.now().millisecondsSinceEpoch,
+            gid: gid,
+            senderName: groupSenderName,
+            reuse: existingGroupMsg,
           );
-          final key = _incomingKey(id, gid: gid, senderId: peerId);
-          _incoming[key] = _IncomingFile(
-            sink: sink,
-            msg: msg,
-            senderId: peerId,
-            groupId: gid,
-          );
-          _appendGroupMessage(gid, msg);
-          _saveGroups();
-          _notify();
           break;
         }
-        if (_findMessage(peerId, id) != null) break;
+        final existingMsg = _findMessage(peerId, id);
+        if (existingMsg != null &&
+            !_canRestartIncoming(existingMsg, _incomingKey(id))) {
+          break;
+        }
         _ensurePeerDevice(peerId);
-        final savedPath = await _uniqueIncomingPath(peerId, name);
-        RandomAccessFile sink;
-        try {
-          final f = File(savedPath);
-          await f.parent.create(recursive: true);
-          sink = await f.open(mode: FileMode.write);
-        } catch (_) {
-          break;
-        }
-        final msg = NearbyMessage(
+        await _beginIncomingReceive(
+          pc,
           id: id,
-          peerId: peerId,
-          mine: false,
-          kind: NearbyMessageKind.file,
-          fileName: name,
-          fileSize: size,
-          filePath: savedPath,
-          mime: mime.isEmpty
-              ? (lookupMimeType(name) ?? 'application/octet-stream')
-              : mime,
+          name: name,
+          size: size,
+          mime: mime,
           voiceMs: voiceMs,
-          status: NearbyMessageStatus.sending,
-          ts: DateTime.now().millisecondsSinceEpoch,
+          gid: '',
+          reuse: existingMsg,
         );
-        _incoming[_incomingKey(id)] = _IncomingFile(
-          sink: sink,
-          msg: msg,
-          senderId: peerId,
-          groupId: '',
-        );
-        _transferMeters[msg.id] = NearbyTransferMeter();
-        _appendMessage(msg);
-        _notify();
         break;
       case 'file-chunk':
         final id = h['id']?.toString() ?? '';
@@ -2241,6 +2226,107 @@ class NearbyController extends ChangeNotifier {
 
   String _incomingKey(String id, {String gid = '', String senderId = ''}) {
     return gid.isEmpty ? id : 'g:$gid:$senderId:$id';
+  }
+
+  /// 同 id 已存在时能否按“对端重试”重新接收。
+  /// 仅接受：接收端自己记录、文件类、失败态、且当前不在接收中。
+  bool _canRestartIncoming(NearbyMessage msg, String incomingKey) {
+    return !msg.mine &&
+        msg.kind == NearbyMessageKind.file &&
+        msg.status == NearbyMessageStatus.failed &&
+        !_incoming.containsKey(incomingKey);
+  }
+
+  /// 开始接收一个文件（新消息或对端重试时复用旧记录）。
+  Future<void> _beginIncomingReceive(
+    _PeerConn pc, {
+    required String id,
+    required String name,
+    required int size,
+    required String mime,
+    required int voiceMs,
+    required String gid,
+    String senderName = '',
+    NearbyMessage? reuse,
+  }) async {
+    final peerId = pc.peerId;
+    // 重试时先删旧残留，再取路径，避免新旧同名时把刚创建的文件删掉。
+    if (reuse != null) {
+      await _deleteFileQuietly(reuse.filePath);
+    }
+    final savedPath = await _uniqueIncomingPath(
+      gid.isEmpty ? peerId : 'group_$gid',
+      name,
+    );
+    RandomAccessFile sink;
+    try {
+      final f = File(savedPath);
+      await f.parent.create(recursive: true);
+      sink = await f.open(mode: FileMode.write);
+    } catch (_) {
+      return;
+    }
+    final resolvedMime = mime.isEmpty
+        ? (lookupMimeType(name) ?? 'application/octet-stream')
+        : mime;
+    final NearbyMessage target;
+    if (reuse != null) {
+      // 换新路径继续接收，保留历史位置。
+      reuse
+        ..fileName = name
+        ..fileSize = size
+        ..mime = resolvedMime
+        ..voiceMs = voiceMs
+        ..filePath = savedPath
+        ..status = NearbyMessageStatus.sending
+        ..transferredBytes = 0;
+      target = reuse;
+    } else {
+      target = NearbyMessage(
+        id: id,
+        peerId: gid.isEmpty ? peerId : gid,
+        mine: false,
+        kind: NearbyMessageKind.file,
+        fileName: name,
+        fileSize: size,
+        filePath: savedPath,
+        mime: resolvedMime,
+        voiceMs: voiceMs,
+        senderId: gid.isEmpty ? '' : peerId,
+        senderName: gid.isEmpty ? '' : senderName,
+        status: NearbyMessageStatus.sending,
+        ts: DateTime.now().millisecondsSinceEpoch,
+      );
+      if (gid.isEmpty) {
+        _appendMessage(target);
+      } else {
+        _appendGroupMessage(gid, target);
+      }
+    }
+    final key = _incomingKey(id, gid: gid, senderId: peerId);
+    _incoming[key] = _IncomingFile(
+      sink: sink,
+      msg: target,
+      senderId: peerId,
+      groupId: gid,
+      owner: pc,
+    );
+    if (gid.isEmpty) {
+      _transferMeters[target.id] = NearbyTransferMeter();
+      _storeMessages(peerId);
+    } else {
+      _storeGroupMessages(gid);
+      _saveGroups();
+    }
+    _notify();
+  }
+
+  Future<void> _deleteFileQuietly(String path) async {
+    if (path.isEmpty) return;
+    try {
+      final f = File(path);
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
   }
 
   Future<void> _finishIncoming(String key, _IncomingFile inc) async {
@@ -2626,6 +2712,7 @@ class NearbyController extends ChangeNotifier {
 
   /// 清空与某台设备的聊天记录（设备历史保留）。
   void clearMessages(String peerId) {
+    _abortIncomingFor(peerId: peerId);
     final old = _messages[peerId];
     if (old != null) {
       for (final m in old) {
@@ -2763,6 +2850,12 @@ class NearbyController extends ChangeNotifier {
 
   Future<void> flush() => _store.flush();
 
+  /// 是否有文件传输进行中（发送或接收），用于移动端屏幕常亮。
+  bool get transferActive =>
+      _incoming.isNotEmpty ||
+      _transferMeters.isNotEmpty ||
+      _groupProgress.isNotEmpty;
+
   void _notify() {
     if (_disposed) return;
     notifyListeners();
@@ -2833,6 +2926,9 @@ class _IncomingFile {
   final NearbyMessage msg;
   final String senderId;
   final String groupId;
+
+  /// 该接收所属连接；连接被清理或替换时据此中止，避免消息卡在“接收中”。
+  final _PeerConn owner;
   int received = 0;
   DateTime lastNotify = DateTime.now();
 
@@ -2841,6 +2937,7 @@ class _IncomingFile {
     required this.msg,
     required this.senderId,
     required this.groupId,
+    required this.owner,
   });
 }
 

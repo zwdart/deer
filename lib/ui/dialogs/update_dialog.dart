@@ -573,6 +573,20 @@ class _UpdateDialog extends StatelessWidget {
     BuildContext context,
     UpdateViewModel model,
   ) async {
+    final platform = model.result?.platform ?? model.platform;
+    final desktop =
+        platform == UpdatePlatform.windows ||
+        platform == UpdatePlatform.macOS ||
+        platform == UpdatePlatform.linux;
+    if (desktop && model.quitForInstall != null) {
+      final ok = await confirmAction(
+        context,
+        title: L10n.instance.tr('update.quit_before_install_title'),
+        message: L10n.instance.tr('update.quit_before_install_message'),
+        confirm: L10n.instance.tr('update.quit_before_install_confirm'),
+      );
+      if (!ok || !context.mounted) return;
+    }
     final error = await model.openDownloaded();
     if (!context.mounted) return;
     if (error != null) {

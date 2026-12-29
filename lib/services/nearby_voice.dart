@@ -30,6 +30,41 @@ class NearbyVoiceRecorder {
   Future<void> dispose() => _recorder.dispose();
 }
 
+/// 语音播放失败原因，用于给出更明确的提示。
+enum VoicePlayFailure {
+  /// 没有可用的音频输出设备（未插耳机、扬声器被禁用等）。
+  noOutputDevice,
+
+  /// 其他原因：文件损坏、格式不支持等。
+  other,
+}
+
+/// 判断播放异常是否由“没有可用的音频输出设备”引起。
+/// 各平台错误文案不同，Windows 还会随系统语言本地化，这里按关键词宽松匹配。
+VoicePlayFailure classifyVoicePlayFailure(Object error) {
+  final text = error.toString().toLowerCase();
+  const hints = [
+    'no audio',
+    'audio device',
+    'audio playback',
+    'audio endpoint',
+    'audio renderer',
+    'output device',
+    'playback device',
+    '0x88890004',
+    '0x8889000a',
+    '0x88890010',
+    '0xc00d36fa',
+    '音频设备',
+    '音频输出',
+    '输出设备',
+    '播放设备',
+    '声卡',
+  ];
+  if (hints.any(text.contains)) return VoicePlayFailure.noOutputDevice;
+  return VoicePlayFailure.other;
+}
+
 /// 近聊语音播放：全局单实例，同一时间只播一条语音。
 class NearbyVoicePlayer extends ChangeNotifier {
   NearbyVoicePlayer._();
@@ -58,11 +93,11 @@ class NearbyVoicePlayer extends ChangeNotifier {
     return player;
   }
 
-  /// 播放或停止指定消息；返回 false 表示播放失败（文件损坏等）。
-  Future<bool> toggle(String messageId, String path) async {
+  /// 播放或停止指定消息；返回 null 表示成功（或已停止），否则返回失败原因。
+  Future<VoicePlayFailure?> toggle(String messageId, String path) async {
     if (_playingId == messageId) {
       await stop();
-      return true;
+      return null;
     }
     final seq = ++_seq;
     _playingId = messageId;
@@ -70,15 +105,18 @@ class NearbyVoicePlayer extends ChangeNotifier {
     try {
       final player = _ensurePlayer();
       await player.stop();
-      if (seq != _seq) return true;
+      if (seq != _seq) return null;
       await player.play(DeviceFileSource(path));
-      return true;
-    } catch (_) {
+      return null;
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint('[NearbyVoice] playback failed: $error');
+      }
       if (seq == _seq) {
         _playingId = null;
         notifyListeners();
       }
-      return false;
+      return classifyVoicePlayFailure(error);
     }
   }
 
