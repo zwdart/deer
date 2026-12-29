@@ -124,7 +124,8 @@ flutter run -d linux      # 或 windows / macos / android / ios
 
 ### 平台补充
 
-- Linux 构建依赖：`clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libayatana-appindicator3-dev`。
+- Linux 构建依赖：`clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libayatana-appindicator3-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev`。
+- Linux 语音播放基于 GStreamer：`.deb` / `.rpm` 会自动安装运行库与插件；`AppImage` / `.tar.gz` 需要系统已有 `gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav`（多数桌面发行版已预装，缺失时仅语音播放不可用）。
 - macOS / iOS 使用 Swift Package Manager；iOS 首次构建需要 Xcode。
 - Android 使用 Java 17、minSdk 24；发布包默认使用 debug 签名，正式发布请配置自己的签名。
 - iOS 真机运行需要配置开发团队；文件共享与本地网络权限已写入 `Info.plist`。

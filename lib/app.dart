@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -5,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'nearby/nearby_controller.dart';
 import 'services/desktop_service.dart';
 import 'services/keep_awake_service.dart';
+import 'services/nearby_voice.dart';
 import 'state/chat_controller.dart';
 import 'state/home_view_model.dart';
 import 'state/notes_controller.dart';
@@ -102,6 +105,7 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       widget.controller.flushSaves();
+      unawaited(NearbyVoicePlayer.instance.stop());
     }
   }
 

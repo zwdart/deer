@@ -1149,4 +1149,173 @@ void main() {
       expect(left.referenced, isTrue);
     });
   });
+
+  group('语音消息', () {
+    test('voiceMs 可持久化，旧记录缺少字段时按普通文件处理', () {
+      final voice = NearbyMessage(
+        id: 'v_1',
+        peerId: 'peer',
+        mine: true,
+        kind: NearbyMessageKind.file,
+        fileName: 'voice_1.m4a',
+        fileSize: 2048,
+        filePath: '/tmp/voice_1.m4a',
+        mime: 'audio/mp4',
+        voiceMs: 3200,
+        status: NearbyMessageStatus.sent,
+        ts: 1000,
+      );
+      final json = voice.toJson();
+      expect(json['voiceMs'], 3200);
+      final restored = NearbyMessage.fromJson(json);
+      expect(restored.isVoice, isTrue);
+      expect(restored.voiceMs, 3200);
+
+      final legacy = Map<String, dynamic>.from(json)..remove('voiceMs');
+      final old = NearbyMessage.fromJson(legacy);
+      expect(old.voiceMs, 0);
+      expect(old.isVoice, isFalse);
+      expect(old.kind, NearbyMessageKind.file);
+    });
+
+    test('单聊语音复用文件通道并保留时长', () async {
+      final a = await make('A');
+      final b = await make('B');
+      final peerId = await a.connectAddress('127.0.0.1:${b.port}');
+      expect(peerId, b.selfId);
+
+      final bytes = Uint8List.fromList(
+        List<int>.generate(2048 + 11, (i) => i % 251),
+      );
+      final path = await a.newVoiceRecordingPath();
+      await File(path).writeAsBytes(bytes, flush: true);
+
+      expect(await a.sendVoice(peerId!, path, 3200), isTrue);
+      final sent = a.messagesOf(peerId).last;
+      expect(sent.isVoice, isTrue);
+      expect(sent.voiceMs, 3200);
+      expect(sent.fileName, p.basename(path));
+      expect(a.device(peerId)!.lastMessage, '[语音]');
+
+      await _waitFor(
+        () => b
+            .messagesOf(a.selfId)
+            .any((m) => m.isVoice && m.status == NearbyMessageStatus.sent),
+      );
+      final received = b.messagesOf(a.selfId).last;
+      expect(received.isVoice, isTrue);
+      expect(received.voiceMs, 3200);
+      expect(received.mime, 'audio/mp4');
+      expect(await File(received.filePath).readAsBytes(), bytes);
+      expect(b.device(a.selfId)!.lastMessage, '[语音]');
+    });
+
+    test('群聊语音逐成员送达并保留语音类型', () async {
+      final a = await make('A');
+      final b = await make('B');
+      final c = await make('C');
+      expect(await a.connectAddress('127.0.0.1:${b.port}'), b.selfId);
+      expect(await a.connectAddress('127.0.0.1:${c.port}'), c.selfId);
+      final group = a.createGroup(name: '语音群', memberIds: [b.selfId, c.selfId]);
+
+      final bytes = Uint8List.fromList(
+        List<int>.generate(1024, (i) => i % 251),
+      );
+      final path = await a.newVoiceRecordingPath();
+      await File(path).writeAsBytes(bytes, flush: true);
+
+      expect(await a.sendGroupVoice(group.id, path, 1800), isTrue);
+      final sent = a.groupMessagesOf(group.id).last;
+      expect(sent.isVoice, isTrue);
+      expect(sent.voiceMs, 1800);
+      expect(a.group(group.id)!.lastMessage, '[语音]');
+
+      for (final peer in [b, c]) {
+        await _waitFor(
+          () => peer
+              .groupMessagesOf(group.id)
+              .any((m) => m.isVoice && m.status == NearbyMessageStatus.sent),
+        );
+        final received = peer
+            .groupMessagesOf(group.id)
+            .lastWhere((m) => m.isVoice);
+        expect(received.voiceMs, 1800);
+        expect(received.mime, 'audio/mp4');
+        expect(await File(received.filePath).readAsBytes(), bytes);
+        expect(peer.group(group.id)!.lastMessage, '[语音]');
+      }
+    });
+
+    test('转发语音保留时长，不降级为普通文件', () async {
+      final a = await make('A');
+      final b = await make('B');
+      final c = await make('C');
+      expect(await a.connectAddress('127.0.0.1:${b.port}'), b.selfId);
+      final peerId = await a.connectAddress('127.0.0.1:${c.port}');
+      expect(peerId, c.selfId);
+
+      final path = await a.newVoiceRecordingPath();
+      await File(path).writeAsBytes([1, 2, 3, 4], flush: true);
+      final msg = NearbyMessage(
+        id: 'v_forward',
+        peerId: c.selfId,
+        mine: true,
+        kind: NearbyMessageKind.file,
+        fileName: p.basename(path),
+        fileSize: 4,
+        filePath: path,
+        mime: 'audio/mp4',
+        voiceMs: 2500,
+        status: NearbyMessageStatus.sent,
+        ts: 1000,
+      );
+      expect(await a.forwardMessage(msg, peerId: c.selfId), isTrue);
+      await _waitFor(() => c.messagesOf(a.selfId).any((m) => m.isVoice));
+      final forwarded = c.messagesOf(a.selfId).lastWhere((m) => m.isVoice);
+      expect(forwarded.voiceMs, 2500);
+      expect(forwarded.mime, 'audio/mp4');
+    });
+
+    test('群聊语音部分成员失败时自己仍保留本地文件，清空后释放', () async {
+      final a = await make('A');
+      final b = await make('B');
+      final cDir = await Directory.systemTemp.createTemp('deer-voice-c-');
+      addTearDown(() async {
+        try {
+          await cDir.delete(recursive: true);
+        } catch (_) {}
+      });
+      final cPaths = AppPaths()..dataDir = cDir.path;
+      final c = NearbyController(
+        cPaths,
+        deviceName: () => 'C',
+        preferredPort: 0,
+      );
+      await c.init();
+      final cId = c.selfId;
+      await a.connectAddress('127.0.0.1:${b.port}');
+      await a.connectAddress('127.0.0.1:${c.port}');
+      final group = a.createGroup(
+        name: '部分在线',
+        memberIds: [b.selfId, cId],
+      );
+      c.dispose();
+      await _waitFor(() => a.device(cId)?.isConnected == false);
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+
+      final path = await a.newVoiceRecordingPath();
+      await File(path).writeAsBytes([1, 2, 3, 4], flush: true);
+      expect(await a.sendGroupVoice(group.id, path, 2000), isFalse);
+
+      final sent = a.groupMessagesOf(group.id).last;
+      expect(sent.isVoice, isTrue);
+      expect(sent.status, NearbyMessageStatus.failed);
+      expect(sent.groupDelivery[b.selfId], NearbyMessageStatus.sent);
+      expect(sent.groupDelivery[cId], NearbyMessageStatus.failed);
+      expect(File(sent.filePath).existsSync(), isTrue);
+
+      a.clearGroupMessages(group.id);
+      await _waitFor(() => !File(sent.filePath).existsSync());
+    });
+  });
 }

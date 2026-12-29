@@ -17,6 +17,7 @@ import '../../nearby/nearby_controller.dart';
 import '../../nearby/nearby_models.dart';
 import '../../services/apk_installer.dart';
 import '../../services/folder_opener.dart';
+import '../../services/nearby_voice.dart';
 import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
 import '../theme.dart';
@@ -344,6 +345,7 @@ class _NearbyChatScreenState extends State<NearbyChatScreen> {
   @override
   void dispose() {
     if (_nearby?.activeChatId == widget.peerId) _nearby!.activeChatId = '';
+    unawaited(NearbyVoicePlayer.instance.stop());
     _input.dispose();
     super.dispose();
   }
@@ -522,6 +524,10 @@ class _NearbyChatScreenState extends State<NearbyChatScreen> {
               reading: _readingFile,
               onPick: () => _pickAttachments(c),
               onSend: () => _sendText(c),
+              createVoicePath: c.newVoiceRecordingPath,
+              onSendVoice: (path, durationMs) {
+                unawaited(c.sendVoice(widget.peerId, path, durationMs));
+              },
             ),
           ],
         ),
@@ -658,6 +664,8 @@ class NearbyMessageBubble extends StatelessWidget {
           style: TextStyle(fontSize: 14, height: 1.4, color: fg),
         ),
       );
+    } else if (message.isVoice) {
+      bubble = _buildVoiceBubble(context, colors, maxWidth);
     } else if (_showImagePreview) {
       final imgMaxWidth = AppPlatform.isMobile
           ? math.min(screen.width * 0.72, 220.0)
@@ -726,6 +734,115 @@ class NearbyMessageBubble extends StatelessWidget {
             : CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [interactiveBubble, footer],
+      ),
+    );
+  }
+
+  Future<void> _toggleVoice(BuildContext context) async {
+    if (!message.mine && message.status != NearbyMessageStatus.sent) return;
+    final path = message.filePath;
+    var exists = false;
+    try {
+      exists = path.isNotEmpty && File(path).existsSync();
+    } catch (_) {}
+    if (!exists) {
+      if (context.mounted) {
+        showAppSnack(context, tr('nearby.voice_file_missing'));
+      }
+      return;
+    }
+    final ok = await NearbyVoicePlayer.instance.toggle(message.id, path);
+    if (!ok && context.mounted) {
+      showAppSnack(context, tr('nearby.voice_play_failed'));
+    }
+  }
+
+  Widget _buildVoiceBubble(
+    BuildContext context,
+    AppColors colors,
+    double maxWidth,
+  ) {
+    final mine = message.mine;
+    final seconds = (message.voiceMs / 1000).ceil().clamp(1, 60).toInt();
+    final width = math.min(maxWidth, 76.0 + seconds * 2.4);
+    final sent = message.status == NearbyMessageStatus.sent;
+    final failed = message.status == NearbyMessageStatus.failed;
+    // 自己发送的语音本地始终保留文件：群发部分成员失败时仍可播放。
+    final playable = mine || sent;
+    final loading = !mine && !sent && !failed;
+    var available = playable;
+    if (playable) {
+      try {
+        available =
+            message.filePath.isNotEmpty && File(message.filePath).existsSync();
+      } catch (_) {
+        available = false;
+      }
+    }
+    final bg = mine ? colors.accent : colors.panel;
+    final fg = mine ? Colors.white : colors.text;
+    final iconColor = available ? fg : fg.withValues(alpha: 0.45);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: ListenableBuilder(
+        listenable: NearbyVoicePlayer.instance,
+        builder: (context, _) {
+          final playing = NearbyVoicePlayer.instance.isPlaying(message.id);
+          final Widget leadingIcon;
+          if (loading) {
+            leadingIcon = SizedBox(
+              width: 15,
+              height: 15,
+              child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+            );
+          } else {
+            leadingIcon = Icon(
+              playing ? Icons.graphic_eq : Icons.volume_up_rounded,
+              size: 19,
+              color: iconColor,
+            );
+          }
+          final duration = Text(
+            '$seconds″',
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.1,
+              fontWeight: FontWeight.w500,
+              color: iconColor,
+            ),
+          );
+          return Semantics(
+            button: playable,
+            label: trf('nearby.voice_duration_seconds', ['$seconds']),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: playable ? () => _toggleVoice(context) : null,
+              child: Container(
+                width: width,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(14),
+                  border: mine ? null : Border.all(color: colors.border),
+                ),
+                child: Row(
+                  mainAxisAlignment: mine
+                      ? MainAxisAlignment.end
+                      : MainAxisAlignment.start,
+                  children: [
+                    if (!mine) ...[leadingIcon, const SizedBox(width: 8)],
+                    duration,
+                    if (mine) ...[const SizedBox(width: 8), leadingIcon],
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -1218,7 +1335,84 @@ class NearbyDateChip extends StatelessWidget {
   }
 }
 
-class NearbyComposer extends StatelessWidget {
+/// 输入区统一的圆框图标按钮。
+///
+/// 视觉上是 32×32 的小圆框，热区比视觉略大（移动端 40、桌面端 36），
+/// 既保持紧凑，也不牺牲点击舒适度；tooltip、禁用态与点击反馈沿用
+/// [IconButton] 的原生行为。
+class _ComposerIconButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  /// 发送按钮使用：启用时为强调色实心圆，禁用时弱化为普通圆框。
+  final bool primary;
+
+  /// 附件选择/读取中：在圆框内显示进度环。
+  final bool busy;
+
+  const _ComposerIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.primary = false,
+    this.busy = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = appColors(context);
+    final enabled = onPressed != null;
+    final double hitSize = AppPlatform.isDesktop ? 36 : 40;
+    final Color background = (primary && enabled)
+        ? colors.accent
+        : colors.panel;
+    final Color foreground;
+    if (primary && enabled) {
+      foreground = colors.onAccent;
+    } else if (enabled) {
+      foreground = colors.accent;
+    } else {
+      foreground = colors.faint;
+    }
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints.tightFor(width: hitSize, height: hitSize),
+      style: IconButton.styleFrom(
+        minimumSize: Size(hitSize, hitSize),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: const CircleBorder(),
+      ),
+      icon: Container(
+        width: 32,
+        height: 32,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: background,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: (primary && enabled) ? colors.accent : colors.border,
+          ),
+        ),
+        child: busy
+            ? SizedBox(
+                key: const ValueKey('nearby-attach-busy'),
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: colors.accent,
+                ),
+              )
+            : Icon(icon, size: 18, color: foreground),
+      ),
+    );
+  }
+}
+
+class NearbyComposer extends StatefulWidget {
   final TextEditingController controller;
   final VoidCallback onPick;
   final VoidCallback onSend;
@@ -1232,6 +1426,15 @@ class NearbyComposer extends StatelessWidget {
   /// 当前是否允许发送；断开连接后仅查看历史，输入与附件入口禁用。
   final bool enabled;
 
+  /// 是否显示语音输入。默认仅移动端；桌面端只播放语音，不提供录制入口。
+  final bool? voiceEnabled;
+
+  /// 为本次录音分配文件路径（位于近聊托管目录内）。
+  final Future<String> Function()? createVoicePath;
+
+  /// 录音完成且时长有效后回调；由调用方发起发送，不阻塞输入区复位。
+  final void Function(String path, int durationMs)? onSendVoice;
+
   const NearbyComposer({
     super.key,
     required this.controller,
@@ -1240,13 +1443,383 @@ class NearbyComposer extends StatelessWidget {
     this.busy = false,
     this.reading = false,
     this.enabled = true,
+    this.voiceEnabled,
+    this.createVoicePath,
+    this.onSendVoice,
   });
+
+  @override
+  State<NearbyComposer> createState() => _NearbyComposerState();
+}
+
+class _NearbyComposerState extends State<NearbyComposer>
+    with WidgetsBindingObserver {
+  static const int _maxVoiceMs = 60 * 1000;
+  static const int _minVoiceMs = 1000;
+  static const double _cancelDistance = 56;
+
+  NearbyVoiceRecorder? _recorder;
+  bool _voiceMode = false;
+  bool _starting = false;
+  bool _recording = false;
+  bool _pressing = false;
+  bool _finishing = false;
+  bool _willCancel = false;
+  String? _voicePath;
+  DateTime? _startedAt;
+  Timer? _voiceTimer;
+  int _elapsedSeconds = 0;
+  int? _activePointer;
+  double _downY = 0;
+
+  bool get _voiceVisible =>
+      (widget.voiceEnabled ?? AppPlatform.isMobile) &&
+      widget.createVoicePath != null &&
+      widget.onSendVoice != null;
+
+  bool get _voiceBusy => _starting || _recording || _pressing;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.paused &&
+        state != AppLifecycleState.detached) {
+      return;
+    }
+    // 切后台/锁屏时不能继续录音：按取消处理，删除本次临时文件。
+    if (_recording) {
+      unawaited(_finishVoice(forceCancel: true));
+    } else if (_starting || _pressing) {
+      _pressing = false;
+      _activePointer = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _voiceTimer?.cancel();
+    final path = _voicePath;
+    final recorder = _recorder;
+    _recorder = null;
+    if (recorder != null) {
+      unawaited(_disposeRecorder(recorder));
+    }
+    if (path != null) unawaited(_deleteFile(path));
+    super.dispose();
+  }
+
+  Future<void> _disposeRecorder(NearbyVoiceRecorder recorder) async {
+    try {
+      await recorder.cancel();
+    } catch (_) {}
+    try {
+      await recorder.dispose();
+    } catch (_) {}
+  }
+
+  Future<void> _deleteFile(String path) async {
+    try {
+      final f = File(path);
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
+  }
+
+  void _showVoiceMessage(String message) {
+    if (!mounted) return;
+    showAppSnack(context, message);
+  }
+
+  void _toggleVoiceMode() {
+    if (!_voiceVisible || _voiceBusy || _finishing) return;
+    FocusScope.of(context).unfocus();
+    unawaited(NearbyVoicePlayer.instance.stop());
+    setState(() => _voiceMode = !_voiceMode);
+  }
+
+  void _onVoiceDown(PointerDownEvent event) {
+    if (!widget.enabled || widget.busy || _voiceBusy || _finishing) return;
+    if (_activePointer != null) return;
+    _activePointer = event.pointer;
+    _downY = event.position.dy;
+    _pressing = true;
+    _willCancel = false;
+    _elapsedSeconds = 0;
+    setState(() {});
+    unawaited(NearbyVoicePlayer.instance.stop());
+    unawaited(_startVoice());
+  }
+
+  void _onVoiceMove(PointerMoveEvent event) {
+    if (event.pointer != _activePointer || !_pressing || !_recording) return;
+    final cancel = event.position.dy < _downY - _cancelDistance;
+    if (cancel != _willCancel) {
+      setState(() => _willCancel = cancel);
+    }
+  }
+
+  void _onVoiceUp(PointerUpEvent event) {
+    if (event.pointer != _activePointer) return;
+    _pressing = false;
+    if (_starting || !_recording) return;
+    unawaited(_finishVoice());
+  }
+
+  void _onVoiceCancel(PointerCancelEvent event) {
+    if (event.pointer != _activePointer) return;
+    _pressing = false;
+    if (_starting) return;
+    if (_recording) unawaited(_finishVoice(forceCancel: true));
+  }
+
+  Future<void> _startVoice() async {
+    if (_starting || _recording || _finishing) return;
+    NearbyVoiceRecorder? recorder;
+    String? path;
+    setState(() => _starting = true);
+    try {
+      recorder = _recorder ??= NearbyVoiceRecorder();
+      final granted = await recorder.hasPermission();
+      if (!mounted || !_pressing) {
+        _abortPreparing();
+        return;
+      }
+      if (!granted) {
+        _abortPreparing();
+        _showVoiceMessage(tr('nearby.voice_permission_denied'));
+        return;
+      }
+      path = await widget.createVoicePath!();
+      if (!mounted || !_pressing) {
+        await _deleteFile(path);
+        _abortPreparing();
+        return;
+      }
+      await recorder.start(path);
+      if (!mounted || !_pressing) {
+        await recorder.cancel();
+        await _deleteFile(path);
+        _abortPreparing();
+        return;
+      }
+      _voicePath = path;
+      _startedAt = DateTime.now();
+      _starting = false;
+      _recording = true;
+      _voiceTimer?.cancel();
+      _voiceTimer = Timer.periodic(
+        const Duration(milliseconds: 100),
+        (_) => _onVoiceTick(),
+      );
+      if (mounted) setState(() {});
+    } catch (_) {
+      if (recorder != null) {
+        try {
+          await recorder.cancel();
+        } catch (_) {}
+      }
+      if (path != null) await _deleteFile(path);
+      _abortPreparing();
+      _showVoiceMessage(tr('nearby.voice_record_failed'));
+    }
+  }
+
+  void _abortPreparing() {
+    if (!mounted) return;
+    setState(() {
+      _starting = false;
+      _recording = false;
+      _pressing = false;
+      _willCancel = false;
+      _activePointer = null;
+      _voicePath = null;
+      _startedAt = null;
+      _elapsedSeconds = 0;
+    });
+  }
+
+  void _onVoiceTick() {
+    final start = _startedAt;
+    if (!_recording || start == null) return;
+    final ms = DateTime.now().difference(start).inMilliseconds;
+    if (ms >= _maxVoiceMs) {
+      unawaited(_finishVoice());
+      return;
+    }
+    final sec = math.max(1, ms ~/ 1000);
+    if (sec != _elapsedSeconds && mounted) {
+      setState(() => _elapsedSeconds = sec);
+    }
+  }
+
+  Future<void> _finishVoice({bool forceCancel = false}) async {
+    if (!_recording) return;
+    final path = _voicePath;
+    final start = _startedAt;
+    final cancel = forceCancel || _willCancel;
+    _recording = false;
+    _finishing = true;
+    _voiceTimer?.cancel();
+    _voiceTimer = null;
+    final elapsed = start == null
+        ? 0
+        : DateTime.now().difference(start).inMilliseconds;
+    final durationMs = elapsed.clamp(1, _maxVoiceMs);
+    _activePointer = null;
+    _pressing = false;
+    _willCancel = false;
+    _voicePath = null;
+    _startedAt = null;
+    if (mounted) {
+      setState(() {
+        _starting = false;
+        _elapsedSeconds = 0;
+      });
+    }
+
+    try {
+      final recorder = _recorder;
+      String? savedPath;
+      if (recorder != null) {
+        try {
+          if (cancel) {
+            await recorder.cancel();
+          } else {
+            savedPath = await recorder.stop();
+          }
+        } catch (_) {
+          savedPath = null;
+        }
+      }
+
+      if (cancel) {
+        if (path != null) await _deleteFile(path);
+        return;
+      }
+      if (elapsed < _minVoiceMs) {
+        if (path != null) await _deleteFile(path);
+        if (savedPath != null && savedPath != path) {
+          await _deleteFile(savedPath);
+        }
+        _showVoiceMessage(tr('nearby.voice_too_short'));
+        return;
+      }
+      if (savedPath == null || savedPath.isEmpty) {
+        if (path != null) await _deleteFile(path);
+        _showVoiceMessage(tr('nearby.voice_record_failed'));
+        return;
+      }
+      widget.onSendVoice?.call(savedPath, durationMs);
+    } finally {
+      _finishing = false;
+    }
+  }
+
+  Widget _buildVoiceHint(AppColors colors) {
+    if (!_recording) return const SizedBox.shrink();
+    final canceling = _willCancel;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(
+        canceling
+            ? tr('nearby.voice_release_cancel')
+            : tr('nearby.voice_slide_to_cancel'),
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 11.5,
+          color: canceling ? colors.danger : colors.muted,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVoiceHoldButton(AppColors colors) {
+    final enabled = widget.enabled && !widget.busy;
+    final canceling = _recording && _willCancel;
+    final String label;
+    if (_starting) {
+      label = tr('nearby.voice_starting');
+    } else if (_recording) {
+      label = canceling
+          ? tr('nearby.voice_release_cancel')
+          : trf('nearby.voice_release_to_send', ['$_elapsedSeconds']);
+    } else {
+      label = tr('nearby.voice_hold_to_talk');
+    }
+    final Color bg;
+    if (!enabled) {
+      bg = colors.panel;
+    } else if (canceling) {
+      bg = colors.danger;
+    } else if (_recording) {
+      bg = colors.accent;
+    } else {
+      bg = colors.panel;
+    }
+    final fg = !enabled
+        ? colors.faint
+        : (canceling || _recording)
+        ? Colors.white
+        : colors.text;
+    final IconData icon;
+    if (_recording) {
+      icon = canceling ? Icons.cancel_outlined : Icons.mic;
+    } else {
+      icon = Icons.mic_none_rounded;
+    }
+    return Listener(
+      key: const ValueKey('nearby-voice-hold'),
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: enabled ? _onVoiceDown : null,
+      onPointerMove: _onVoiceMove,
+      onPointerUp: _onVoiceUp,
+      onPointerCancel: _onVoiceCancel,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 100),
+        height: 38,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(19),
+          border: Border.all(
+            color: (_recording && enabled) ? bg : colors.border,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 18, color: fg),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: fg,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = appColors(context);
+    final enabled = widget.enabled;
+    final showVoiceMode = _voiceVisible && _voiceMode;
     final input = TextField(
-      controller: controller,
+      controller: widget.controller,
       enabled: enabled,
       minLines: 1,
       maxLines: 4,
@@ -1257,21 +1830,21 @@ class NearbyComposer extends StatelessWidget {
             : tr('nearby.composer_disconnected'),
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 10,
+          horizontal: 12,
+          vertical: 8,
         ),
         filled: true,
         fillColor: colors.panel,
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(19),
           borderSide: BorderSide(color: colors.border),
         ),
         disabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(19),
           borderSide: BorderSide(color: colors.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(19),
           borderSide: BorderSide(color: colors.accent),
         ),
       ),
@@ -1279,16 +1852,89 @@ class NearbyComposer extends StatelessWidget {
     void sendOnEnter() {
       if (!enabled) return;
       // 输入法组词时回车用于确认候选，不发送。
-      final composing = controller.value.composing;
+      final composing = widget.controller.value.composing;
       if (composing.isValid && !composing.isCollapsed) return;
-      if (controller.text.trim().isEmpty) return;
-      onSend();
+      if (widget.controller.text.trim().isEmpty) return;
+      widget.onSend();
+    }
+
+    final attachButton = _ComposerIconButton(
+      tooltip: tr('nearby.send_file_or_image'),
+      icon: Icons.add_rounded,
+      busy: widget.busy,
+      onPressed: (widget.busy || !enabled || _voiceBusy) ? null : widget.onPick,
+    );
+
+    final Widget composerRow;
+    if (showVoiceMode) {
+      composerRow = Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          _ComposerIconButton(
+            tooltip: tr('nearby.voice_switch_to_text'),
+            icon: Icons.keyboard_alt_outlined,
+            onPressed: (_voiceBusy || _finishing) ? null : _toggleVoiceMode,
+          ),
+          const SizedBox(width: 4),
+          Expanded(child: _buildVoiceHoldButton(colors)),
+          const SizedBox(width: 4),
+          attachButton,
+        ],
+      );
+    } else {
+      // 与微信一致：移动端语音/键盘切换在最左，附件在输入框右侧；
+      // 桌面端没有语音入口，保持原有“附件在左”的布局。
+      final voiceToggle = _voiceVisible
+          ? _ComposerIconButton(
+              tooltip: tr('nearby.voice_switch_to_voice'),
+              icon: Icons.mic_none_rounded,
+              onPressed: (enabled && !_voiceBusy) ? _toggleVoiceMode : null,
+            )
+          : null;
+      composerRow = Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (voiceToggle != null) voiceToggle else attachButton,
+          const SizedBox(width: 4),
+          Expanded(
+            // 桌面端 Enter 发送、Shift+Enter 换行；移动端回车换行。
+            child: AppPlatform.isDesktop
+                ? CallbackShortcuts(
+                    bindings: {
+                      const SingleActivator(LogicalKeyboardKey.enter):
+                          sendOnEnter,
+                      const SingleActivator(LogicalKeyboardKey.numpadEnter):
+                          sendOnEnter,
+                    },
+                    child: input,
+                  )
+                : input,
+          ),
+          if (voiceToggle != null) ...[
+            const SizedBox(width: 4),
+            attachButton,
+          ],
+          const SizedBox(width: 4),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: widget.controller,
+            builder: (context, value, _) {
+              final canSend = enabled && value.text.trim().isNotEmpty;
+              return _ComposerIconButton(
+                tooltip: tr('ui.send'),
+                icon: Icons.arrow_upward_rounded,
+                primary: true,
+                onPressed: canSend ? widget.onSend : null,
+              );
+            },
+          ),
+        ],
+      );
     }
 
     return SafeArea(
       top: false,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
         decoration: BoxDecoration(
           color: colors.background,
           border: Border(top: BorderSide(color: colors.border)),
@@ -1297,7 +1943,7 @@ class NearbyComposer extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (reading)
+            if (widget.reading)
               Padding(
                 padding: const EdgeInsets.only(left: 6, bottom: 6),
                 child: Row(
@@ -1318,57 +1964,8 @@ class NearbyComposer extends StatelessWidget {
                   ],
                 ),
               ),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                IconButton(
-                  tooltip: tr('nearby.send_file_or_image'),
-                  onPressed: (busy || !enabled) ? null : onPick,
-                  icon: busy
-                      ? SizedBox(
-                          key: const ValueKey('nearby-attach-busy'),
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: colors.accent,
-                          ),
-                        )
-                      : Icon(
-                          Icons.add_circle_outline,
-                          color: enabled ? colors.accent : colors.faint,
-                        ),
-                ),
-                Expanded(
-                  // 桌面端 Enter 发送、Shift+Enter 换行；移动端回车换行。
-                  child: AppPlatform.isDesktop
-                      ? CallbackShortcuts(
-                          bindings: {
-                            const SingleActivator(LogicalKeyboardKey.enter):
-                                sendOnEnter,
-                            const SingleActivator(
-                              LogicalKeyboardKey.numpadEnter,
-                            ):
-                                sendOnEnter,
-                          },
-                          child: input,
-                        )
-                      : input,
-                ),
-                const SizedBox(width: 6),
-                ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: controller,
-                  builder: (context, value, _) {
-                    final canSend =
-                        enabled && value.text.trim().isNotEmpty;
-                    return IconButton.filled(
-                      onPressed: canSend ? onSend : null,
-                      icon: const Icon(Icons.arrow_upward, size: 20),
-                    );
-                  },
-                ),
-              ],
-            ),
+            _buildVoiceHint(colors),
+            composerRow,
           ],
         ),
       ),

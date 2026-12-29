@@ -3,11 +3,13 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  audioplayers_windows
   connectivity_plus
   desktop_drop
   file_selector_windows
   gal
   pasteboard
+  record_windows
   screen_retriever_windows
   share_plus
   url_launcher_windows

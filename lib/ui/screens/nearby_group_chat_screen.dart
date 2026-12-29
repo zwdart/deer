@@ -7,6 +7,7 @@ import '../../core/helpers.dart';
 import '../../core/i18n.dart';
 import '../../nearby/nearby_controller.dart';
 import '../../nearby/nearby_models.dart';
+import '../../services/nearby_voice.dart';
 import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
 import '../theme.dart';
@@ -31,6 +32,7 @@ class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
 
   @override
   void dispose() {
+    unawaited(NearbyVoicePlayer.instance.stop());
     _input.dispose();
     super.dispose();
   }
@@ -249,6 +251,10 @@ class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
               reading: _readingFile,
               onPick: () => _pickAttachments(c),
               onSend: () => _sendText(c),
+              createVoicePath: c.newVoiceRecordingPath,
+              onSendVoice: (path, durationMs) {
+                unawaited(c.sendGroupVoice(widget.groupId, path, durationMs));
+              },
             ),
           ],
         ),

@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/paths.dart';
 import '../services/mobile_bridge.dart';
+import '../services/nearby_voice.dart';
 import 'nearby_discovery.dart';
 import 'nearby_models.dart';
 import 'nearby_protocol.dart';
@@ -930,9 +931,7 @@ class NearbyController extends ChangeNotifier {
     list.add(msg);
     final d = _devices[msg.peerId];
     if (d != null) {
-      d.lastMessage = msg.kind == NearbyMessageKind.text
-          ? msg.text
-          : '[文件] ${msg.fileName}';
+      d.lastMessage = _summaryOf(msg);
       d.lastMessageAt = DateTime.fromMillisecondsSinceEpoch(msg.ts);
     }
   }
@@ -1023,6 +1022,95 @@ class NearbyController extends ChangeNotifier {
     return count;
   }
 
+  /// 为一次语音录制分配托管目录内的文件路径；取消录制时由调用方删除。
+  Future<String> newVoiceRecordingPath() async {
+    final dir = Directory(_managedOutgoingDir);
+    await dir.create(recursive: true);
+    return p.join(dir.path, '${_newId('voice')}.m4a');
+  }
+
+  Future<bool> sendVoice(String peerId, String path, int voiceMs) async {
+    if (voiceMs <= 0) return false;
+    final msg = await _buildVoiceMessage(
+      id: _newId('v'),
+      peerId: peerId,
+      path: path,
+      voiceMs: voiceMs,
+    );
+    if (msg == null) return false;
+    _appendMessage(msg);
+    _notify();
+    return _deliverFile(msg);
+  }
+
+  Future<bool> sendGroupVoice(String groupId, String path, int voiceMs) async {
+    final group = _groups[groupId];
+    if (group == null || voiceMs <= 0) return false;
+    final msg = await _buildVoiceMessage(
+      id: _newId('v'),
+      peerId: groupId,
+      path: path,
+      voiceMs: voiceMs,
+      senderId: selfId,
+      senderName: deviceName(),
+    );
+    if (msg == null) return false;
+    if (group.members.isEmpty) {
+      msg.status = NearbyMessageStatus.sent;
+    } else {
+      for (final m in group.members) {
+        msg.groupDelivery[m.id] = NearbyMessageStatus.sending;
+      }
+      _groupProgress[msg.id] = {for (final m in group.members) m.id: 0};
+    }
+    _appendGroupMessage(groupId, msg);
+    _storeGroupMessages(groupId);
+    _saveGroups();
+    _notify();
+    if (group.members.isEmpty) return true;
+    await Future.wait([
+      for (final m in group.members)
+        _deliverGroupFileToMember(msg, group, m),
+    ]);
+    return msg.status == NearbyMessageStatus.sent;
+  }
+
+  Future<NearbyMessage?> _buildVoiceMessage({
+    required String id,
+    required String peerId,
+    required String path,
+    required int voiceMs,
+    String senderId = '',
+    String senderName = '',
+  }) async {
+    final storedPath = await _adoptOwnedFile(path);
+    File file;
+    int size;
+    try {
+      file = File(storedPath);
+      if (!await file.exists()) return null;
+      size = await file.length();
+    } catch (_) {
+      return null;
+    }
+    final name = safeFileName(p.basename(storedPath));
+    return NearbyMessage(
+      id: id,
+      peerId: peerId,
+      mine: true,
+      kind: NearbyMessageKind.file,
+      fileName: name,
+      fileSize: size,
+      filePath: storedPath,
+      mime: lookupMimeType(name) ?? 'audio/mp4',
+      voiceMs: voiceMs,
+      senderId: senderId,
+      senderName: senderName,
+      status: NearbyMessageStatus.sending,
+      ts: DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
   Future<bool> _deliverFile(NearbyMessage msg) async {
     final pc = await _ensureConn(msg.peerId);
     if (pc == null) {
@@ -1040,6 +1128,7 @@ class NearbyController extends ChangeNotifier {
         'name': msg.fileName,
         'size': msg.fileSize,
         'mime': msg.mime,
+        if (msg.isVoice) 'voiceMs': msg.voiceMs,
       });
       raf = await File(msg.filePath).open();
       final meter = NearbyTransferMeter();
@@ -1188,12 +1277,17 @@ class NearbyController extends ChangeNotifier {
     _storeGroupMessages(groupId);
     _saveGroups();
     _notify();
+    unawaited(NearbyVoicePlayer.instance.stop());
     _cleanupFilesAfterRemoval(old ?? const <NearbyMessage>[]);
   }
 
-  String _groupSummary(NearbyMessage msg) => msg.kind == NearbyMessageKind.text
-      ? msg.text
-      : '[文件] ${msg.fileName}';
+  String _summaryOf(NearbyMessage msg) {
+    if (msg.isVoice) return '[语音]';
+    if (msg.kind == NearbyMessageKind.text) return msg.text;
+    return '[文件] ${msg.fileName}';
+  }
+
+  String _groupSummary(NearbyMessage msg) => _summaryOf(msg);
 
   void _appendGroupMessage(String groupId, NearbyMessage msg) {
     final list = _groupMessages.putIfAbsent(groupId, () => []);
@@ -1631,6 +1725,7 @@ class NearbyController extends ChangeNotifier {
         'name': msg.fileName,
         'size': msg.fileSize,
         'mime': msg.mime,
+        if (msg.isVoice) 'voiceMs': msg.voiceMs,
         ..._groupHeaderFields(group),
       });
       raf = await File(msg.filePath).open();
@@ -2009,6 +2104,8 @@ class NearbyController extends ChangeNotifier {
         final name = safeFileName(h['name']?.toString() ?? '');
         final size = _asInt(h['size']) ?? 0;
         final mime = h['mime']?.toString() ?? '';
+        final rawVoiceMs = _asInt(h['voiceMs']) ?? 0;
+        final voiceMs = rawVoiceMs > 0 ? rawVoiceMs : 0;
         final gid = h['gid']?.toString() ?? '';
         if (id.isEmpty || name.isEmpty || size < 0) break;
         if (gid.isNotEmpty) {
@@ -2045,6 +2142,7 @@ class NearbyController extends ChangeNotifier {
             mime: mime.isEmpty
                 ? (lookupMimeType(name) ?? 'application/octet-stream')
                 : mime,
+            voiceMs: voiceMs,
             senderId: peerId,
             senderName: senderName,
             status: NearbyMessageStatus.sending,
@@ -2084,6 +2182,7 @@ class NearbyController extends ChangeNotifier {
           mime: mime.isEmpty
               ? (lookupMimeType(name) ?? 'application/octet-stream')
               : mime,
+          voiceMs: voiceMs,
           status: NearbyMessageStatus.sending,
           ts: DateTime.now().millisecondsSinceEpoch,
         );
@@ -2542,6 +2641,7 @@ class NearbyController extends ChangeNotifier {
     _storeMessages(peerId);
     _saveDevices();
     _notify();
+    unawaited(NearbyVoicePlayer.instance.stop());
     _cleanupFilesAfterRemoval(old ?? const <NearbyMessage>[]);
   }
 
@@ -2615,6 +2715,16 @@ class NearbyController extends ChangeNotifier {
       return true;
     }
     final path = message.filePath;
+    if (message.isVoice) {
+      if (toGroup) {
+        if (!_groups.containsKey(groupId)) return false;
+        unawaited(sendGroupVoice(groupId, path, message.voiceMs));
+      } else {
+        if (!_devices.containsKey(peerId)) return false;
+        unawaited(sendVoice(peerId, path, message.voiceMs));
+      }
+      return true;
+    }
     if (toGroup) {
       if (!_groups.containsKey(groupId)) return false;
       unawaited(sendGroupFiles(groupId, [path]));

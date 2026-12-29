@@ -961,7 +961,7 @@ void main() {
       final field = tester.widget<TextField>(find.byType(TextField));
       expect(field.enabled, isFalse);
       final attach = tester.widget<IconButton>(
-        find.widgetWithIcon(IconButton, Icons.add_circle_outline),
+        find.widgetWithIcon(IconButton, Icons.add_rounded),
       );
       expect(attach.onPressed, isNull);
     });
@@ -1039,7 +1039,7 @@ void main() {
 
       await tester.enterText(find.byType(TextField), '给自己');
       await tester.pump();
-      await tester.tap(find.byIcon(Icons.arrow_upward));
+      await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
       await tester.pump();
       expect(controller.groupSentTexts, ['给自己']);
       expect(find.text('给自己'), findsOneWidget);
@@ -2015,7 +2015,7 @@ void main() {
       // 输入并发送文字。
       await tester.enterText(find.byType(TextField), '你好');
       await tester.pump();
-      await tester.tap(find.byIcon(Icons.arrow_upward));
+      await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
       await tester.pump();
       expect(controller.sentTexts, ['你好']);
       expect(find.text('你好'), findsOneWidget);
@@ -2058,7 +2058,7 @@ void main() {
       expect(controller.connectCalls, 0);
       expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
       final attach = tester.widget<IconButton>(
-        find.widgetWithIcon(IconButton, Icons.add_circle_outline),
+        find.widgetWithIcon(IconButton, Icons.add_rounded),
       );
       expect(attach.onPressed, isNull);
 
@@ -2071,7 +2071,7 @@ void main() {
 
       await tester.enterText(find.byType(TextField), '重新连上');
       await tester.pump();
-      await tester.tap(find.byIcon(Icons.arrow_upward));
+      await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
       await tester.pump();
       expect(controller.sentTexts, ['重新连上']);
     });

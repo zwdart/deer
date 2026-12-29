@@ -218,6 +218,9 @@ class NearbyMessage {
   int transferredBytes;
   String filePath;
   String mime;
+
+  /// 语音时长（毫秒）；大于 0 表示这是一条语音消息，复用文件字段与传输通道。
+  int voiceMs;
   NearbyMessageStatus status;
   final int ts;
 
@@ -239,6 +242,7 @@ class NearbyMessage {
     this.transferredBytes = 0,
     this.filePath = '',
     this.mime = '',
+    this.voiceMs = 0,
     this.status = NearbyMessageStatus.sending,
     required this.ts,
     this.senderId = '',
@@ -253,6 +257,8 @@ class NearbyMessage {
 
   bool get isImage => mime.toLowerCase().startsWith('image/');
 
+  bool get isVoice => voiceMs > 0;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'peerId': peerId,
@@ -263,6 +269,7 @@ class NearbyMessage {
         'fileSize': fileSize,
         'filePath': filePath,
         'mime': mime,
+        if (voiceMs > 0) 'voiceMs': voiceMs,
         'status': status.name,
         'ts': ts,
         if (senderId.isNotEmpty) 'senderId': senderId,
@@ -289,6 +296,7 @@ class NearbyMessage {
     }
 
     final delivery = <String, NearbyMessageStatus>{};
+    final rawVoiceMs = int.tryParse('${m['voiceMs']}') ?? 0;
     final rawDelivery = m['groupDelivery'];
     if (rawDelivery is Map) {
       for (final entry in rawDelivery.entries) {
@@ -308,6 +316,7 @@ class NearbyMessage {
       transferredBytes: int.tryParse('${m['fileSize']}') ?? 0,
       filePath: m['filePath']?.toString() ?? '',
       mime: m['mime']?.toString() ?? '',
+      voiceMs: rawVoiceMs > 0 ? rawVoiceMs : 0,
       status: parseStatus(m['status']?.toString()),
       ts: int.tryParse('${m['ts']}') ?? 0,
       senderId: m['senderId']?.toString() ?? '',
