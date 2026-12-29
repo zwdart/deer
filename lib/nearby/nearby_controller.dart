@@ -641,8 +641,16 @@ class NearbyController extends ChangeNotifier {
       }
       if (requestedPeerId != null && requestedPeerId != pc.peerId) {
         final old = _devices[requestedPeerId];
-        if (old != null && old.ephemeral) {
-          _devices.remove(requestedPeerId);
+        if (old != null) {
+          if (old.ephemeral) {
+            _devices.remove(requestedPeerId);
+          } else if (old.link == NearbyLink.connecting) {
+            // 对端设备 id 已变化（如重装、清除数据），旧记录不能停在“连接中”，
+            // 否则界面点击会被当成正在连接而无法重试。
+            old.link = NearbyLink.disconnected;
+          }
+          _saveDevices();
+          _notify();
         }
       }
       unawaited(_readLoop(pc));
@@ -717,6 +725,8 @@ class NearbyController extends ChangeNotifier {
   }
 
   void _onConnClosed(_PeerConn pc) {
+    // 读端已结束，写端也一并关闭，避免发送方继续往失效连接写数据。
+    unawaited(pc.conn.close());
     for (final c in pc.conn.pendingAcks.values) {
       if (!c.isCompleted) c.completeError(const SocketException('连接已关闭'));
     }
@@ -1123,6 +1133,8 @@ class NearbyController extends ChangeNotifier {
     }
     RandomAccessFile? raf;
     try {
+      // 先打开文件再发 file-meta：文件不存在或不可读时不会让接收端开始接收。
+      raf = await File(msg.filePath).open();
       await pc.conn.sendFrame({
         't': 'file-meta',
         'id': msg.id,
@@ -1131,13 +1143,15 @@ class NearbyController extends ChangeNotifier {
         'mime': msg.mime,
         if (msg.isVoice) 'voiceMs': msg.voiceMs,
       });
-      raf = await File(msg.filePath).open();
       final meter = NearbyTransferMeter();
       _transferMeters[msg.id] = meter;
       var sent = 0;
       var lastNotify = DateTime.now();
-      while (true) {
-        final chunk = await raf.read(nearbyChunkSize);
+      while (sent < msg.fileSize) {
+        final remain = msg.fileSize - sent;
+        final chunk = await raf.read(
+          remain < nearbyChunkSize ? remain : nearbyChunkSize,
+        );
         if (chunk.isEmpty) break;
         await pc.conn.sendFrame(
           {'t': 'file-chunk', 'id': msg.id},
@@ -1153,6 +1167,9 @@ class NearbyController extends ChangeNotifier {
           _notify();
         }
       }
+      if (sent != msg.fileSize) {
+        throw StateError('file size mismatch');
+      }
       await pc.conn.sendFrame({'t': 'file-done', 'id': msg.id});
       msg.transferredBytes = msg.fileSize;
       msg.status = NearbyMessageStatus.sent;
@@ -1161,6 +1178,14 @@ class NearbyController extends ChangeNotifier {
       _notify();
       return true;
     } catch (_) {
+      // 通知接收端中止，避免对端一直停在“接收中”。
+      if (!pc.conn.closed) {
+        unawaited(
+          pc.conn
+              .sendFrame({'t': 'file-abort', 'id': msg.id})
+              .catchError((_) {}),
+        );
+      }
       msg.status = NearbyMessageStatus.failed;
       _saveDevices();
       _storeMessages(msg.peerId);
@@ -1261,6 +1286,7 @@ class NearbyController extends ChangeNotifier {
     unawaited(_store.deleteGroupMessages(groupId));
     _saveGroups();
     _notify();
+    unawaited(NearbyVoicePlayer.instance.stop());
     _cleanupFilesAfterRemoval(messages ?? const <NearbyMessage>[]);
   }
 
@@ -1737,6 +1763,7 @@ class NearbyController extends ChangeNotifier {
     }
     RandomAccessFile? raf;
     try {
+      raf = await File(msg.filePath).open();
       await pc.conn.sendFrame({
         't': 'file-meta',
         'id': msg.id,
@@ -1746,7 +1773,6 @@ class NearbyController extends ChangeNotifier {
         if (msg.isVoice) 'voiceMs': msg.voiceMs,
         ..._groupHeaderFields(group),
       });
-      raf = await File(msg.filePath).open();
       final progress = _groupProgress.putIfAbsent(
         msg.id,
         () => {for (final m in group.members) m.id: 0},
@@ -1754,8 +1780,11 @@ class NearbyController extends ChangeNotifier {
       progress[member.id] = 0;
       var sent = 0;
       var lastNotify = DateTime.now();
-      while (true) {
-        final chunk = await raf.read(nearbyChunkSize);
+      while (sent < msg.fileSize) {
+        final remain = msg.fileSize - sent;
+        final chunk = await raf.read(
+          remain < nearbyChunkSize ? remain : nearbyChunkSize,
+        );
         if (chunk.isEmpty) break;
         await pc.conn.sendFrame(
           {'t': 'file-chunk', 'id': msg.id, 'gid': group.id},
@@ -1771,6 +1800,9 @@ class NearbyController extends ChangeNotifier {
           _notify();
         }
       }
+      if (sent != msg.fileSize) {
+        throw StateError('file size mismatch');
+      }
       await pc.conn.sendFrame({
         't': 'file-done',
         'id': msg.id,
@@ -1785,6 +1817,17 @@ class NearbyController extends ChangeNotifier {
         NearbyMessageStatus.sent,
       );
     } catch (_) {
+      if (!pc.conn.closed) {
+        unawaited(
+          pc.conn
+              .sendFrame({
+                't': 'file-abort',
+                'id': msg.id,
+                'gid': group.id,
+              })
+              .catchError((_) {}),
+        );
+      }
       _setGroupMemberStatus(
         group.id,
         msg,
@@ -2221,6 +2264,13 @@ class NearbyController extends ChangeNotifier {
           await _abortIncoming(inc);
         }
         break;
+      case 'file-abort':
+        final id = h['id']?.toString() ?? '';
+        final gid = h['gid']?.toString() ?? '';
+        final key = _incomingKey(id, gid: gid, senderId: peerId);
+        final inc = _incoming.remove(key);
+        if (inc != null) await _abortIncoming(inc);
+        break;
     }
   }
 
@@ -2345,8 +2395,9 @@ class NearbyController extends ChangeNotifier {
       _storeMessages(inc.msg.peerId);
     }
     _notify();
-    // 手机端把收到的文件另存到公共 Download/deer，文件管理器里能直接找到。
-    if (Platform.isAndroid) {
+    // 手机端把收到的文件另存到公共 Download/deer，文件管理器里能直接找到；
+    // 语音是应用内播放的临时内容，不往公共目录写。
+    if (Platform.isAndroid && !inc.msg.isVoice) {
       unawaited(
         MobileBridge.saveToPublicDownloads(
           inc.msg.filePath,

@@ -103,6 +103,24 @@ void main() {
       expect(parseNearbyTarget('https://example.com'), isNull);
       expect(parseNearbyTarget(''), isNull);
     });
+
+    test('畸形百分号编码不会抛异常', () {
+      expect(
+        () => parseNearbyTarget('deer://nearby?ip=%E4%ZZ'),
+        returnsNormally,
+      );
+      expect(parseNearbyTarget('deer://nearby?ip=%E4%ZZ'), isNull);
+      expect(() => parseNearbyTarget('deer://nearby?ip=%'), returnsNormally);
+      expect(parseNearbyTarget('deer://nearby?ip=%'), isNull);
+      expect(
+        () => parseNearbyTarget('deer://nearby?ip=192.168.1.2&port=%ZZ'),
+        returnsNormally,
+      );
+      expect(
+        () => parseNearbyTarget('deer://nearby?gid=%E4%'),
+        returnsNormally,
+      );
+    });
   });
 
   group('连接与收发', () {
@@ -211,6 +229,57 @@ void main() {
       try {
         await bDir.delete(recursive: true);
       } catch (_) {}
+    });
+
+    test('对端设备 id 变化后旧记录不留在连接中，可再次发起连接', () async {
+      final a = await make('A');
+      final b1Dir = await Directory.systemTemp.createTemp('deer-nearby-b1-');
+      final b2Dir = await Directory.systemTemp.createTemp('deer-nearby-b2-');
+      addTearDown(() async {
+        for (final d in [b1Dir, b2Dir]) {
+          try {
+            await d.delete(recursive: true);
+          } catch (_) {}
+        }
+      });
+      final b1 = NearbyController(
+        AppPaths()..dataDir = b1Dir.path,
+        deviceName: () => 'B',
+        preferredPort: 0,
+      );
+      await b1.init();
+      final bPort = b1.port;
+      final oldId = b1.selfId;
+      expect(await a.connectAddress('127.0.0.1:$bPort'), oldId);
+      await _waitFor(() => a.device(oldId)?.isConnected ?? false);
+
+      b1.dispose();
+      await _waitFor(() => a.device(oldId)?.isConnected == false);
+
+      // 同端口换了一个新设备 id（模拟对方重装或清除数据）。
+      final b2 = NearbyController(
+        AppPaths()..dataDir = b2Dir.path,
+        deviceName: () => 'B',
+        preferredPort: bPort,
+      );
+      await b2.init();
+      addTearDown(b2.dispose);
+      expect(b2.selfId, isNot(oldId));
+
+      // 用带旧 id 的二维码去连，握手实际返回新 id。
+      final raw = nearbyQrPayload(
+        ip: '127.0.0.1',
+        port: bPort,
+        id: oldId,
+        name: 'B',
+        platform: 'linux',
+      );
+      expect(await a.connectAddress(raw), b2.selfId);
+      final old = a.device(oldId);
+      expect(old, isNotNull);
+      expect(old!.isConnecting, isFalse);
+      expect(old.link, NearbyLink.disconnected);
+      expect(a.device(b2.selfId)!.isConnected, isTrue);
     });
   });
 
@@ -327,6 +396,65 @@ void main() {
       expect(
         b.messagesOf(a.selfId).where((m) => m.kind == NearbyMessageKind.file),
         hasLength(1),
+      );
+    });
+
+    test('重试时文件内容不足，接收端收到中止并标为失败，不会停在接收中', () async {
+      final a = await make('A');
+      final b = await make('B');
+      final peerId = await a.connectAddress('127.0.0.1:${b.port}');
+      expect(peerId, b.selfId);
+      await _waitFor(() => b.device(a.selfId)?.isConnected ?? false);
+
+      final srcDir = await Directory.systemTemp.createTemp(
+        'deer-nearby-abort-',
+      );
+      addTearDown(() => srcDir.delete(recursive: true));
+      final bytes = Uint8List(2 * 1024 * 1024);
+      final src = File('${srcDir.path}/shrink.bin');
+      await src.writeAsBytes(bytes, flush: true);
+
+      expect(await a.sendFiles(peerId!, [src.path]), 1);
+      await _waitFor(() => a.transferActive || b.transferActive);
+
+      // 断开连接让发送端进入失败态，并清掉接收端旧记录。
+      b.setAppForeground(false);
+      await _waitFor(
+        () => a.messagesOf(peerId).any(
+          (m) => m.kind == NearbyMessageKind.file &&
+              m.status == NearbyMessageStatus.failed,
+        ),
+        timeout: const Duration(seconds: 10),
+      );
+      final sentMsg = a
+          .messagesOf(peerId)
+          .firstWhere((m) => m.kind == NearbyMessageKind.file);
+      b.clearMessages(a.selfId);
+
+      // 把源文件截短再重试：发送端只能读出 3 字节，与声明的 fileSize 不符。
+      await src.writeAsBytes(const <int>[1, 2, 3], flush: true);
+      b.setAppForeground(true);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(await a.connectAddress('127.0.0.1:${b.port}'), b.selfId);
+      await _waitFor(() => b.device(a.selfId)?.isConnected ?? false);
+
+      expect(await a.retryMessage(peerId, sentMsg.id), isFalse);
+      await _waitFor(
+        () => b.messagesOf(a.selfId).any(
+          (m) => m.kind == NearbyMessageKind.file &&
+              m.status == NearbyMessageStatus.failed,
+        ),
+        timeout: const Duration(seconds: 10),
+      );
+      final got = b
+          .messagesOf(a.selfId)
+          .firstWhere((m) => m.kind == NearbyMessageKind.file);
+      expect(got.status, NearbyMessageStatus.failed);
+      expect(b.transferActive, isFalse);
+      expect(File(got.filePath).existsSync(), isFalse);
+      expect(
+        a.messagesOf(peerId).firstWhere((m) => m.id == sentMsg.id).status,
+        NearbyMessageStatus.failed,
       );
     });
   });

@@ -439,25 +439,30 @@ NearbyTarget? parseNearbyTarget(String raw) {
     if (uri == null || uri.scheme != 'deer' || uri.host != 'nearby') {
       return null;
     }
-    final ip = (uri.queryParameters['ip'] ?? '').trim();
-    final port =
-        int.tryParse((uri.queryParameters['port'] ?? '').trim()) ??
-        defaultNearbyPort;
-    if (!_validIpv4(ip) || !_validPort(port)) return null;
-    final id = (uri.queryParameters['id'] ?? '').trim();
-    final name = (uri.queryParameters['name'] ?? '').trim();
-    final platform = (uri.queryParameters['platform'] ?? '').trim();
-    final groupId = (uri.queryParameters['gid'] ?? '').trim();
-    final groupName = (uri.queryParameters['gname'] ?? '').trim();
-    return NearbyTarget(
-      ip,
-      port,
-      id: id.isEmpty ? null : id,
-      name: name.isEmpty ? null : name,
-      platform: platform.isEmpty ? null : platform,
-      groupId: groupId.isEmpty ? null : groupId,
-      groupName: groupName.isEmpty ? null : groupName,
-    );
+    try {
+      final ip = (uri.queryParameters['ip'] ?? '').trim();
+      final port =
+          int.tryParse((uri.queryParameters['port'] ?? '').trim()) ??
+          defaultNearbyPort;
+      if (!_validIpv4(ip) || !_validPort(port)) return null;
+      final id = (uri.queryParameters['id'] ?? '').trim();
+      final name = (uri.queryParameters['name'] ?? '').trim();
+      final platform = (uri.queryParameters['platform'] ?? '').trim();
+      final groupId = (uri.queryParameters['gid'] ?? '').trim();
+      final groupName = (uri.queryParameters['gname'] ?? '').trim();
+      return NearbyTarget(
+        ip,
+        port,
+        id: id.isEmpty ? null : id,
+        name: name.isEmpty ? null : name,
+        platform: platform.isEmpty ? null : platform,
+        groupId: groupId.isEmpty ? null : groupId,
+        groupName: groupName.isEmpty ? null : groupName,
+      );
+    } catch (_) {
+      // 非法百分号编码等畸形内容，解析失败按无效二维码处理。
+      return null;
+    }
   }
   final parts = s.split(':');
   if (parts.length > 2) return null;

@@ -91,8 +91,8 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName} now"; Flags: nowait postinstall skipifsilent
 
 [Code]
-; deer 是否仍在运行（包括隐藏到托盘的情况）。
-; 不用窗口类名判断：Flutter 桌面模板的窗口类名是通用的，容易误判其他应用。
+// deer 是否仍在运行（包括隐藏到托盘的情况）。
+// 不用窗口类名判断：Flutter 桌面模板的窗口类名是通用的，容易误判其他应用。
 function IsDeerRunning(): Boolean;
 var
   ResultCode: Integer;
@@ -106,7 +106,7 @@ begin
     (ResultCode = 0);
 end;
 
-; 仅在用户确认后调用。deer 隐藏到托盘时普通关闭会被转成继续隐藏，只能强制结束。
+// 仅在用户确认后调用。deer 隐藏到托盘时普通关闭会被转成继续隐藏，只能强制结束。
 function StopDeer(): Boolean;
 var
   ResultCode: Integer;
