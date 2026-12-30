@@ -1713,7 +1713,11 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  // 名称下方没有分类等副标题时，让名称与左侧图标垂直居中，
+                  // 避免顶部对齐时图标下方留白过多；有副标题时仍按顶部对齐。
+                  crossAxisAlignment: category.isEmpty
+                      ? CrossAxisAlignment.center
+                      : CrossAxisAlignment.start,
                   children: [
                     Container(
                       width: 48,
@@ -1736,6 +1740,7 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
                     const SizedBox(width: 13),
                     Expanded(
                       child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
@@ -1748,14 +1753,15 @@ class _FeedDetailsDialogState extends State<_FeedDetailsDialog> {
                               color: c.text,
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          if (widget.category.isNotEmpty)
+                          if (category.isNotEmpty) ...[
+                            const SizedBox(height: 4),
                             Text(
                               category,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: 12, color: c.faint),
                             ),
+                          ],
                         ],
                       ),
                     ),
