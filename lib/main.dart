@@ -32,6 +32,10 @@ Future<void> main() async {
     deviceName: () => controller.profile.name,
     preferredPort: controller.settings.nearbyPort,
     discoveryPort: controller.settings.nearbyDiscoveryPort,
+    enabled: controller.settings.nearbyEnabled,
+    onEnabledChanged: (enabled) async {
+      await controller.setSettings((s) => s.nearbyEnabled = enabled);
+    },
   );
   await nearby.init();
   // 解码后的位图内存 LRU：默认 1000 张/100MB，RSS 正文多图会挤掉聊天图片。

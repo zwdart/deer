@@ -27,11 +27,24 @@ class NearbyGroupChatScreen extends StatefulWidget {
 
 class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
   final TextEditingController _input = TextEditingController();
+  NearbyController? _nearby;
   bool _pickingAttachments = false;
   bool _readingFile = false;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nearby = context.read<NearbyController>();
+    if (_nearby != nearby) {
+      _nearby?.leaveNearby();
+      _nearby = nearby;
+      nearby.enterNearby();
+    }
+  }
+
+  @override
   void dispose() {
+    _nearby?.leaveNearby();
     unawaited(NearbyVoicePlayer.instance.stop());
     _input.dispose();
     super.dispose();
@@ -194,9 +207,14 @@ class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
         ),
       ),
       body: NearbyDropArea(
+        enabled: c.enabled,
         onSendPaths: (paths) => c.sendGroupFiles(widget.groupId, paths),
         child: Column(
           children: [
+            if (!c.enabled)
+              NearbyConnectionOffBar(
+                onEnable: () => unawaited(c.setEnabled(true)),
+              ),
             Expanded(
               child: messages.isEmpty
                   ? Center(
@@ -257,6 +275,7 @@ class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
             ),
             NearbyComposer(
               controller: _input,
+              enabled: c.enabled,
               busy: _pickingAttachments,
               reading: _readingFile,
               onPick: () => _pickAttachments(c),

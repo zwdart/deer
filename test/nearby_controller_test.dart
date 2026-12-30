@@ -1563,4 +1563,147 @@ void main() {
       await _waitFor(() => !File(sent.filePath).existsSync());
     });
   });
+
+  group('连接开关与重连', () {
+    test('关闭开关会回调、断连并拒绝连接，重新开启后恢复监听', () async {
+      final dir = await Directory.systemTemp.createTemp('deer-nearby-switch-');
+      addTearDown(() async {
+        try {
+          await dir.delete(recursive: true);
+        } catch (_) {}
+      });
+      final paths = AppPaths()..dataDir = dir.path;
+      final changes = <bool>[];
+      final a = NearbyController(
+        paths,
+        deviceName: () => 'A',
+        preferredPort: 0,
+        onEnabledChanged: changes.add,
+      );
+      await a.init();
+      addTearDown(a.dispose);
+      expect(a.enabled, isTrue);
+      expect(a.port, greaterThan(0));
+
+      final b = await make('B');
+      final peerId = (await a.connectAddress('127.0.0.1:${b.port}'))!;
+      expect(peerId, b.selfId);
+      await _waitFor(() => a.device(peerId)?.isConnected == true);
+
+      final oldPort = a.port;
+      await a.setEnabled(false);
+      expect(a.enabled, isFalse);
+      expect(changes, [false]);
+      expect(a.port, 0);
+      expect(a.device(peerId)?.isConnected, isFalse);
+      expect(await a.connectAddress('127.0.0.1:${b.port}'), isNull);
+      expect(await a.connectDevice(a.device(peerId)!), isNull);
+      // 监听已关闭，对端也连不上。
+      expect(await b.connectAddress('127.0.0.1:$oldPort'), isNull);
+
+      await a.setEnabled(true);
+      expect(a.enabled, isTrue);
+      expect(changes, [false, true]);
+      expect(a.port, greaterThan(0));
+      expect(await b.connectAddress('127.0.0.1:${a.port}'), a.selfId);
+    });
+
+    test('重连按最新地址拨号：地址刷新后自动重试一次并连通', () async {
+      final a = await make('A');
+      final dir = await Directory.systemTemp.createTemp(
+        'deer-nearby-reconnect-',
+      );
+      addTearDown(() async {
+        try {
+          await dir.delete(recursive: true);
+        } catch (_) {}
+      });
+      final paths = AppPaths()..dataDir = dir.path;
+      final b = NearbyController(paths, deviceName: () => 'B', preferredPort: 0);
+      await b.init();
+      final bId = b.selfId;
+      expect(await a.connectAddress('127.0.0.1:${b.port}'), bId);
+      final oldPort = b.port;
+      b.dispose();
+      await _waitFor(() => a.device(bId)?.isConnected == false);
+
+      // 模拟对方重启后换了端口，并保留同一设备身份。
+      var newPort = 0;
+      for (var i = 0; i < 5; i++) {
+        final probe = await ServerSocket.bind(InternetAddress.anyIPv4, 0);
+        final candidate = probe.port;
+        await probe.close();
+        if (candidate != oldPort) {
+          newPort = candidate;
+          break;
+        }
+      }
+      expect(newPort, greaterThan(0));
+      final b2 = NearbyController(
+        paths,
+        deviceName: () => 'B',
+        preferredPort: newPort,
+      );
+      await b2.init();
+      addTearDown(b2.dispose);
+      expect(b2.selfId, bId);
+      expect(b2.port, newPort);
+
+      final stale = a.device(bId)!;
+      expect(stale.port, oldPort);
+      // 重连期间收到对方新公告，设备记录地址被刷新。
+      Future<void>.delayed(const Duration(milliseconds: 150), () {
+        stale.ip = '127.0.0.1';
+        stale.port = newPort;
+      });
+      expect(await a.reconnectDevice(bId), bId);
+      expect(a.device(bId)?.isConnected, isTrue);
+      expect(await a.sendText(bId, '重连成功'), isTrue);
+      await _waitFor(
+        () => b2.messagesOf(a.selfId).any((m) => m.text == '重连成功'),
+      );
+    });
+
+    test('双方同时点重连最终收敛并互通消息', () async {
+      final a = await make('A');
+      final b = await make('B');
+      expect(await a.connectAddress('127.0.0.1:${b.port}'), b.selfId);
+      await _waitFor(
+        () =>
+            a.device(b.selfId)?.isConnected == true &&
+            b.device(a.selfId)?.isConnected == true,
+      );
+
+      a.setAppForeground(false);
+      b.setAppForeground(false);
+      await _waitFor(
+        () =>
+            a.device(b.selfId)?.isConnected == false &&
+            b.device(a.selfId)?.isConnected == false,
+      );
+      a.setAppForeground(true);
+      b.setAppForeground(true);
+      await _waitFor(() => a.port > 0 && b.port > 0);
+      // 回到前台后监听端口可能重新分配，把双方记录更新为最新地址。
+      a.device(b.selfId)!
+        ..ip = '127.0.0.1'
+        ..port = b.port;
+      b.device(a.selfId)!
+        ..ip = '127.0.0.1'
+        ..port = a.port;
+
+      final results = await Future.wait([
+        a.reconnectDevice(b.selfId),
+        b.reconnectDevice(a.selfId),
+      ]);
+      expect(results[0], b.selfId);
+      expect(results[1], a.selfId);
+      expect(a.device(b.selfId)?.isConnected, isTrue);
+      expect(b.device(a.selfId)?.isConnected, isTrue);
+      expect(await a.sendText(b.selfId, 'A->B'), isTrue);
+      expect(await b.sendText(a.selfId, 'B->A'), isTrue);
+      await _waitFor(() => b.messagesOf(a.selfId).any((m) => m.text == 'A->B'));
+      await _waitFor(() => a.messagesOf(b.selfId).any((m) => m.text == 'B->A'));
+    });
+  });
 }

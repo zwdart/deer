@@ -14,7 +14,7 @@
 | `lib/services/nearby_voice.dart` | 录音（`record`，AAC-LC 16kHz 32kbps）、播放器单例 `NearbyVoicePlayer`、失败分类 |
 | `lib/services/nearby_voice_linux.dart` | Linux 播放后端 `LinuxVoicePlayerBackend`：探测并调用 `gst-launch-1.0` / `ffplay` / `mpv` |
 | `lib/services/share_intake.dart` | Android 系统分享接入，`stageSharedContent` 写入待发草稿 |
-| `lib/ui/screens/nearby_screen.dart` | 列表页：查找、设备分组、群组、草稿卡片、扫码/地址入口、更多菜单 |
+| `lib/ui/screens/nearby_screen.dart` | 列表页：连接开关、设备分组、群组、草稿卡片、扫码/地址入口、更多菜单 |
 | `lib/ui/screens/nearby_chat_screen.dart` | 单聊：消息列表、气泡、拖放区、输入区（`NearbyComposer`，含语音按住说话） |
 | `lib/ui/screens/nearby_group_chat_screen.dart` | 群聊：复用输入/拖放能力，展示发送者名与「部分未送达」 |
 | `lib/ui/screens/nearby_files_screen.dart` | 清理缓存页（多选删除、使用中跳过、清空全部） |
@@ -40,9 +40,9 @@ TCP 监听：先尝试设置中的首选端口，连续尝试 20 个端口后仍
 
 ## 3. 控制器生命周期与状态
 
-- 构造参数：`deviceName`、`preferredPort`（默认 42224）、`discoveryPort`（默认 42223）。`init()` 依次建立本机身份、刷新本机 IP、加载存储、恢复托管文件状态、启动监听、启动 500ms tick 定时器。
-- 页面可见性：`setPageVisible` / `setAppForeground`；应用进入后台时断开全部连接（`_disconnectAll`），停止广播。
-- 查找：`startSearch/stopSearch/toggleSearch`；查找中且页面可见且前台时每 2 秒发一次 `hello` 公告。
+- 构造参数：`deviceName`、`preferredPort`（默认 42224）、`discoveryPort`（默认 42223）、`enabled`（近聊连接开关，默认开启，变化时回调 `onEnabledChanged` 持久化到设置）。`init()` 依次建立本机身份、刷新本机 IP、加载存储、恢复托管文件状态、开关开启时启动监听、启动 500ms tick 定时器。
+- 页面存在感与开关：列表 / 单聊 / 群聊页面通过 `enterNearby` / `leaveNearby` 引用计数登记；`setEnabled` 控制连接开关。`_present`（开关开启 + 停留在近聊模块 + 前台）时保持监听与每 2 秒一次的 `hello` 公告；关闭开关会停发现、关监听、`_disconnectAll` 并拒绝新入站；`setAppForeground(false)` 同样停发现、断开连接并关闭监听，回到前台在近聊页内重新绑定与开始发现。
+- 重连：`reconnectDevice(peerId)` 清理界面已断开但底层残留的半开连接，补发一次 `hello`，用最新地址调用 `connectDevice`；若拨号期间地址变化（或短暂等待公告刷新后地址变化）则用新地址再重试一次。
 - 心跳（tick 每 500ms）：
   - 前台每 5 秒检查连接：超过 15 秒无入站则断开并标记 `disconnected`；超过 5 秒无出站则发送 `ping`。
   - 超过新鲜窗口的断开设备：无历史直接删除；有历史则清空 `seenAt` 归入「最近连接」。
@@ -88,7 +88,7 @@ TCP 监听：先尝试设置中的首选端口，连续尝试 20 个端口后仍
 | 测试文件 | 覆盖内容 |
 | --- | --- |
 | `test/nearby_controller_test.dart` | 二维码/地址解析、连接收发、失败不留假设备、对端退出不自动重连、设备 id 变化清理、切后台断连后重试、已完成重试无副作用、文件不足中止、系统分享待发、历史持久化、群创建/改名/同步、多人群聊、部分失败只重试失败成员、扫码加群 |
-| `test/nearby_screen_test.dart` | 附件选项、拍照、空状态、查找切换、返回保持查找状态、清理缓存入口、关于、二维码弹框、扫码结果、设备状态与重连、群聊页面、部分失败、群关于滚动、改名、邀请、加入加载与失败重试、消息操作与右键菜单、复制路径 |
+| `test/nearby_screen_test.dart` | 附件选项、拍照、空状态、连接开关切换与关闭态、跨页保持存在感、清理缓存入口、关于、二维码弹框、扫码结果、设备状态与重连、群聊页面、部分失败、群关于滚动、改名、邀请、加入加载与失败重试、消息操作与右键菜单、复制路径 |
 | `test/nearby_files_screen_test.dart` | 清理缓存页扫描、排序、多选删除、使用中跳过、清空全部、结果提示 |
 | `test/nearby_voice_test.dart` | 录音/播放封装与失败分类 |
 | `test/nearby_voice_ui_test.dart` | 语音气泡置灰、按住说话交互、权限拒绝提示 |

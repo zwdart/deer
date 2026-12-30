@@ -49,7 +49,7 @@ Future<bool> showNearbyScanResultDialog(
 }
 
 /// 「近聊快传」：同一局域网内连接、发文字、发文件。
-/// 只在这一页可见且应用在前台时发现设备。
+/// 停留在近聊任一页面且开关开启时保持低频发现，关闭开关或切后台即停止。
 class NearbyScreen extends StatefulWidget {
   const NearbyScreen({super.key});
 
@@ -65,15 +65,15 @@ class _NearbyScreenState extends State<NearbyScreen> {
     super.didChangeDependencies();
     final nearby = context.read<NearbyController>();
     if (!identical(nearby, _nearby)) {
-      _nearby?.setPageVisible(false);
+      _nearby?.leaveNearby();
       _nearby = nearby;
-      nearby.setPageVisible(true);
+      nearby.enterNearby();
     }
   }
 
   @override
   void dispose() {
-    _nearby?.setPageVisible(false);
+    _nearby?.leaveNearby();
     super.dispose();
   }
 
@@ -84,7 +84,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     if (device.isConnecting) {
       // 正在连接的历史设备也允许先进入查看记录，连接完成后页面会自动更新。
       if (canViewHistory && !staged) {
-        await _openChat(c, device.id);
+        await _openChat(device.id);
       }
       return;
     }
@@ -94,7 +94,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
       // 没历史的附近新设备保持“先连接成功再进入”的原有行为。
       if (canViewHistory && !staged) {
         unawaited(c.connectDevice(device).catchError((_) => null));
-        await _openChat(c, id);
+        await _openChat(id);
         return;
       }
       id = await c.connectDevice(device) ?? '';
@@ -106,26 +106,55 @@ class _NearbyScreenState extends State<NearbyScreen> {
     }
     if (staged) unawaited(c.sendDraftTo(id));
     if (!mounted) return;
-    await _openChat(c, id);
+    await _openChat(id);
   }
 
-  Future<void> _openChat(NearbyController c, String id) async {
-    // 进入会话后列表页被盖住，发现就地停止；返回时恢复原来的查找状态。
-    final wasSearching = c.searching;
-    c.setPageVisible(false);
+  Future<void> _openChat(String id) async {
     await openNearbyChatScreen(context, id);
-    if (!mounted) return;
-    c.setPageVisible(true);
-    if (wasSearching && !c.searching) c.toggleSearch();
   }
 
-  Future<void> _openGroup(NearbyController c, String groupId) async {
-    final wasSearching = c.searching;
-    c.setPageVisible(false);
+  Future<void> _openGroup(String groupId) async {
     await openNearbyGroupChatScreen(context, groupId);
-    if (!mounted) return;
-    c.setPageVisible(true);
-    if (wasSearching && !c.searching) c.toggleSearch();
+  }
+
+  /// 关闭开关前如有活跃连接或传输，先确认避免误触中断。
+  Future<void> _toggleConnection(NearbyController c) async {
+    if (!c.enabled) {
+      await c.setEnabled(true);
+      return;
+    }
+    final busy =
+        c.transferActive ||
+        c.sortedDevices().any(
+          (d) =>
+              d.link == NearbyLink.connected ||
+              d.link == NearbyLink.connecting,
+        );
+    if (busy) {
+      final ok = await confirmAction(
+        context,
+        title: tr('nearby.connection_off_title'),
+        message: tr('nearby.connection_off_confirm'),
+        confirm: tr('nearby.close'),
+        destructive: true,
+      );
+      if (!ok || !mounted) return;
+    }
+    await c.setEnabled(false);
+  }
+
+  /// 用户主动扫码/输入地址/加入群聊时若开关关闭，先确认开启。
+  Future<bool> _confirmEnabled(NearbyController c) async {
+    if (c.enabled) return true;
+    final ok = await confirmAction(
+      context,
+      title: tr('nearby.connection_off_title'),
+      message: tr('nearby.connection_off_turn_on'),
+      confirm: tr('nearby.connection_on'),
+    );
+    if (!ok || !mounted) return false;
+    await c.setEnabled(true);
+    return mounted;
   }
 
   Future<void> _newGroup(NearbyController c) async {
@@ -140,7 +169,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     if (!mounted || result == null) return;
     final group = c.createGroup(name: result.name, memberIds: result.memberIds);
     if (!mounted) return;
-    await _openGroup(c, group.id);
+    await _openGroup(group.id);
   }
 
   Future<void> _deleteRecentDevice(
@@ -193,6 +222,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
       );
       return;
     }
+    if (!await _confirmEnabled(c) || !mounted) return;
     final staged = c.draft != null && !c.draft!.isEmpty;
     final id = await c.connectAddress(raw);
     if (!mounted) return;
@@ -202,7 +232,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     }
     if (staged) unawaited(c.sendDraftTo(id));
     if (!mounted) return;
-    await _openChat(c, id);
+    await _openChat(id);
   }
 
   Future<void> _scan(NearbyController c) async {
@@ -239,13 +269,14 @@ class _NearbyScreenState extends State<NearbyScreen> {
       return;
     }
     if (c.group(gid) != null) {
-      await _openGroup(c, gid);
+      await _openGroup(gid);
       return;
     }
+    if (!await _confirmEnabled(c) || !mounted) return;
     final joinedId = await showNearbyGroupJoinDialog(context, c, raw, target);
     if (!mounted || joinedId == null || joinedId.isEmpty) return;
     showAppSnack(context, tr('nearby.joined_group'));
-    await _openGroup(c, joinedId);
+    await _openGroup(joinedId);
   }
 
   /// 桌面端「扫一扫」：没有摄像头，直接从图片识别二维码。
@@ -281,6 +312,10 @@ class _NearbyScreenState extends State<NearbyScreen> {
   }
 
   Future<void> _showAddressQr(NearbyController c) async {
+    if (!c.enabled) {
+      showAppSnack(context, tr('nearby.connection_off_qr_hint'));
+      return;
+    }
     final payload = c.qrPayload;
     final address = '${c.lanIp}:${c.port}';
     final colors = appColors(context);
@@ -329,9 +364,14 @@ class _NearbyScreenState extends State<NearbyScreen> {
     final now = DateTime.now();
     final all = c.sortedDevices();
     final active = all.where((d) => d.link != NearbyLink.disconnected).toList();
-    final nearby = all
-        .where((d) => d.link == NearbyLink.disconnected && d.isFresh(now))
-        .toList();
+    // 关闭开关后不再展示「在附近」；历史记录和群聊保留。
+    final nearby = c.enabled
+        ? all
+              .where(
+                (d) => d.link == NearbyLink.disconnected && d.isFresh(now),
+              )
+              .toList()
+        : <NearbyDevice>[];
     final recent = all
         .where((d) => d.link == NearbyLink.disconnected && !d.isFresh(now))
         .toList();
@@ -350,13 +390,13 @@ class _NearbyScreenState extends State<NearbyScreen> {
               onPressed: () => _scan(c),
             ),
           IconAction(
-            // 图标跟随状态：未查找是普通信号，查找中用「搜索信号」图标并高亮。
-            icon: c.searching ? Icons.wifi_find : Icons.wifi,
+            // 近聊连接总开关：开启时高亮，关闭后停发现、断开并拒绝新连接。
+            icon: c.enabled ? Icons.wifi : Icons.wifi_off,
             tooltip: tr(
-              c.searching ? 'nearby.stop_search' : 'nearby.start_search',
+              c.enabled ? 'nearby.connection_turn_off' : 'nearby.connection_turn_on',
             ),
-            color: c.searching ? colors.accent : null,
-            onPressed: c.toggleSearch,
+            color: c.enabled ? colors.accent : null,
+            onPressed: () => _toggleConnection(c),
           ),
           PopupMenuButton<String>(
             tooltip: tr('ui.more'),
@@ -412,18 +452,22 @@ class _NearbyScreenState extends State<NearbyScreen> {
           _GroupSectionHeader(onCreate: () => _newGroup(c)),
           if (groups.isNotEmpty) ...[
             for (final g in groups)
-              _GroupTile(group: g, onTap: () => _openGroup(c, g.id)),
+              _GroupTile(group: g, onTap: () => _openGroup(g.id)),
             const SizedBox(height: 6),
           ],
           const SizedBox(height: 6),
           if (empty)
             _EmptyNearby(
-              searching: c.searching,
-              onStartSearch: () => c.toggleSearch(),
+              enabled: c.enabled,
+              onEnable: () => c.setEnabled(true),
               onScan: AppPlatform.isMobile ? () => _scan(c) : null,
               onManual: () => _manualInput(c),
             )
           else ...[
+            if (!c.enabled) ...[
+              _ConnectionOffCard(onEnable: () => c.setEnabled(true)),
+              const SizedBox(height: 10),
+            ],
             if (active.isNotEmpty) ...[
               _SectionLabel(tr('nearby.connected')),
               for (final d in active)
@@ -448,7 +492,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
                   onRemove: () => _deleteRecentDevice(c, d),
                 ),
             ],
-            if (nearby.isEmpty && active.isEmpty && c.searching) ...[
+            if (nearby.isEmpty && active.isEmpty && c.enabled) ...[
               const SizedBox(height: 16),
               Center(
                 child: Text(
@@ -767,14 +811,14 @@ class _DraftCard extends StatelessWidget {
 }
 
 class _EmptyNearby extends StatelessWidget {
-  final bool searching;
-  final VoidCallback? onStartSearch;
+  final bool enabled;
+  final VoidCallback onEnable;
   final VoidCallback? onScan;
   final VoidCallback onManual;
 
   const _EmptyNearby({
-    required this.searching,
-    this.onStartSearch,
+    required this.enabled,
+    required this.onEnable,
     this.onScan,
     required this.onManual,
   });
@@ -789,15 +833,13 @@ class _EmptyNearby extends StatelessWidget {
           SizedBox(
             width: 30,
             height: 30,
-            child: searching
+            child: enabled
                 ? const CircularProgressIndicator(strokeWidth: 2.4)
-                : Icon(Icons.wifi_find, color: colors.muted),
+                : Icon(Icons.wifi_off, color: colors.muted),
           ),
           const SizedBox(height: 16),
           Text(
-            searching
-                ? tr('nearby.searching')
-                : tr('nearby.not_searching_title'),
+            enabled ? tr('nearby.searching') : tr('nearby.connection_off'),
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
@@ -806,7 +848,7 @@ class _EmptyNearby extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            searching ? tr('nearby.empty_hint') : tr('nearby.search_page_hint'),
+            enabled ? tr('nearby.empty_hint') : tr('nearby.connection_off_hint'),
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12.5, color: colors.muted, height: 1.4),
           ),
@@ -816,12 +858,11 @@ class _EmptyNearby extends StatelessWidget {
             runSpacing: 10,
             alignment: WrapAlignment.center,
             children: [
-              // 未开启时把「开始查找」放在最显眼的位置，比只靠右上角图标直观。
-              if (!searching && onStartSearch != null)
+              if (!enabled)
                 FilledButton.icon(
-                  onPressed: onStartSearch,
-                  icon: const Icon(Icons.wifi_find, size: 18),
-                  label: Text(tr('nearby.start_search_button')),
+                  onPressed: onEnable,
+                  icon: const Icon(Icons.wifi, size: 18),
+                  label: Text(tr('nearby.connection_on')),
                 ),
               if (onScan != null)
                 FilledButton.icon(
@@ -835,6 +876,46 @@ class _EmptyNearby extends StatelessWidget {
                 label: Text(tr('nearby.enter_address')),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 列表非空但连接开关已关闭时的提示条，保留历史记录并给出开启入口。
+class _ConnectionOffCard extends StatelessWidget {
+  final VoidCallback onEnable;
+
+  const _ConnectionOffCard({required this.onEnable});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = appColors(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: colors.panel,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colors.border),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.wifi_off, size: 16, color: colors.muted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              tr('nearby.connection_off'),
+              style: TextStyle(fontSize: 12.5, color: colors.muted),
+            ),
+          ),
+          TextButton(
+            onPressed: onEnable,
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            child: Text(tr('nearby.connection_on')),
           ),
         ],
       ),

@@ -336,8 +336,12 @@ class _NearbyChatScreenState extends State<NearbyChatScreen> {
     super.didChangeDependencies();
     final nearby = context.read<NearbyController>();
     if (_nearby != nearby) {
-      if (_nearby?.activeChatId == widget.peerId) _nearby!.activeChatId = '';
+      if (_nearby != null) {
+        if (_nearby!.activeChatId == widget.peerId) _nearby!.activeChatId = '';
+        _nearby!.leaveNearby();
+      }
       _nearby = nearby;
+      nearby.enterNearby();
       nearby.activeChatId = widget.peerId;
     }
   }
@@ -345,9 +349,30 @@ class _NearbyChatScreenState extends State<NearbyChatScreen> {
   @override
   void dispose() {
     if (_nearby?.activeChatId == widget.peerId) _nearby!.activeChatId = '';
+    _nearby?.leaveNearby();
     unawaited(NearbyVoicePlayer.instance.stop());
     _input.dispose();
     super.dispose();
+  }
+
+  Future<void> _reconnect(NearbyController c) async {
+    if (!c.enabled) {
+      await c.setEnabled(true);
+      if (!mounted) return;
+    }
+    final id = await c.reconnectDevice(widget.peerId);
+    if (!mounted) return;
+    if (id == null) {
+      if (c.enabled) showAppSnack(context, tr('nearby.connect_failed'));
+      return;
+    }
+    if (id != widget.peerId) {
+      // 对方重装或清除数据后设备 id 会变化，直接切到新会话。
+      showAppSnack(context, tr('nearby.peer_changed'));
+      await Navigator.of(context).pushReplacement(
+        adaptivePageRoute(NearbyChatScreen(peerId: id)),
+      );
+    }
   }
 
   Future<void> _sendText(NearbyController c) async {
@@ -463,10 +488,11 @@ class _NearbyChatScreenState extends State<NearbyChatScreen> {
           children: [
             if (link != NearbyLink.connected)
               _DisconnectedBar(
-                connecting: link == NearbyLink.connecting,
-                onReconnect: device == null
-                    ? null
-                    : () => c.connectDevice(device),
+                connecting: c.enabled && link == NearbyLink.connecting,
+                off: !c.enabled,
+                onReconnect: (!c.enabled || device != null)
+                    ? () => _reconnect(c)
+                    : null,
               ),
             Expanded(
               child: messages.isEmpty
@@ -538,9 +564,14 @@ class _NearbyChatScreenState extends State<NearbyChatScreen> {
 
 class _DisconnectedBar extends StatelessWidget {
   final bool connecting;
+  final bool off;
   final VoidCallback? onReconnect;
 
-  const _DisconnectedBar({required this.connecting, required this.onReconnect});
+  const _DisconnectedBar({
+    required this.connecting,
+    required this.off,
+    required this.onReconnect,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -560,6 +591,8 @@ class _DisconnectedBar extends StatelessWidget {
             child: Text(
               connecting
                   ? tr('nearby.connecting')
+                  : off
+                  ? tr('nearby.connection_off')
                   : tr('nearby.chat_disconnected'),
               style: TextStyle(fontSize: 12, color: c.muted),
             ),
@@ -577,7 +610,52 @@ class _DisconnectedBar extends StatelessWidget {
                 visualDensity: VisualDensity.compact,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
               ),
-              child: Text(tr('nearby.reconnect')),
+              child: Text(
+                off
+                    ? tr('nearby.connection_on_and_reconnect')
+                    : tr('nearby.reconnect'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 群聊页「近聊连接已关闭」提示条，提供一键开启入口。
+class NearbyConnectionOffBar extends StatelessWidget {
+  final VoidCallback? onEnable;
+
+  const NearbyConnectionOffBar({super.key, this.onEnable});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = appColors(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: c.panel,
+        border: Border(bottom: BorderSide(color: c.border)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.link_off, size: 16, color: c.muted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              tr('nearby.connection_off'),
+              style: TextStyle(fontSize: 12, color: c.muted),
+            ),
+          ),
+          if (onEnable != null)
+            TextButton(
+              onPressed: onEnable,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              child: Text(tr('nearby.connection_on')),
             ),
         ],
       ),

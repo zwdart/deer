@@ -40,6 +40,8 @@ class Settings {
   int nearbyPort;
   /// 近聊快传的 UDP 发现端口（默认端口始终保留为兜底通道）。
   int nearbyDiscoveryPort;
+  /// 近聊连接开关：默认开启，关闭后不发现、不监听、拒绝连接。
+  bool nearbyEnabled;
   bool shareOnStart;
   bool haptics;
   bool notifyPreview;
@@ -64,6 +66,7 @@ class Settings {
     this.sharePort = 42230,
     this.nearbyPort = 42224,
     this.nearbyDiscoveryPort = 42223,
+    this.nearbyEnabled = true,
     this.shareOnStart = false,
     this.haptics = true,
     this.notifyPreview = true,
@@ -90,6 +93,7 @@ class Settings {
     'sharePort': sharePort,
     'nearbyPort': nearbyPort,
     'nearbyDiscoveryPort': nearbyDiscoveryPort,
+    'nearbyEnabled': nearbyEnabled,
     'shareOnStart': shareOnStart,
     'haptics': haptics,
     'notifyPreview': notifyPreview,
@@ -142,6 +146,7 @@ class Settings {
         m['nearbyDiscoveryPort'],
         defaults.nearbyDiscoveryPort,
       ),
+      nearbyEnabled: asBool(m['nearbyEnabled'], defaults.nearbyEnabled),
       shareOnStart: asBool(m['shareOnStart'], defaults.shareOnStart),
       haptics: asBool(m['haptics'], defaults.haptics),
       notifyPreview: asBool(m['notifyPreview'], defaults.notifyPreview),

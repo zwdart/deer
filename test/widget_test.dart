@@ -122,6 +122,16 @@ void main() {
       expect(invalid.nearbyPort, 42224);
       expect(invalid.nearbyDiscoveryPort, 42223);
     });
+
+    test('近聊连接开关默认开启并可持久化关闭状态', () {
+      final defaults = Settings();
+      expect(defaults.nearbyEnabled, isTrue);
+      final off = Settings(nearbyEnabled: false);
+      final restored = Settings.fromJson(off.toJson(), defaults);
+      expect(restored.nearbyEnabled, isFalse);
+      final legacy = Settings.fromJson(const {}, defaults);
+      expect(legacy.nearbyEnabled, isTrue);
+    });
   });
 
   testWidgets('端口弹框的恢复默认只填值，仍需确认', (tester) async {

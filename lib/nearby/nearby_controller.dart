@@ -21,6 +21,8 @@ class NearbyController extends ChangeNotifier {
     required this.deviceName,
     this.preferredPort = defaultNearbyPort,
     this.discoveryPort = nearbyDiscoveryPort,
+    this._enabled = true,
+    this.onEnabledChanged,
   }) : _store = NearbyStore(paths.dataDir);
 
   final AppPaths paths;
@@ -32,6 +34,12 @@ class NearbyController extends ChangeNotifier {
   /// 发现用的 UDP 端口：默认端口始终保留为兜底通道，
   /// 运行中改端口由 [applyPreferredDiscoveryPort] 重启发现。
   int discoveryPort;
+
+  /// 近聊连接开关：默认开启，关闭后停止发现、关闭监听、断开连接并拒绝入站。
+  bool _enabled;
+
+  /// 开关变化时回调（由外部持久化到设置）。
+  final void Function(bool enabled)? onEnabledChanged;
   final NearbyStore _store;
 
   final Map<String, NearbyDevice> _devices = {};
@@ -54,8 +62,7 @@ class NearbyController extends ChangeNotifier {
   ServerSocket? _server;
   int _port = 0;
   List<String> _localIps = [];
-  bool _pageVisible = false;
-  bool _searching = false;
+  int _pageDepth = 0;
   bool _foreground = true;
   bool _initialized = false;
   bool _disposed = false;
@@ -76,10 +83,14 @@ class NearbyController extends ChangeNotifier {
   void Function()? onOpenNearby;
 
   bool get initialized => _initialized;
-  bool get pageVisible => _pageVisible;
+  bool get pageVisible => _pageDepth > 0;
 
-  /// 是否正在主动查找附近设备（由页面右上角按钮控制，进入页面默认不查找）。
-  bool get searching => _searching;
+  /// 近聊连接开关是否开启（默认开启）。
+  bool get enabled => _enabled;
+
+  /// 当前是否允许对外发现和监听：开关开启、停留在近聊页面且应用在前台。
+  bool get _present =>
+      _enabled && _pageDepth > 0 && _foreground && !_disposed;
   int get port => _port;
   List<String> get localIps => List.unmodifiable(_localIps);
 
@@ -214,7 +225,7 @@ class NearbyController extends ChangeNotifier {
       _groupMessages[groupId] = List<NearbyMessage>.from(list);
     });
     await _recoverNearbyFiles();
-    await _ensureServer();
+    if (_enabled) await _ensureServer();
     _timer = Timer.periodic(const Duration(milliseconds: 500), (_) => _onTick());
     _notify();
   }
@@ -309,7 +320,7 @@ class NearbyController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // 生命周期：页面可见才发现；切后台断开所有连接，回来由用户点重连。
+  // 生命周期：近聊模块任一页面在前台时保持低频发现；开关关闭或切后台立即停用。
 
   /// 设置里改了端口后立即生效：关掉旧监听，按新端口重新绑定。
   /// 已建立的连接是 accept 出来的独立 socket，不受影响，只有新连接走新端口。
@@ -320,79 +331,97 @@ class NearbyController extends ChangeNotifier {
     _server = null;
     _port = 0;
     await server?.close();
-    if (_pageVisible && _foreground) {
+    if (_enabled && _pageDepth > 0 && _foreground && !_disposed) {
       await _ensureServer();
     }
     if (!_disposed) _notify();
   }
 
-  void setPageVisible(bool visible) {
-    if (_pageVisible == visible) return;
-    _pageVisible = visible;
-    if (!visible) {
-      _searching = false;
-      unawaited(_stopDiscovery());
+  /// 进入近聊模块页面（列表 / 单聊 / 群聊）时登记。
+  /// 只要还有任一页面在前台且开关开启，就保持发现与监听，便于断线重连。
+  void enterNearby() {
+    _pageDepth++;
+    if (_pageDepth == 1) _syncPresence();
+  }
+
+  /// 离开近聊模块页面时注销；全部离开后停止发现。
+  void leaveNearby() {
+    if (_pageDepth <= 0) return;
+    _pageDepth--;
+    if (_pageDepth == 0) _syncPresence();
+  }
+
+  /// 切换近聊连接开关。关闭立即停发现、关监听、断开全部连接并拒绝入站；
+  /// 开启后在停留在近聊页且前台时恢复监听与低频公告。
+  Future<void> setEnabled(bool enabled) async {
+    if (_enabled == enabled) return;
+    _enabled = enabled;
+    onEnabledChanged?.call(enabled);
+    if (!enabled) {
+      await _stopDiscovery();
+      _disconnectAll();
+      final server = _server;
+      _server = null;
+      _port = 0;
+      await server?.close();
+      if (!_disposed) _notify();
       return;
     }
-    // 进入页面只准备本机地址与服务，不自动查找；由用户点右上角按钮开始。
-    unawaited(() async {
-      await refreshLocalIps();
-      await _ensureServer();
-      if (_pageVisible && !_disposed) _notify();
-    }());
+    if (!_disposed) _notify();
+    await refreshLocalIps();
+    if (!_enabled || !_foreground || _disposed) return;
+    await _ensureServer();
+    if (!_enabled || !_foreground || _disposed) return;
+    await _startDiscovery();
+    if (!_disposed) _notify();
+  }
+
+  void _syncPresence() {
+    if (_present) {
+      unawaited(() async {
+        await refreshLocalIps();
+        if (!_present) return;
+        await _ensureServer();
+        if (!_present) return;
+        await _startDiscovery();
+        if (!_disposed) _notify();
+      }());
+    } else {
+      unawaited(_stopDiscovery());
+    }
   }
 
   void setAppForeground(bool foreground) {
     if (_foreground == foreground) return;
     _foreground = foreground;
     if (!foreground) {
-      _searching = false;
       unawaited(_stopDiscovery());
       _disconnectAll();
+      final server = _server;
+      _server = null;
+      _port = 0;
+      unawaited(server?.close() ?? Future.value());
       _notify();
     } else {
       unawaited(() async {
         await refreshLocalIps();
+        if (!_enabled || !_foreground || _disposed) {
+          if (!_disposed) _notify();
+          return;
+        }
         await _ensureServer();
+        if (!_enabled || !_foreground || _disposed) return;
+        await _startDiscovery();
         if (!_disposed) _notify();
       }());
     }
   }
 
-  /// 开始查找附近设备。
-  Future<void> startSearch() async {
-    if (_disposed || !_pageVisible || !_foreground || _searching) return;
-    _searching = true;
-    _notify();
-    await refreshLocalIps();
-    await _ensureServer();
-    if (!_searching || !_pageVisible || !_foreground || _disposed) return;
-    await _startDiscovery();
-    if (_disposed) return;
-    _notify();
-  }
-
-  /// 取消查找附近设备。
-  Future<void> stopSearch() async {
-    if (!_searching) return;
-    _searching = false;
-    _notify();
-    await _stopDiscovery();
-  }
-
-  void toggleSearch() {
-    if (_searching) {
-      unawaited(stopSearch());
-    } else {
-      unawaited(startSearch());
-    }
-  }
-
-  /// 设置里改了发现端口后立即生效：正在查找时重启一次发现，不打断已有连接。
+  /// 设置里改了发现端口后立即生效：正在发现时重启一次，不打断已有连接。
   Future<void> applyPreferredDiscoveryPort(int port) async {
     if (port == discoveryPort) return;
     discoveryPort = port;
-    if (_searching && _pageVisible && _foreground) {
+    if (_present) {
       await _stopDiscovery();
       await _startDiscovery();
     }
@@ -400,7 +429,7 @@ class NearbyController extends ChangeNotifier {
   }
 
   Future<void> _startDiscovery() async {
-    if (_discovery != null) return;
+    if (_discovery != null || !_present) return;
     final d = NearbyDiscovery()
       ..selfId = selfId
       ..onAnnouncement = _onAnnouncement;
@@ -409,7 +438,7 @@ class NearbyController extends ChangeNotifier {
     } catch (_) {
       return;
     }
-    if (!_searching || !_pageVisible || !_foreground || _disposed) {
+    if (!_present) {
       await d.stop();
       return;
     }
@@ -435,7 +464,7 @@ class NearbyController extends ChangeNotifier {
 
   Future<void> _announceNow() async {
     final d = _discovery;
-    if (d == null || !_foreground) return;
+    if (d == null || !_present) return;
     _lastAnnounce = DateTime.now();
     await d.send({
       'app': 'deer',
@@ -454,9 +483,7 @@ class NearbyController extends ChangeNotifier {
     final now = DateTime.now();
     var changed = false;
 
-    if (_searching &&
-        _pageVisible &&
-        _foreground &&
+    if (_present &&
         _discovery != null &&
         now.difference(_lastAnnounce) >= const Duration(seconds: 2)) {
       unawaited(_announceNow());
@@ -562,7 +589,7 @@ class NearbyController extends ChangeNotifier {
       };
 
   Future<void> _onAccept(Socket socket) async {
-    if (!_foreground || _disposed) {
+    if (!_enabled || !_foreground || _disposed) {
       try {
         socket.destroy();
       } catch (_) {}
@@ -673,6 +700,8 @@ class NearbyController extends ChangeNotifier {
     required LanConnection conn,
     required bool outbound,
   }) {
+    // 拨号期间开关被关闭或切到后台：不再接受这条新连接。
+    if (!_enabled || !_foreground || _disposed) return null;
     final peerId = info.id;
     final existing = _conns[peerId];
     if (existing != null && !existing.conn.closed) {
@@ -799,6 +828,7 @@ class NearbyController extends ChangeNotifier {
 
   /// 点设备连接；成功返回对端 id（可能和请求 id 不同，以握手为准），失败返回 null。
   Future<String?> connectDevice(NearbyDevice device) {
+    if (!_enabled || _disposed) return Future.value(null);
     if (device.id == selfId) return Future.value(null);
     if (device.isConnected) return Future.value(device.id);
     final running = _dialing[device.id];
@@ -831,8 +861,62 @@ class NearbyController extends ChangeNotifier {
     return pc.peerId;
   }
 
+  /// 聊天页「重连」：清理可能残留的半开连接，补发一次 hello，
+  /// 用最新地址拨号；拨号期间地址被公告刷新过则用新地址再试一次。
+  Future<String?> reconnectDevice(String peerId) async {
+    if (_disposed || !_enabled) return null;
+    final device = _devices[peerId];
+    if (device == null) return null;
+    if (device.isConnected) return peerId;
+    final running = _dialing[device.id];
+    if (running != null) return running;
+    // 界面已显示断开，但底层可能还留着半开连接；先清掉，避免握手完成后
+    // 的去重规则把新连接误拒。
+    final stale = _conns.remove(peerId);
+    if (stale != null) {
+      unawaited(stale.conn.close());
+      final d = _devices[peerId];
+      if (d != null && d.link != NearbyLink.disconnected) {
+        d.link = NearbyLink.disconnected;
+        _notify();
+      }
+    }
+    unawaited(_announceNow());
+    final ip = device.ip;
+    final port = device.port;
+    final first = await connectDevice(device);
+    if (first != null) return first;
+    if (_disposed || !_enabled) return null;
+    var cur = _devices[peerId];
+    if (cur == null) return null;
+    var moved = _addressChanged(cur, ip, port);
+    if (!moved) {
+      // 首次失败时对方的新公告可能刚到或马上到，等一小会儿再决定是否重试。
+      final deadline = DateTime.now().add(const Duration(milliseconds: 1200));
+      while (!_disposed && _enabled && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        cur = _devices[peerId];
+        if (cur == null) return null;
+        // 双方同时重连时，对方的入站连接可能已经建立成功。
+        if (cur.isConnected) return peerId;
+        if (_addressChanged(cur, ip, port)) {
+          moved = true;
+          break;
+        }
+      }
+    }
+    if (cur == null) return null;
+    if (cur.isConnected) return peerId;
+    if (!moved) return null;
+    return connectDevice(cur);
+  }
+
+  static bool _addressChanged(NearbyDevice d, String ip, int port) =>
+      d.ip.isNotEmpty && d.port > 0 && (d.ip != ip || d.port != port);
+
   /// 手动地址 / 扫码连接。成功返回对端 id，失败返回 null。
   Future<String?> connectAddress(String raw) async {
+    if (!_enabled || _disposed) return null;
     final target = parseNearbyTarget(raw);
     if (target == null) return null;
     final known = target.id != null ? _devices[target.id!] : null;
@@ -905,6 +989,7 @@ class NearbyController extends ChangeNotifier {
   }
 
   Future<_PeerConn?> _ensureConn(String peerId) async {
+    if (!_enabled || _disposed) return null;
     final existing = _conns[peerId];
     if (existing != null && !existing.conn.closed) return existing;
     final d = _devices[peerId];

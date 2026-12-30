@@ -164,7 +164,8 @@ class _FakeNearby extends NearbyController {
   bool connectShouldFail = false;
   int connectCalls = 0;
   bool visible = false;
-  bool searchingState = false;
+  int pageDepth = 0;
+  bool enabledState = true;
   final List<String> joinCalls = [];
   Future<NearbyGroupJoinResult> Function(String raw)? onJoinGroup;
   NearbyGroupJoinResult joinResult = const NearbyGroupJoinResult.failure(
@@ -172,20 +173,34 @@ class _FakeNearby extends NearbyController {
   );
 
   @override
-  bool get pageVisible => visible;
+  bool get pageVisible => pageDepth > 0;
 
   @override
-  bool get searching => searchingState;
-
-  @override
-  void setPageVisible(bool visible) {
-    this.visible = visible;
-    if (!visible) searchingState = false;
+  void enterNearby() {
+    pageDepth++;
+    visible = true;
   }
 
   @override
-  void toggleSearch() {
-    searchingState = !searchingState;
+  void leaveNearby() {
+    if (pageDepth <= 0) return;
+    pageDepth--;
+    if (pageDepth == 0) visible = false;
+  }
+
+  @override
+  bool get enabled => enabledState;
+
+  @override
+  Future<void> setEnabled(bool value) async {
+    enabledState = value;
+    if (!value) {
+      for (final d in fakeDevices) {
+        if (d.link != NearbyLink.disconnected) {
+          d.link = NearbyLink.disconnected;
+        }
+      }
+    }
     notifyListeners();
   }
 
@@ -227,6 +242,7 @@ class _FakeNearby extends NearbyController {
 
   @override
   Future<String?> connectDevice(NearbyDevice device) async {
+    if (!enabledState) return null;
     connectCalls++;
     if (connectShouldFail) {
       device.link = NearbyLink.disconnected;
@@ -236,6 +252,14 @@ class _FakeNearby extends NearbyController {
     device.link = NearbyLink.connected;
     notifyListeners();
     return device.id;
+  }
+
+  @override
+  Future<String?> reconnectDevice(String peerId) async {
+    final device = this.device(peerId);
+    if (device == null) return null;
+    if (device.isConnected) return peerId;
+    return connectDevice(device);
   }
 
   @override
@@ -578,47 +602,46 @@ void main() {
   });
 
   group('近聊列表页', () {
-    testWidgets('没有设备时展示空状态与手动入口', (tester) async {
+    testWidgets('默认开启连接开关，没有设备时展示查找中空状态与手动入口', (tester) async {
       final controller = _FakeNearby();
       addTearDown(controller.dispose);
       await tester.pumpWidget(wrap(controller, const NearbyScreen()));
       await tester.pump();
 
       expect(find.text('近聊快传'), findsOneWidget);
-      expect(find.text('未在查找附近设备'), findsOneWidget);
-      // 未查找时用一行说明替代原来的进入弹框，指向图标与按钮。
-      expect(find.textContaining('查找只在当前页面进行'), findsOneWidget);
-      expect(find.textContaining('点击右上角「查找」'), findsNothing);
+      expect(find.text('正在查找附近设备…'), findsOneWidget);
+      expect(find.textContaining('请确认双方都打开 deer 且网络互通'), findsOneWidget);
       expect(find.text('地址连接'), findsOneWidget);
-      expect(find.byTooltip('查找'), findsOneWidget);
-      expect(controller.searching, isFalse);
+      expect(find.byTooltip('关闭近聊连接'), findsOneWidget);
+      expect(find.byIcon(Icons.wifi), findsWidgets);
+      expect(controller.enabled, isTrue);
       // 二维码默认不占页面，收在右上角菜单弹框里。
       expect(find.text('192.168.1.5:42224'), findsNothing);
       expect(find.byType(QrImageView), findsNothing);
     });
 
-    testWidgets('右上角按钮切换查找与取消查找，菜单不再有重新查找', (tester) async {
+    testWidgets('右上角开关可明确关闭与重新开启连接', (tester) async {
       final controller = _FakeNearby();
       addTearDown(controller.dispose);
       await tester.pumpWidget(wrap(controller, const NearbyScreen()));
       await tester.pump();
 
-      expect(controller.searching, isFalse);
-      // 图标跟随状态：未查找是普通信号，查找中换成搜索信号并高亮。
-      expect(find.byIcon(Icons.wifi), findsOneWidget);
-      await tester.tap(find.byTooltip('查找'));
+      expect(controller.enabled, isTrue);
+      expect(find.byIcon(Icons.wifi), findsWidgets);
+      await tester.tap(find.byTooltip('关闭近聊连接'));
       await tester.pump();
-      expect(controller.searching, isTrue);
-      expect(find.byTooltip('取消查找'), findsOneWidget);
-      expect(find.byIcon(Icons.wifi_find), findsOneWidget);
-      expect(find.text('正在查找附近设备…'), findsOneWidget);
+      expect(controller.enabled, isFalse);
+      expect(find.byIcon(Icons.wifi_off), findsNWidgets(2));
+      expect(find.byTooltip('开启近聊连接'), findsOneWidget);
+      expect(find.text('近聊连接已关闭'), findsOneWidget);
+      expect(find.text('开启后才能在局域网内被发现和连接'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('取消查找'));
+      await tester.tap(find.widgetWithText(FilledButton, '开启近聊连接'));
       await tester.pump();
-      expect(controller.searching, isFalse);
-      expect(find.byIcon(Icons.wifi), findsOneWidget);
-      expect(find.byTooltip('查找'), findsOneWidget);
-      expect(find.text('未在查找附近设备'), findsOneWidget);
+      expect(controller.enabled, isTrue);
+      expect(find.byIcon(Icons.wifi), findsWidgets);
+      expect(find.byTooltip('关闭近聊连接'), findsOneWidget);
+      expect(find.text('正在查找附近设备…'), findsOneWidget);
 
       await tester.tap(find.byType(PopupMenuButton<String>));
       for (var i = 0; i < 6; i++) {
@@ -632,7 +655,7 @@ void main() {
       expect(find.text('关于'), findsOneWidget);
     });
 
-    testWidgets('开着查找进入会话，返回后继续查找并保持高亮', (tester) async {
+    testWidgets('开启连接进入会话再返回，列表与聊天页都保持在近聊模块内', (tester) async {
       final controller = _FakeNearby(
         devices: [
           NearbyDevice(
@@ -663,25 +686,68 @@ void main() {
       await tester.pumpWidget(wrap(controller, const NearbyScreen()));
       await tester.pump();
 
-      await tester.tap(find.byTooltip('查找'));
-      await tester.pump();
-      expect(controller.searching, isTrue);
+      expect(controller.pageVisible, isTrue);
+      expect(controller.enabled, isTrue);
 
       await tester.tap(find.text('小明的电脑'));
       await tester.pumpAndSettle();
       expect(find.byType(NearbyChatScreen), findsOneWidget);
-      expect(controller.searching, isFalse);
+      // 进入会话后近聊模块仍然可见，开关保持开启。
+      expect(controller.pageVisible, isTrue);
+      expect(controller.enabled, isTrue);
 
       Navigator.of(tester.element(find.byType(NearbyChatScreen))).pop();
       await tester.pumpAndSettle();
 
-      // 返回列表后恢复原来的查找状态，图标继续高亮。
-      expect(controller.searching, isTrue);
-      expect(find.byIcon(Icons.wifi_find), findsOneWidget);
-      expect(find.byTooltip('取消查找'), findsOneWidget);
+      expect(controller.pageVisible, isTrue);
+      expect(controller.enabled, isTrue);
+      expect(find.byIcon(Icons.wifi), findsOneWidget);
+      expect(find.byTooltip('关闭近聊连接'), findsOneWidget);
     });
 
-    testWidgets('未开启查找进入会话，返回后仍保持关闭', (tester) async {
+    testWidgets('关闭开关后隐藏附近设备但保留最近连接，开启后恢复', (tester) async {
+      final now = DateTime.now();
+      final controller = _FakeNearby(
+        devices: [
+          NearbyDevice(
+            id: 'near',
+            name: '附近新设备',
+            platform: 'android',
+            ip: '192.168.1.20',
+            port: 42224,
+            seenAt: now,
+          ),
+          NearbyDevice(
+            id: 'old',
+            name: '最近旧设备',
+            platform: 'windows',
+            ip: '192.168.1.9',
+            port: 42224,
+            lastConnectedAt: now.subtract(const Duration(minutes: 5)),
+          ),
+        ],
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(wrap(controller, const NearbyScreen()));
+      await tester.pump();
+      expect(find.text('在附近'), findsWidgets);
+      expect(find.text('附近新设备'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('关闭近聊连接'));
+      await tester.pump();
+      expect(find.text('在附近'), findsNothing);
+      expect(find.text('附近新设备'), findsNothing);
+      expect(find.text('最近旧设备'), findsOneWidget);
+      expect(find.text('近聊连接已关闭'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '开启近聊连接'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(TextButton, '开启近聊连接'));
+      await tester.pump();
+      expect(find.text('在附近'), findsWidgets);
+      expect(find.text('附近新设备'), findsOneWidget);
+    });
+
+    testWidgets('开关关闭时点击有历史设备会进入会话并显示开启入口', (tester) async {
       final controller = _FakeNearby(
         devices: [
           NearbyDevice(
@@ -691,25 +757,37 @@ void main() {
             ip: '192.168.1.8',
             port: 42224,
             lastConnectedAt: DateTime.now(),
-            link: NearbyLink.connected,
+            link: NearbyLink.disconnected,
           ),
         ],
+        messages: {
+          'p1': [
+            NearbyMessage(
+              id: 'm1',
+              peerId: 'p1',
+              mine: false,
+              kind: NearbyMessageKind.text,
+              text: '历史消息',
+              status: NearbyMessageStatus.sent,
+              ts: DateTime.now().millisecondsSinceEpoch,
+            ),
+          ],
+        },
       );
+      controller.enabledState = false;
       addTearDown(controller.dispose);
       await tester.pumpWidget(wrap(controller, const NearbyScreen()));
       await tester.pump();
 
-      expect(controller.searching, isFalse);
       await tester.tap(find.text('小明的电脑'));
       await tester.pumpAndSettle();
       expect(find.byType(NearbyChatScreen), findsOneWidget);
+      expect(find.text('近聊连接已关闭'), findsOneWidget);
+      expect(find.text('开启并重连'), findsOneWidget);
 
-      Navigator.of(tester.element(find.byType(NearbyChatScreen))).pop();
-      await tester.pumpAndSettle();
-
-      expect(controller.searching, isFalse);
-      expect(find.byIcon(Icons.wifi), findsOneWidget);
-      expect(find.byTooltip('查找'), findsOneWidget);
+      await tester.tap(find.text('开启并重连'));
+      await tester.pump();
+      expect(controller.enabled, isTrue);
     });
 
     testWidgets('右上角菜单可进入清理缓存页', (tester) async {
@@ -746,7 +824,7 @@ void main() {
 
       expect(find.text('关于近聊快传'), findsOneWidget);
       expect(find.text('局域网内互传文字、图片和文件'), findsOneWidget);
-      expect(find.textContaining('自动查找会通过局域网广播'), findsOneWidget);
+      expect(find.textContaining('连接开关开启时'), findsOneWidget);
       expect(find.textContaining('地址连接'), findsWidgets);
       expect(find.textContaining('不经过服务器'), findsOneWidget);
       expect(find.byType(AboutDeerCard), findsOneWidget);
