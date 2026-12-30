@@ -85,6 +85,11 @@ dependencies:
 # nm 0.6.0 只升级了 dbus 约束并修复一处越界读取，API 未变，可安全覆盖。
 dependency_overrides:
   nm: ^0.6.0
+  # 上游 audioplayers_linux 在 CMake 中 REQUIRED 依赖并链接 GStreamer，导致 Linux 构建
+  # 必须安装开发包，产物也硬依赖 GStreamer 运行库。deer 的 Linux 语音播放在
+  # Dart 层用系统播放器子进程实现，这里用空实现占位，避免编译期和启动期依赖。
+  audioplayers_linux:
+    path: third_party/audioplayers_linux
 
 dev_dependencies:
   flutter_test:

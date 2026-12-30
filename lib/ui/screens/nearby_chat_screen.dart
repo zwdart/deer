@@ -765,7 +765,9 @@ class NearbyMessageBubble extends StatelessWidget {
       }
       return;
     }
-    final failure = await NearbyVoicePlayer.instance.toggle(message.id, path);
+    final player = NearbyVoicePlayer.instance;
+    if (!player.available) return;
+    final failure = await player.toggle(message.id, path);
     if (failure != null && context.mounted) {
       showAppSnack(
         context,
@@ -791,15 +793,20 @@ class NearbyMessageBubble extends StatelessWidget {
     // 自己发送的语音本地始终保留文件：群发部分成员失败时仍可播放。
     final playable = mine || sent;
     final loading = !mine && !sent && !failed;
-    var available = playable;
+    final featureAvailable = NearbyVoicePlayer.instance.available;
+    var fileAvailable = playable;
     if (playable) {
       try {
-        available =
+        fileAvailable =
             message.filePath.isNotEmpty && File(message.filePath).existsSync();
       } catch (_) {
-        available = false;
+        fileAvailable = false;
       }
     }
+    final available = fileAvailable && featureAvailable;
+    // 文件缺失时仍允许点击以提示“语音文件已不存在”；系统缺少播放能力时
+    // 则真正禁用现有文件的播放入口。
+    final canInteract = playable && (fileAvailable ? featureAvailable : true);
     final bg = mine ? colors.accent : colors.panel;
     final fg = mine ? Colors.white : colors.text;
     final iconColor = available ? fg : fg.withValues(alpha: 0.45);
@@ -819,7 +826,11 @@ class NearbyMessageBubble extends StatelessWidget {
             );
           } else {
             leadingIcon = Icon(
-              playing ? Icons.graphic_eq : Icons.volume_up_rounded,
+              playing
+                  ? Icons.graphic_eq
+                  : (featureAvailable
+                        ? Icons.volume_up_rounded
+                        : Icons.volume_off_rounded),
               size: 19,
               color: iconColor,
             );
@@ -834,11 +845,11 @@ class NearbyMessageBubble extends StatelessWidget {
             ),
           );
           return Semantics(
-            button: playable,
+            button: canInteract,
             label: trf('nearby.voice_duration_seconds', ['$seconds']),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: playable ? () => _toggleVoice(context) : null,
+              onTap: canInteract ? () => _toggleVoice(context) : null,
               child: Container(
                 width: width,
                 padding: const EdgeInsets.symmetric(

@@ -1,0 +1,15 @@
+name: audioplayers_linux
+description: No-op Linux implementation of audioplayers. deer plays Linux voice messages through system audio players at runtime, so this package keeps the federated plugin registration without linking GStreamer.
+version: 4.3.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+  flutter: ">=3.44.0"
+
+flutter:
+  plugin:
+    implements: audioplayers
+    platforms:
+      linux:
+        pluginClass: AudioplayersLinuxPlugin

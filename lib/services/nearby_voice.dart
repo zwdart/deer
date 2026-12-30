@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:record/record.dart';
+
+import 'nearby_voice_linux.dart';
 
 /// 近聊语音录制：只做采集，不关心会话、传输与存储。
 class NearbyVoiceRecorder {
@@ -75,6 +78,19 @@ class NearbyVoicePlayer extends ChangeNotifier {
   StreamSubscription<void>? _completeSub;
   String? _playingId;
   int _seq = 0;
+  final bool _linux = Platform.isLinux;
+  LinuxVoicePlayerBackend? _linuxBackend;
+
+  LinuxVoicePlayerBackend get _linuxPlayer =>
+      _linuxBackend ??= LinuxVoicePlayerBackend();
+
+  /// Linux 上取决于系统是否有可用的播放器；其他平台保持始终可用。
+  bool get available => !_linux || _linuxPlayer.available;
+
+  @visibleForTesting
+  void debugSetLinuxBackend(LinuxVoicePlayerBackend? backend) {
+    _linuxBackend = backend;
+  }
 
   String? get playingId => _playingId;
 
@@ -99,6 +115,7 @@ class NearbyVoicePlayer extends ChangeNotifier {
       await stop();
       return null;
     }
+    if (_linux) return _toggleLinux(messageId, path);
     final seq = ++_seq;
     _playingId = messageId;
     notifyListeners();
@@ -120,11 +137,52 @@ class NearbyVoicePlayer extends ChangeNotifier {
     }
   }
 
+  Future<VoicePlayFailure?> _toggleLinux(String messageId, String path) async {
+    final backend = _linuxPlayer;
+    if (!backend.available) return null;
+    final seq = ++_seq;
+    _playingId = messageId;
+    notifyListeners();
+    try {
+      final failure = await backend.play(
+        path,
+        onComplete: () {
+          if (seq != _seq || _playingId != messageId) return;
+          _playingId = null;
+          notifyListeners();
+        },
+      );
+      if (failure != null) {
+        if (seq == _seq) {
+          _playingId = null;
+          notifyListeners();
+        }
+        return failure;
+      }
+      return null;
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint('[NearbyVoice] playback failed: $error');
+      }
+      if (seq == _seq) {
+        _playingId = null;
+        notifyListeners();
+      }
+      return classifyVoicePlayFailure(error);
+    }
+  }
+
   Future<void> stop() async {
     _seq++;
     final hadPlaying = _playingId != null;
     _playingId = null;
     if (hadPlaying) notifyListeners();
+    if (_linux) {
+      try {
+        await _linuxBackend?.stop();
+      } catch (_) {}
+      return;
+    }
     final player = _player;
     if (player == null) return;
     try {

@@ -1,165 +1,110 @@
 # deer
 
-deer 是一个本地优先的资讯阅读与局域网工具客户端：主界面为 RSS/Atom 资讯阅读，配套「近聊快传」、本地笔记本、二维码工具和桌面文件共享。无需账号或服务器，订阅、文章、笔记与聊天记录全部只存本机。
+deer 是一个本地优先的 RSS 阅读与局域网工具客户端：主界面是 RSS/Atom 资讯阅读，配套「近聊快传」、局域网文件共享、二维码工具、记事本与版本更新。无需账号或服务器，订阅、文章、笔记与聊天记录全部只存本机。
 
-- 主导航为资讯 / 发现 / 收藏 / 我的；近聊快传、笔记、二维码工具、文件共享和设置从「我的」或桌面托盘/菜单按需进入。
+- 主导航：资讯 / 发现 / 收藏 / 我的；近聊快传、记事本、二维码工具、文件共享、设置从「我的」、桌面菜单栏或托盘按需进入。
 - 支持 Windows、Linux、macOS、Android、iOS。
+
+## 文档导航
+
+完整文档在 [`docs/`](docs/README.md)，按功能模块拆分，每块区分功能、技术（协议）。所有文档依据当前代码整理；未实现的能力都会标注「建议扩展 / 未实现」。
+
+| 模块 | 文档 |
+| --- | --- |
+| 全局架构 | [docs/architecture.md](docs/architecture.md) |
+| 本地资讯（RSS） | [功能](docs/modules/rss/feature.md) · [技术](docs/modules/rss/tech.md) |
+| 近聊快传 | [功能](docs/modules/nearby/feature.md) · [技术](docs/modules/nearby/tech.md) · [协议](docs/modules/nearby/protocol.md) |
+| 文件共享 | [功能](docs/modules/file-share/feature.md) · [技术](docs/modules/file-share/tech.md) · [协议](docs/modules/file-share/protocol.md) |
+| 二维码 | [功能](docs/modules/qr/feature.md) · [技术](docs/modules/qr/tech.md) |
+| 记事本 | [功能](docs/modules/notes/feature.md) · [技术](docs/modules/notes/tech.md) |
+| 版本更新 | [功能](docs/modules/update/feature.md) · [技术](docs/modules/update/tech.md) |
+
+## 功能概览
+
+- **本地资讯（RSS）**：直接抓取 RSS 2.0 / RSS 1.0 / Atom / JSON Feed；信息流按时间分页、全部/待读/单源/文件夹筛选、搜索本机文章；订阅源文件夹管理与多选批量移动/已读；「发现」页可分类搜索公共源池并订阅，或扫分享码关注；收藏页按来源筛选；阅读页可调字号/行距/列宽；OPML 2.0 与 CSV 导入导出；自动备份与历史清理；离线阅读与图片缓存。
+- **近聊快传**：局域网 UDP 发现 + 单 TCP 端口直传；文字、图片、文件、语音（含群聊）；扫码/手动地址连接；桌面拖放发送；群聊创建、二维码邀请、部分失败定向重试；Android 系统分享接入待发草稿；托管文件清理。
+- **文件共享**：桌面端局域网 HTTP 共享（移动端仅访问）；只读共享目录浏览下载与可选上传目录（单次上限 8 GiB）；支持 `Range`；二维码与地址一键发给近聊。
+- **二维码工具**：生成自定义样式二维码（颜色、圆点/圆眼、中心图标）并导出卡片 PNG；摄像头/图片识别（全平台支持图片识别）。
+- **记事本**：纯文本笔记，支持置顶、搜索、删除撤销、CSV 导入导出；RSS 文章可一键「写笔记」并带入来源。
+- **版本更新**：从 GitHub Releases 或自建更新服务器检查更新，按平台/架构选择安装包、下载缓存复用、打开或分享安装包。
 
 ## 平台支持
 
-| 平台 | 界面习惯 | 说明 |
+| 平台 | 界面与交互 | 说明 |
 | --- | --- | --- |
-| Windows / Linux | 侧边栏 + 菜单栏 + 右键菜单 + 键盘快捷键 + 系统托盘 | Enter 发送，Shift+Enter 换行 |
-| macOS | Cupertino 风格操作表 + 菜单栏 + 托盘 + 快捷键 | Enter 发送，Shift+Enter 换行 |
-| Android | Material 3、底部导航、底部操作表、长按菜单、拍照/录音、扫码 | 按需申请相机、麦克风与局域网权限，随启动申请通知权限 |
-| iOS | Cupertino 底部导航、操作表、长按菜单、相册/相机/录音 | 需要 `NSLocalNetworkUsageDescription` 等权限说明 |
+| Windows / Linux / macOS | 桌面布局：侧边栏、菜单栏、托盘、右键菜单、快捷键 | `Ctrl/⌘+F` 近聊、`Ctrl/⌘+,` 设置、`Ctrl/⌘+1–4` 切换首页标签、`Ctrl/⌘+Shift+D` 唤出窗口；默认关闭窗口留在托盘 |
+| Android | Material 3、底部导航、操作表、扫码、拍照/录音 | 首次启动按需申请权限；支持系统分享到待发草稿；APK 可直接安装 |
+| iOS | Cupertino 底部导航、操作表、相册/相机/录音 | 需要相机、麦克风、相册与本地网络权限说明 |
 
-所有平台共用同一套协议、数据库和文件缓存；界面层根据平台选择 Material / Cupertino 组件与交互方式。
+各平台共用同一套协议、数据库与文件缓存，界面按平台自适应。
 
-## 主要功能
+## 语音与 Linux 说明
 
-### 近聊快传（局域网点对点）
+非 Linux 平台语音使用 `audioplayers` 播放、`record` 录制。Linux 平台**不依赖 GStreamer 开发包**，构建产物也不链接 GStreamer 运行库：
 
-- 按需查找设备：UDP 组播 + 定向/受限广播发现，也可手动输入 `IP` 或 `IP:端口`、扫描设备/群二维码连接。
-- 设备列表按「已连接 / 连接中 / 在附近 / 最近连接」分组；有历史记录的设备点开先看记录，同时后台尝试重连。
-- 单聊与群聊：文字、语音、图片、文件；桌面拖放发送，发送失败可重试，消息可复制、分享、转发。
-- 语音消息：移动端按住说话（60 秒上限，不足 1 秒丢弃），全平台点击播放，老版本收到时按普通音频文件显示。
-- 文件传输：单 TCP 端口分块直传，带进度与速率；桌面拖放、移动端拍照/选文件，缓存可按引用清理；Android 收到 APK 可直接安装。
-- 群聊：建群、扫码邀请入群、群改名、逐成员送达状态与失败定向重试。
-- 屏幕常亮按「关闭 / 智能 / 常亮」三档，未关闭时常亮在聊天与文件传输期间自动保持唤醒。
-- 离开近聊页会停止发现但保留已有连接；移动端切后台主动断开连接，回前台需重连，不支持后台收消息与系统推送。
+- 播放时按顺序探测系统已有的 `gst-launch-1.0`、`ffplay`、`mpv`；
+- 三者都不存在时仅禁用语音播放（语音气泡置灰并提示），构建、启动、文字/文件收发均不受影响；
+- 录制走 `record` 的系统后端（`parecord` / `ffmpeg`）。
 
-### 文件与共享
+## 快速开始
 
-- 局域网 HTTP 文件共享（仅桌面可主机，移动端作接收方）：只读共享目录浏览下载、可选上传目录（网页上传，单次最大 8 GiB）。
-- 展示访问 URL 与二维码，可复制到近聊会话或浏览器打开。
-
-### 笔记与二维码工具
-
-- 本地笔记本：纯文本标题与正文，从文章「写笔记」可带入标题与来源快照，自动保存、置顶、删除可撤销、CSV 导入导出。
-- 二维码工具：生成（自定义前景/背景色、圆点圆眼、中心图标，导出带品牌页脚的 PNG）与识别（移动端摄像头、全平台图片识别）。
-
-### 本地资讯（RSS）
-
-- 直接抓取用户自己添加的 RSS 2.0 / RSS 1.0 / Atom / JSON Feed，没有服务器模式，订阅与文章全部存在本机 SQLite。
-- 信息流按发布时间倒序分页加载，卡片只显示标题、摘要与出处；可按全部 / 待读 / 单源 / 文件夹筛选并搜索本机文章。
-- 订阅源在「我的订阅」中按文件夹分组管理（新建/重命名/删除文件夹、多选批量移动），卡片直接显示未读数与同步错误；「发现」页可分类搜索公共源池并一键订阅，或扫码关注分享码。
-- 收藏页集中回看星标文章，可按来源筛选；文章详情是新闻客户端式排版：封面、标题、出处标签、字号/行距/正文列宽可调，图片单独渲染避免溢出。
-- 离线阅读：正文随文章落库可离线阅读；收藏文章与开启离线预取的订阅源（最近 40 篇）会在 Wi-Fi 下缓存正文图片。
-- 抓取限制：单响应 4 MiB、15 秒超时、只允许 http/https，不跳过证书校验；批量同步并发 4，支持条件请求，连续失败的源自动降频。
-- OPML 2.0（含嵌套分组）与 CSV（含文件夹列）导入导出；启动应用时自动备份订阅为 OPML（每 7 天一次，保留最近 3 份），支持按天数清理历史文章。
-
-### 版本更新
-
-- 从 GitHub Releases JSON 检查最新版本，支持替换为自有更新服务器。
-- 按 Windows / Linux / macOS / Android / iOS 分别选择安装包。
-- 支持应用内直接下载、复制下载链接、浏览器打开。
-- 详细配置与 JSON 格式见 [`docs/UPDATE.md`](docs/UPDATE.md)。
-
-### 设置与数据
-
-- 跟随系统 / 浅色 / 深色主题，切换立即生效。
-- 跟随系统 / 简体中文 / English 国际化。
-- 触感反馈、屏幕常亮（关闭 / 智能 / 常亮，智能模式可设无操作息屏时长）。
-- 共享端口、近聊 TCP 端口、近聊 UDP 发现端口可配置。
-- SQLite 聊天记录、数据库整理、清空记录、近聊文件占用与未引用文件清理。
-- 资讯：自动同步与间隔、打开即已读、显示图片、仅 Wi-Fi 预取、最新优先、自动备份（启动每 7 天一次）、文章保留天数、二维码海报质量、公共源池服务配置、离线图片缓存清理。
-- 桌面端关闭窗口留在托盘、开机自动共享。设置是独立页面，托盘与 `Ctrl/⌘+,` 均可打开。
-
-## 架构
-
-采用 MVVM + Provider：
-
-```
-lib/
-  core/      模型、设置、数据库、路径、国际化、工具函数
-  rss/       RSS/Atom/JSON Feed 抓取、解析、OPML 与 CSV 导入导出、离线图片
-  nearby/    近聊快传：UDP 发现、单 TCP 端口协议、连接与文件传输
-  net/       HTTP 文件共享服务（旧 zchat 协议代码保留但网络层未启用）
-  state/     ChatController、NearbyController、RssController、NotesController 等（ChangeNotifier）
-  services/  桌面托盘/快捷键、移动端桥接、语音录制与播放、通知、常亮、版本更新
-  ui/        自适应组件、主题、页面与对话框
-```
-
-- 资讯、近聊、笔记各自维护独立的 SQLite 与偏好设置，互不影响；`ChatController` 负责个人资料、文件共享服务与全局设置。
-- 通过 `Provider` / `Selector` / `context.watch` 订阅业务状态，页面负责布局与事件转发。
-- 近聊聊天能力的设计与演进说明见 [`docs/CHAT_REDESIGN.md`](docs/CHAT_REDESIGN.md)。
-
-## 协议说明
-
-当前近聊快传使用 deer 独立协议：UDP 组播/广播发现（默认 `42223`），单 TCP 端口（默认 `42224`）复用文字、控制与分块文件传输；语音以「文件消息 + 可选 `voiceMs` 字段」实现，老版本忽略未知字段后按普通音频文件显示。文件共享 HTTP 服务默认 `42230`，支持 `Range` 下载与网页上传。二维码连接格式为 `deer://nearby?...`。
-
-仓库保留了早期 `zchat` `v=1` 与 Go 客户端互通的实现（UDP `42223` / TCP `42224`、`42225`、HTTP `42230`），其网络层已从界面启动流程中停用，仅保留资料、共享服务与设置等基础能力。
-
-## 开发
-
-环境要求：Flutter 3.47.5+（Dart 3.13+）。
+环境要求：Flutter 3.47.5（Dart `^3.13.4`，见 `pubspec.yaml`）。
 
 ```bash
 flutter pub get
 flutter analyze
 flutter test
-flutter run -d linux      # 或 windows / macos / android / ios
+flutter run -d linux        # 或 windows / macos / android / ios
 ```
 
 ### 平台补充
 
-- Linux 构建依赖：`clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libayatana-appindicator3-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev`。
-- Linux 语音播放基于 GStreamer：`.deb` / `.rpm` 会自动安装运行库与插件；`AppImage` / `.tar.gz` 需要系统已有 `gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav`（多数桌面发行版已预装，缺失时仅语音播放不可用）。
-- macOS / iOS 使用 Swift Package Manager；iOS 首次构建需要 Xcode。
-- Android 使用 Java 17、minSdk 24；发布包默认使用 debug 签名，正式发布请配置自己的签名。
-- iOS 真机运行需要配置开发团队；文件共享与本地网络权限已写入 `Info.plist`。
+- Linux 构建依赖（与 CI 一致）：`clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libx11-dev libxi-dev libstdc++-12-dev libayatana-appindicator3-dev`。
+- macOS / iOS 使用 Swift Package Manager；iOS 首次构建需要 Xcode，真机需要配置开发团队。
+- Android 使用 Java 17、minSdk 24；发布包签名在 release 工作流中按 secrets 配置，缺少时使用调试签名。
+- 桌面托盘菜单、快捷键、常亮与安全退出见 [`docs/architecture.md`](docs/architecture.md)。
 
-## 打包
+## 构建与打包
 
 ```bash
-flutter build linux --release     # build/linux/x64/release/bundle
-flutter build windows --release   # build/windows/x64/runner/Release
-flutter build macos --release     # build/macos/Build/Products/Release/deer.app
-flutter build apk --release       # build/app/outputs/flutter-apk/app-release.apk
-flutter build apk --split-per-abi
+flutter build linux --release       # build/linux/x64/release/bundle
+flutter build windows --release     # build/windows/x64/runner/Release
+flutter build macos --release       # build/macos/Build/Products/Release/deer.app
+flutter build apk --release         # 或 --split-per-abi
 flutter build ios --release --no-codesign
 ```
 
-## CI 全平台打包
+### CI 与发布
 
-- `.github/workflows/ci.yml`：`analyze`、`test`，并构建 Android APK、iOS（未签名）、macOS、Linux、Windows 产物。
-- `.github/workflows/release.yml`：推送 `v*` 标签时构建全部平台并上传到 GitHub Release。
+- `.github/workflows/ci.yml`：`analyze`（`flutter analyze` + `flutter test`）以及 Android、iOS（未签名）、macOS、Linux、Windows 构建。
+- `.github/workflows/release.yml`：推送 `v*` 标签时构建并上传全部产物（`FLUTTER_VERSION: 3.47.5`，`APP_NAME: deer`）。
 
-```
-git add pubspec.yaml
-git commit -m "chore: release v1.0.0"
-git push github master
+发布产物命名（`<版本>` 来自 `pubspec.yaml` 或标签解析）：
 
-git tag -a v1.0.0 -m "deer v1.0.0"
-git push github v1.0.0
-```
-
-产物命名：
-
-| 平台 | 文件 |
+| 平台 | 产物 |
 | --- | --- |
-| Android | `deer-android.apk` |
-| iOS | `deer-ios-unsigned.zip` |
-| macOS | `deer-macos.zip` |
-| Linux | `deer-linux-x64.tar.gz` |
-| Windows | `deer-windows-x64.zip` |
+| Android | `deer-<版本>-android-{armeabi-v7a,arm64-v8a,x86_64,universal}.apk`、`deer-<版本>-android.aab` |
+| Windows | `deer-<版本>-windows-{x64,arm64}-portable.exe`、`-portable.zip`、`-setup.exe` |
+| Linux | `deer-<版本>-linux-{amd64,arm64}-portable.AppImage`、`-portable.tar.gz`、`deer-<版本>-linux-{amd64,arm64}.deb`、`.rpm` |
+| macOS | `deer-<版本>-macos-{arm64,x64}.zip`、`.dmg`（ad-hoc 签名） |
+
+Windows 安装包使用 Inno Setup（`.github/installer/deer.iss`）：安装前会检测正在运行的 `deer.exe`，交互安装可选择关闭后继续；静默安装若检测到运行会直接报错。
 
 ## 数据目录
 
-| 平台 | 位置 |
+| 平台 | 应用数据目录 |
 | --- | --- |
 | Windows | `%APPDATA%\xin.dart.deer` |
 | macOS | `~/Library/Application Support/xin.dart.deer` |
 | Linux | `~/.local/share/xin.dart.deer` |
 | Android / iOS | 应用私有支持目录 |
 
-下载目录默认为系统下载目录下的 `xin.dart.deer`。
-
-资讯数据在同一目录下另存 `deer_rss.db`（订阅、文章、星标、文件夹）与 `rss_settings.json`（阅读与同步偏好），OPML 自动备份写入 `rss_backups`（每 7 天一次，保留最近 3 份），手动导出文件写入下载目录的 `rss`。笔记存于 `notes.db`，近聊的设备、消息与托管文件存于应用私有目录的 `nearby_*`。
+- 下载目录：系统下载目录下的 `xin.dart.deer`（RSS 导出 `rss/`、记事本导出 `notes/`）。
+- 主要文件：`deer_rss.db`（订阅/文章/文件夹）、`rss_settings.json`（含更新源地址）、`deer.db`（旧聊天数据，保留兼容）、`notes.db`、`qr_style.json`、`rss_backups/`、`rss_offline_images/`、`nearby_files/`、`nearby_shared/`、`transfers.json`。完整清单见 [`docs/architecture.md`](docs/architecture.md)。
 
 ## 安全说明
 
-近聊快传与文件共享默认运行在可信局域网，明文传输，没有 TLS、签名或设备认证。请勿将 42223/42224/42230 暴露到公网，跨不可信网络请使用 VPN 或额外隧道。
-
-资讯抓取只访问用户自己添加的 http/https 地址：单响应上限 4 MiB、15 秒超时、不跳过证书校验，重定向同样受限；正文按排版渲染文本与图片，链接交给系统浏览器打开。
+- 近聊快传与文件共享仅面向可信局域网，**明文传输，无 TLS、无设备认证**；请勿将 42223 / 42224 / 42230 端口暴露到公网。
+- 文件共享同一网段内可浏览共享目录；开启上传目录后同一网段可上传文件（单次上限 8 GiB，不覆盖已有文件）。
+- RSS 抓取只访问用户自己添加的 http/https 地址：单响应上限 4 MiB、15 秒超时、HTTPS 使用内置 CA 证书包校验。
+- 更新下载当前不做签名/哈希校验，仅依赖 HTTPS 与系统安装器校验；详细限制见 [`docs/modules/update/feature.md`](docs/modules/update/feature.md)。

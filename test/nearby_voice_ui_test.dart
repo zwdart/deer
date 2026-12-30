@@ -1,10 +1,31 @@
 import 'dart:io';
 
 import 'package:deer/nearby/nearby_models.dart';
+import 'package:deer/services/nearby_voice.dart';
+import 'package:deer/services/nearby_voice_linux.dart';
 import 'package:deer/ui/screens/nearby_chat_screen.dart';
 import 'package:deer/ui/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+/// 测试机可能没有或没有安装系统播放器，显式注入 Linux 能力避免依赖宿主机。
+void useLinuxVoiceBackend({required bool available}) {
+  if (!Platform.isLinux) return;
+  final dir = Directory.systemTemp.createTempSync('deer-voice-backend-');
+  final bin = Directory('${dir.path}/bin')..createSync();
+  if (available) {
+    final script = File('${bin.path}/ffplay')
+      ..writeAsStringSync('#!/bin/sh\nexit 0\n');
+    Process.runSync('chmod', ['+x', script.path]);
+  }
+  NearbyVoicePlayer.instance.debugSetLinuxBackend(
+    LinuxVoicePlayerBackend(environment: {'PATH': bin.path}),
+  );
+  addTearDown(() {
+    NearbyVoicePlayer.instance.debugSetLinuxBackend(null);
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+  });
+}
 
 void main() {
   Widget wrap(Widget child) {
@@ -200,6 +221,7 @@ void main() {
   });
 
   testWidgets('自己发送的语音在部分成员失败时仍可点击播放', (tester) async {
+    useLinuxVoiceBackend(available: true);
     final dir = Directory.systemTemp.createTempSync('deer-voice-mine-');
     addTearDown(() {
       if (dir.existsSync()) dir.deleteSync(recursive: true);
@@ -237,4 +259,47 @@ void main() {
     );
     expect(gestures.any((g) => g.onTap != null), isTrue);
   });
+
+  testWidgets('Linux 缺少系统播放器时语音气泡禁用播放', (tester) async {
+    useLinuxVoiceBackend(available: false);
+    final dir = Directory.systemTemp.createTempSync('deer-voice-disabled-');
+    addTearDown(() {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    final existing = File('${dir.path}/voice_4.m4a');
+    existing.writeAsBytesSync([1, 2, 3, 4], flush: true);
+
+    await tester.pumpWidget(
+      wrap(
+        NearbyMessageBubble(
+          message: NearbyMessage(
+            id: 'v_disabled',
+            peerId: 'peer',
+            mine: true,
+            kind: NearbyMessageKind.file,
+            fileName: 'voice_4.m4a',
+            fileSize: 4,
+            filePath: existing.path,
+            mime: 'audio/mp4',
+            voiceMs: 3000,
+            status: NearbyMessageStatus.sent,
+            ts: 1000,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byIcon(Icons.volume_off_rounded), findsOneWidget);
+    final gestures = tester.widgetList<GestureDetector>(
+      find.descendant(
+        of: find.byType(NearbyMessageBubble),
+        matching: find.byType(GestureDetector),
+      ),
+    );
+    expect(gestures.where((g) => g.onTap != null), isEmpty);
+    await tester.tap(find.text('3″'), warnIfMissed: false);
+    await tester.pump();
+    expect(find.text('语音播放失败，请检查耳机或扬声器是否已连接后重试'), findsNothing);
+    expect(NearbyVoicePlayer.instance.playingId, isNull);
+  }, skip: !Platform.isLinux);
 }
