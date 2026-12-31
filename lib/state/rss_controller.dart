@@ -16,6 +16,7 @@ import '../rss/rss_fetcher.dart';
 import '../rss/rss_importer.dart';
 import '../rss/rss_offline.dart';
 import '../rss/rss_parser.dart';
+import '../rss/rss_sync_bundle.dart';
 
 enum RssScope { all, unread, starred, feed, folder, search }
 
@@ -1054,6 +1055,69 @@ class RssController extends ChangeNotifier {
   Future<(int, int)> importCsv(String text) async {
     final parsed = RssExchange.parseCsvWithFolders(text);
     return _applyImport(parsed.sources, parsed.folders);
+  }
+
+  /// 导出跨端数据包（gzip JSON），返回落盘文件路径。
+  /// 含订阅、文件夹归属与已读/星标状态；可选附带记事本 CSV 文本。
+  /// 不含正文、本地 id 与阅读偏好。
+  Future<String> exportSyncBundle({String? notesCsv}) async {
+    final feedRows = feeds
+        .map((f) => SyncFeed(
+              url: f.url,
+              title: f.title,
+              siteUrl: f.siteUrl,
+              feedType: f.feedType,
+              syncEnabled: f.syncEnabled,
+              offlineEnabled: f.offlineEnabled,
+              sortOrder: f.sortOrder,
+            ))
+        .toList();
+    final folderRows = <SyncFolder>[];
+    for (final folder in folders) {
+      final members = await db.folderSources(folder.id!);
+      folderRows.add(SyncFolder(
+        folder.name,
+        members.map((s) => s.url).toList(),
+      ));
+    }
+    final states = await db.exportArticleStates();
+    final bundle = RssSyncBundle(
+      createdAt: DateTime.now(),
+      feeds: feedRows,
+      folders: folderRows,
+      states: states,
+      notesCsv: notesCsv,
+    );
+    final stamp = DateTime.now()
+        .toIso8601String()
+        .replaceAll(':', '-')
+        .split('.')
+        .first;
+    return writeBinaryFile('deer-rss-$stamp.deersync', bundle.encode());
+  }
+
+  /// 导入跨端同步包，返回 (新增订阅数, 新建文件夹数, 状态变更数)。
+  /// 订阅/文件夹复用 [_applyImport] 的并集逻辑，状态按 (url, guid) 取 OR。
+  Future<(int, int, int)> importSyncBundle(List<int> bytes) async {
+    final bundle = RssSyncBundle.decode(Uint8List.fromList(bytes));
+    final sources = bundle.feeds
+        .map((f) => FeedSource(
+              title: f.title.isNotEmpty ? f.title : f.url,
+              url: f.url,
+              siteUrl: f.siteUrl,
+              feedType: f.feedType,
+              syncEnabled: f.syncEnabled,
+              offlineEnabled: f.offlineEnabled,
+              sortOrder: f.sortOrder,
+            ))
+        .toList();
+    final folderDefs =
+        bundle.folders.map((f) => OpmlFolder(f.name, f.urls)).toList();
+    final (added, createdFolders) = await _applyImport(sources, folderDefs);
+    final stateChanges = await db.mergeArticleStates(bundle.states);
+    await refreshCounters();
+    notifyListeners();
+    return (added, createdFolders, stateChanges);
   }
 
   Future<(int, int)> _applyImport(

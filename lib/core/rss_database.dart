@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../rss/rss_sync_bundle.dart';
 import 'helpers.dart';
 import 'rss_models.dart';
 
@@ -602,6 +603,65 @@ WHERE rowid NOT IN (SELECT MIN(rowid) FROM rss_folder_items GROUP BY source_id)'
       'UPDATE feed_sources SET unread_count = '
       '(SELECT COUNT(*) FROM articles WHERE articles.feed_source_id = feed_sources.id AND articles.is_read = 0)',
     );
+  }
+
+  /// 导出已读/星标状态，用订阅 url 替代本地主键，只取非默认态（至少一项为 1）。
+  Future<List<SyncState>> exportArticleStates() async {
+    final db = _db;
+    if (db == null) return [];
+    final rows = await db.rawQuery('''
+SELECT s.url AS url, a.guid AS guid, a.is_read AS is_read, a.is_starred AS is_starred
+FROM articles a
+JOIN feed_sources s ON s.id = a.feed_source_id
+WHERE a.is_read = 1 OR a.is_starred = 1''');
+    return rows
+        .map((r) => SyncState(
+              url: asString(r['url']),
+              guid: asString(r['guid']),
+              isRead: asBool(r['is_read']),
+              isStarred: asBool(r['is_starred']),
+            ))
+        .where((s) => s.url.isNotEmpty && s.guid.isNotEmpty)
+        .toList();
+  }
+
+  /// 按 (url, guid) 定位本地文章，已读/星标取 OR 合并（绝不回退、绝不删行）。
+  /// 本地还没有对应文章时跳过，等它抓到后再导入补上。返回实际变更的条数。
+  Future<int> mergeArticleStates(List<SyncState> states) async {
+    final db = _db;
+    if (db == null || states.isEmpty) return 0;
+    return db.transaction((txn) async {
+      final idByUrl = <String, int?>{};
+      var changed = 0;
+      for (final s in states) {
+        if (!idByUrl.containsKey(s.url)) {
+          final rows = await txn.query('feed_sources',
+              columns: ['id'], where: 'url = ?', whereArgs: [s.url], limit: 1);
+          idByUrl[s.url] = rows.isEmpty ? null : asInt(rows.first['id']);
+        }
+        final feedId = idByUrl[s.url];
+        if (feedId == null) continue;
+        final rows = await txn.query('articles',
+            columns: ['is_read', 'is_starred'],
+            where: 'feed_source_id = ? AND guid = ?',
+            whereArgs: [feedId, s.guid],
+            limit: 1);
+        if (rows.isEmpty) continue;
+        final curRead = asBool(rows.first['is_read']);
+        final curStar = asBool(rows.first['is_starred']);
+        final nextRead = curRead || s.isRead;
+        final nextStar = curStar || s.isStarred;
+        if (nextRead == curRead && nextStar == curStar) continue;
+        await txn.update(
+          'articles',
+          {'is_read': nextRead ? 1 : 0, 'is_starred': nextStar ? 1 : 0},
+          where: 'feed_source_id = ? AND guid = ?',
+          whereArgs: [feedId, s.guid],
+        );
+        changed++;
+      }
+      return changed;
+    });
   }
 
   // ==================== 文件夹 ====================

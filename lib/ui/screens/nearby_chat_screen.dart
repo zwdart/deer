@@ -20,6 +20,7 @@ import '../../services/folder_opener.dart';
 import '../../services/nearby_voice.dart';
 import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
+import '../dialogs/rss_dialogs.dart';
 import '../theme.dart';
 import 'nearby_info_dialogs.dart';
 import 'nearby_message_actions.dart';
@@ -701,12 +702,17 @@ class NearbyMessageBubble extends StatelessWidget {
       }
       return;
     }
-    if (Platform.isAndroid &&
-        ApkInstaller.isApk(message.fileName.isNotEmpty
-            ? message.fileName
-            : message.filePath)) {
+    final name = message.fileName.isNotEmpty
+        ? message.fileName
+        : message.filePath;
+    if (Platform.isAndroid && ApkInstaller.isApk(name)) {
       final error = await ApkInstaller.install(message.filePath);
       if (error != null && context.mounted) showAppSnack(context, tr(error));
+      return;
+    }
+    // 近聊收到的 deer 数据包：点一下即校验并导入，无需再去系统文件选择器找私有目录里的文件。
+    if (p.extension(name).toLowerCase() == '.deersync') {
+      await importDeerBundleFromPath(context, message.filePath);
       return;
     }
     final ok = await FolderOpener.open(message.filePath);

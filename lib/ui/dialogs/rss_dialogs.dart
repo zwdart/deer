@@ -22,7 +22,9 @@ import '../../core/share_text.dart';
 import '../../services/url_opener.dart';
 import '../../rss/pubrss_client.dart';
 import '../../rss/rss_probe.dart';
+import '../../rss/rss_sync_bundle.dart';
 import '../../state/home_view_model.dart';
+import '../../state/notes_controller.dart';
 import '../../state/rss_controller.dart';
 import '../adaptive.dart';
 import '../navigation.dart';
@@ -65,7 +67,15 @@ enum RssMoreAction {
 }
 
 /// 订阅源管理页的「更多」：只保留备份/导入导出，不与资讯阅读工具混在一起。
-enum FeedLibraryAction { importOpml, importCsv, exportOpml, exportCsv, backup }
+enum FeedLibraryAction {
+  importOpml,
+  importCsv,
+  exportOpml,
+  exportCsv,
+  backup,
+  exportSync,
+  importSync,
+}
 
 /// 桌面用对话框、移动端用底部抽屉，承载资讯模块的二级表单。
 ///
@@ -2302,6 +2312,18 @@ Future<FeedLibraryAction?> showFeedLibraryMenu(
     title: tr('rss.tools_group_backup'),
     actions: [
       AdaptiveSheetAction(
+        value: FeedLibraryAction.exportSync,
+        label: tr('rss.export_sync'),
+        icon: Icons.sync_alt,
+        section: tr('rss.tools_group_sync'),
+      ),
+      AdaptiveSheetAction(
+        value: FeedLibraryAction.importSync,
+        label: tr('rss.import_sync'),
+        icon: Icons.file_download_outlined,
+        section: tr('rss.tools_group_sync'),
+      ),
+      AdaptiveSheetAction(
         value: FeedLibraryAction.importOpml,
         label: tr('rss.import_opml'),
         icon: Icons.rss_feed_outlined,
@@ -2356,8 +2378,135 @@ Future<FeedLibraryAction?> showFeedLibraryMenu(
       final csvText = await rss.exportCsv();
       if (!context.mounted) break;
       await _exportFile(context, rss, csvText, 'deer_rss.csv');
+    case FeedLibraryAction.exportSync:
+      await _exportSyncBundle(context, rss);
+    case FeedLibraryAction.importSync:
+      await _importSyncBundle(context, rss);
   }
   return action;
+}
+
+/// 导出数据包：默认全选 RSS 与记事本（等于一键），想裁剪时取消某一项。
+Future<void> _exportSyncBundle(BuildContext context, RssController rss) async {
+  var includeNotes = true;
+  final confirmed = await showRssSheet<bool>(
+    context: context,
+    title: tr('rss.export_sync'),
+    child: StatefulBuilder(
+      builder: (sheetContext, setState) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(tr('rss.export_bundle_rss_hint')),
+          const SizedBox(height: 4),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: includeNotes,
+            onChanged: (v) => setState(() => includeNotes = v ?? true),
+            title: Text(tr('rss.export_bundle_notes')),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () => Navigator.pop(sheetContext, false),
+                child: Text(tr('ui.cancel')),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: () => Navigator.pop(sheetContext, true),
+                child: Text(tr('rss.export_sync')),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+  if (confirmed != true || !context.mounted) return;
+  final notesCsv =
+      includeNotes ? context.read<NotesController>().exportCsv() : null;
+  final path = await rss.exportSyncBundle(notesCsv: notesCsv);
+  if (context.mounted) {
+    await showFileReadyDialog(
+      context,
+      title: tr('rss.sync_export_done'),
+      path: path,
+    );
+  }
+}
+
+Future<void> _importSyncBundle(
+  BuildContext context,
+  RssController rss,
+) async {
+  final picked = await FilePicker.pickFiles(
+    type: FileType.custom,
+    allowedExtensions: const ['deersync'],
+  );
+  final path = picked.isEmpty ? null : picked.first.path;
+  if (path == null || !context.mounted) return;
+  await importDeerBundleFromPath(context, path);
+}
+
+/// 从路径导入 deer 数据包，供「导入同步包」与近聊文件消息共用。
+Future<void> importDeerBundleFromPath(
+  BuildContext context,
+  String path,
+) async {
+  List<int> bytes;
+  try {
+    bytes = await File(path).readAsBytes();
+  } catch (_) {
+    if (context.mounted) showAppSnack(context, tr('rss.sync_invalid'));
+    return;
+  }
+  if (!context.mounted) return;
+  await importDeerBundleFromBytes(context, bytes);
+}
+
+/// 从字节导入 deer 数据包：校验 → 摘要确认 → 合并 RSS 与可选记事本 → 结果提示。
+Future<void> importDeerBundleFromBytes(
+  BuildContext context,
+  List<int> bytes,
+) async {
+  RssSyncBundle parsed;
+  try {
+    parsed = RssSyncBundle.decode(Uint8List.fromList(bytes));
+  } catch (_) {
+    if (context.mounted) showAppSnack(context, tr('rss.sync_invalid'));
+    return;
+  }
+  if (!context.mounted) return;
+  final message = StringBuffer(trf('rss.sync_import_confirm_msg', [
+    '${parsed.feeds.length}',
+    '${parsed.states.length}',
+  ]));
+  if (parsed.notesCsv != null) {
+    message.write(' ');
+    message.write(tr('rss.sync_import_notes_hint'));
+  }
+  final ok = await confirmAction(
+    context,
+    title: tr('rss.import_sync'),
+    message: message.toString(),
+    confirm: tr('rss.sync_import_confirm'),
+  );
+  if (!ok || !context.mounted) return;
+  final rss = context.read<RssController>();
+  final (added, folders, states) = await rss.importSyncBundle(bytes);
+  final notesAdded = parsed.notesCsv == null
+      ? 0
+      : (await context.read<NotesController>().importCsv(parsed.notesCsv!)).$1;
+  if (!context.mounted) return;
+  showAppSnack(
+    context,
+    parsed.notesCsv == null
+        ? trf('rss.sync_imported', ['$added', '$folders', '$states'])
+        : trf('rss.sync_imported_with_notes',
+            ['$added', '$folders', '$states', '$notesAdded']),
+  );
 }
 
 /// 扫一扫关注订阅源：直接打开扫码页，页内可选图片识别，全平台一致。

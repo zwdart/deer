@@ -43,28 +43,17 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- 出现在系统分享面板：文字 / 链接 -->
+            <!-- 出现在系统分享面板：所有类型（文字 / 链接 / 任意文件），交 ShareIntake 暂存到近聊草稿 -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>
                 <category android:name="android.intent.category.DEFAULT"/>
-                <data android:mimeType="text/plain"/>
+                <data android:mimeType="*/*"/>
             </intent-filter>
-            <!-- 单文件分享（图片 / 视频 / 音频 / 其他文件） -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <data android:mimeType="image/*"/>
-                <data android:mimeType="video/*"/>
-                <data android:mimeType="audio/*"/>
-                <data android:mimeType="application/*"/>
-            </intent-filter>
-            <!-- 多文件分享 -->
+            <!-- 多文件分享（任意类型） -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND_MULTIPLE"/>
                 <category android:name="android.intent.category.DEFAULT"/>
-                <data android:mimeType="image/*"/>
-                <data android:mimeType="video/*"/>
-                <data android:mimeType="application/*"/>
+                <data android:mimeType="*/*"/>
             </intent-filter>
         </activity>
         <!-- 供聊天接收的 APK 通过 content:// URI 交给系统安装程序 -->
