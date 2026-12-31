@@ -106,7 +106,7 @@ lib/
 | `cache/images/`、`cache/transfers/` | 图片与传输临时缓存 |
 | `<downloadDir>/rss/`、`<downloadDir>/notes/` | RSS、记事本导出回退目录 |
 | `<downloadDir>/Screenshots/` 或图片目录 | 截图/保存图片相关目录 |
-| `<downloadDir>/deer-updates/`（系统下载目录） | 更新安装包下载目录（`UpdateService.defaultDownloadDirectory()`） |
+| `<downloadDir>/updates/`（系统下载目录） | 更新安装包下载目录（`UpdateService.defaultDownloadDirectory()`） |
 
 ## 7. 模块边界与依赖
 

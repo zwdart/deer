@@ -72,7 +72,6 @@ enum FeedLibraryAction {
   importCsv,
   exportOpml,
   exportCsv,
-  backup,
   exportSync,
   importSync,
 }
@@ -2309,49 +2308,43 @@ Future<FeedLibraryAction?> showFeedLibraryMenu(
 ) async {
   final action = await showAdaptiveActionSheet<FeedLibraryAction>(
     context,
-    title: tr('rss.tools_group_backup'),
+    title: tr('rss.backup_import_export'),
     actions: [
       AdaptiveSheetAction(
         value: FeedLibraryAction.exportSync,
         label: tr('rss.export_sync'),
-        icon: Icons.sync_alt,
-        section: tr('rss.tools_group_sync'),
+        icon: Icons.file_upload_outlined,
+        section: tr('rss.tools_group_sync_bundle'),
       ),
       AdaptiveSheetAction(
         value: FeedLibraryAction.importSync,
         label: tr('rss.import_sync'),
         icon: Icons.file_download_outlined,
-        section: tr('rss.tools_group_sync'),
-      ),
-      AdaptiveSheetAction(
-        value: FeedLibraryAction.importOpml,
-        label: tr('rss.import_opml'),
-        icon: Icons.rss_feed_outlined,
-        section: tr('rss.tools_group_subscriptions'),
-      ),
-      AdaptiveSheetAction(
-        value: FeedLibraryAction.importCsv,
-        label: tr('ui.import_csv'),
-        icon: Icons.table_chart_outlined,
-        section: tr('rss.tools_group_subscriptions'),
-      ),
-      AdaptiveSheetAction(
-        value: FeedLibraryAction.backup,
-        label: tr('rss.back_up_now'),
-        icon: Icons.backup_outlined,
-        section: tr('rss.tools_group_backup'),
+        section: tr('rss.tools_group_sync_bundle'),
       ),
       AdaptiveSheetAction(
         value: FeedLibraryAction.exportOpml,
         label: tr('rss.export_opml'),
-        icon: Icons.rss_feed_outlined,
-        section: tr('rss.tools_group_backup'),
+        icon: Icons.file_upload_outlined,
+        section: tr('rss.tools_group_opml'),
+      ),
+      AdaptiveSheetAction(
+        value: FeedLibraryAction.importOpml,
+        label: tr('rss.import_opml'),
+        icon: Icons.file_download_outlined,
+        section: tr('rss.tools_group_opml'),
       ),
       AdaptiveSheetAction(
         value: FeedLibraryAction.exportCsv,
         label: tr('ui.export_csv'),
-        icon: Icons.table_chart_outlined,
-        section: tr('rss.tools_group_backup'),
+        icon: Icons.file_upload_outlined,
+        section: tr('rss.tools_group_csv'),
+      ),
+      AdaptiveSheetAction(
+        value: FeedLibraryAction.importCsv,
+        label: tr('ui.import_csv'),
+        icon: Icons.file_download_outlined,
+        section: tr('rss.tools_group_csv'),
       ),
     ],
   );
@@ -2361,15 +2354,6 @@ Future<FeedLibraryAction?> showFeedLibraryMenu(
       await _importFile(context, rss, false);
     case FeedLibraryAction.importCsv:
       await _importFile(context, rss, true);
-    case FeedLibraryAction.backup:
-      final path = await rss.backupNow();
-      if (context.mounted) {
-        await showFileReadyDialog(
-          context,
-          title: tr('ui.backup_done'),
-          path: path,
-        );
-      }
     case FeedLibraryAction.exportOpml:
       final opml = await rss.exportOpml();
       if (!context.mounted) break;

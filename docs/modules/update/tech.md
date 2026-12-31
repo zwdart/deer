@@ -123,7 +123,7 @@
   - 结束后若 `asset.size > 0 && received != asset.size` 抛「下载不完整，请重试」；
   - 删除旧目标文件后 `.part` 重命名为正式文件；失败时清理 `.part`；
   - 错误映射：`UpdateException` 原样抛出；超时 →「下载超时，请稍后重试」；`SocketException` →「下载失败，请检查网络连接」。
-- `defaultDownloadDirectory()`：`getDownloadsDirectory()` → 失败则 `getExternalStorageDirectory()` → 再失败用 `getApplicationDocumentsDirectory()`；返回 `<root>/deer-updates`。
+- `defaultDownloadDirectory()`：`getDownloadsDirectory()` → 失败则 `getExternalStorageDirectory()` → 再失败用 `getApplicationDocumentsDirectory()`；返回 `<root>/xin.dart.deer/updates`。
 
 ### 4.4 打开与分享
 

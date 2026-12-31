@@ -56,7 +56,7 @@ void main() {
     // 首屏即可看到，不需要滚动：说明它就在第二个模块的位置。
     final update = find.byTooltip('检查更新');
     final source = find.byTooltip('版本更新源');
-    final home = find.byTooltip('项目主页');
+    final home = find.byTooltip('官网');
     final links = find.byTooltip('设置关于页链接');
     expect(update, findsOneWidget);
     expect(source, findsOneWidget);
@@ -66,7 +66,7 @@ void main() {
     // 不再有图标加文字的按钮。
     expect(find.text('检查更新'), findsNothing);
     expect(find.text('版本更新源'), findsNothing);
-    expect(find.text('项目主页'), findsNothing);
+    expect(find.text('官网'), findsNothing);
     expect(find.text('设置关于页链接'), findsNothing);
 
     // 四个图标在同一行、等距排开。

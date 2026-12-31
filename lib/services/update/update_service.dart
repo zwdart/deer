@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/paths.dart';
 import '../apk_installer.dart';
 import 'update_models.dart';
 import 'update_platform.dart';
@@ -346,7 +347,7 @@ class UpdateService {
       } catch (_) {}
     }
     root ??= await getApplicationDocumentsDirectory();
-    return Directory(p.join(root.path, 'deer-updates'));
+    return Directory(p.join(root.path, appFolderName, 'updates'));
   }
 
   /// Opens an installer/archive. iOS cannot install unsigned packages, so it

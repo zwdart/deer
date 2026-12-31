@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:deer/services/image_store.dart';
 import 'package:deer/ui/screens/image_gallery_screen.dart';
@@ -19,6 +20,9 @@ Future<void> _pumpGallery(
   WidgetTester tester, {
   int count = 3,
   int initialIndex = 0,
+  bool? canShareFile,
+  Future<void> Function(String path)? onSendToNearby,
+  Future<Directory> Function()? tempDirProvider,
 }) async {
   final urls = [for (var i = 0; i < count; i++) 'https://img.test/$i.png'];
   await tester.pumpWidget(
@@ -32,6 +36,9 @@ Future<void> _pumpGallery(
         initialIndex: initialIndex,
         title: '测试文章',
         loader: (_) async => _pixel,
+        canShareFile: canShareFile,
+        onSendToNearby: onSendToNearby,
+        tempDirProvider: tempDirProvider,
       ),
     ),
   );
@@ -143,15 +150,74 @@ void main() {
     expect(find.text('1 / 3'), findsOneWidget);
   });
 
-  testWidgets('长按弹出操作菜单：保存、分享、复制链接', (tester) async {
+  testWidgets('未放大时双指捏合缩放不误翻页', (tester) async {
     await _pumpGallery(tester);
+
+    final center = tester.getCenter(find.byType(PageView));
+    final first = await tester.startGesture(center + const Offset(-30, 0));
+    final second = await tester.startGesture(center + const Offset(30, 0));
+    await tester.pump();
+    // 两指同时大幅横向移动，模拟捏合/误触，不应触发翻页。
+    await first.moveBy(const Offset(-150, 0));
+    await second.moveBy(const Offset(150, 0));
+    await tester.pump();
+    await first.up();
+    await second.up();
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 / 3'), findsOneWidget);
+  });
+
+  testWidgets('长按弹出操作菜单：保存、发送到近聊、复制链接；支持分享时含分享图片', (tester) async {
+    await _pumpGallery(tester, canShareFile: true);
 
     await tester.longPress(find.byType(PageView));
     await tester.pumpAndSettle();
 
     expect(find.text('保存图片到本地'), findsOneWidget);
     expect(find.text('分享图片'), findsOneWidget);
+    expect(find.text('发送到近聊'), findsOneWidget);
     expect(find.text('复制链接'), findsOneWidget);
+  });
+
+  testWidgets('平台不支持文件分享时隐藏「分享图片」，其余菜单项保留', (tester) async {
+    await _pumpGallery(tester, canShareFile: false);
+
+    await tester.longPress(find.byType(PageView));
+    await tester.pumpAndSettle();
+
+    expect(find.text('保存图片到本地'), findsOneWidget);
+    expect(find.text('分享图片'), findsNothing);
+    expect(find.text('发送到近聊'), findsOneWidget);
+    expect(find.text('复制链接'), findsOneWidget);
+  });
+
+  testWidgets('「发送到近聊」把落盘的图片路径交给近聊草稿流程', (tester) async {
+    String? stagedPath;
+    await _pumpGallery(
+      tester,
+      canShareFile: false,
+      tempDirProvider: () async => Directory.systemTemp,
+      onSendToNearby: (path) async {
+        stagedPath = path;
+      },
+    );
+
+    await tester.longPress(find.byType(PageView));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('发送到近聊'));
+    // 落盘是真实文件 IO：pump 推进 widget 的 async 链，runAsync 让真实 IO 完成。
+    for (var i = 0; i < 30 && stagedPath == null; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    await tester.pumpAndSettle();
+
+    expect(stagedPath, isNotNull);
+    expect(stagedPath, endsWith('.png'));
+    expect(File(stagedPath!).existsSync(), isTrue);
   });
 
   testWidgets('长按菜单里复制链接会写入剪贴板并提示', (tester) async {

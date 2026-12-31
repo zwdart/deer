@@ -281,8 +281,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(width: 18),
                     _AboutIconButton(
                       icon: Icons.public,
-                      tooltip: L10n.instance.tr('ui.project_page'),
-                      onTap: () => openUrl('https://github.com/zwdart/deer'),
+                      tooltip: L10n.instance.tr('about.link_website'),
+                      onTap: () => openUrl(
+                        context.read<RssController>().settings.websiteUrl,
+                      ),
                     ),
                     const SizedBox(width: 18),
                     _AboutIconButton(
@@ -1296,7 +1298,7 @@ class _SwitchRow extends StatelessWidget {
   }
 }
 
-/// 近聊文件占用与未引用文件清理。
+/// 近聊文件占用与清理。
 class _NearbyFilesRow extends StatefulWidget {
   final NearbyController controller;
 
@@ -1325,14 +1327,60 @@ class _NearbyFilesRowState extends State<_NearbyFilesRow> {
   Future<void> _clean() async {
     if (_cleaning) return;
     setState(() => _cleaning = true);
-    final freed = await widget.controller.cleanupNearbyOrphanFiles();
+    final files = await widget.controller.nearbyManagedFiles();
+    final deletable = files.where((f) => f.deletable).toList();
+    final activeCount = files.where((f) => f.active).length;
+    if (!mounted) return;
+    if (deletable.isEmpty) {
+      setState(() => _cleaning = false);
+      showAppSnack(
+        context,
+        files.isEmpty
+            ? L10n.instance.tr('nearby.cleanup_none')
+            : L10n.instance.tr('nearby.cache_nothing_deleted_in_use'),
+      );
+      return;
+    }
+    final bytes = deletable.fold<int>(0, (sum, f) => sum + f.size);
+    var message = L10n.instance.trf('nearby.cache_delete_all_message', [
+      '${deletable.length}',
+      humanSize(bytes),
+    ]);
+    if (activeCount > 0) {
+      message =
+          '$message\n'
+          '${L10n.instance.trf('nearby.cache_active_kept', ['$activeCount'])}';
+    }
+    if (deletable.any((f) => f.referenced)) {
+      message =
+          '$message\n\n${L10n.instance.tr('nearby.cache_referenced_warning')}';
+    }
+    setState(() => _cleaning = false);
+    final confirmed = await confirmAction(
+      context,
+      title: L10n.instance.tr('nearby.cache_delete_title'),
+      message: message,
+      confirm: L10n.instance.tr('ui.delete'),
+      destructive: true,
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _cleaning = true);
+    var deleted = 0;
+    var freed = 0;
+    try {
+      final result = await widget.controller.deleteNearbyFiles(
+        deletable.map((f) => f.path).toList(),
+      );
+      deleted = result.deleted;
+      freed = result.freedBytes;
+    } catch (_) {}
     if (!mounted) return;
     setState(() => _cleaning = false);
     showAppSnack(
       context,
-      freed > 0
+      deleted > 0
           ? L10n.instance.trf('nearby.cleanup_done', [humanSize(freed)])
-          : L10n.instance.tr('nearby.cleanup_none'),
+          : L10n.instance.tr('nearby.cache_nothing_deleted_in_use'),
     );
     await _load();
   }

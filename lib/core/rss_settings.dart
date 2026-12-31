@@ -65,7 +65,7 @@ class RssSettings {
 
   /// 「小店」入口的旧默认值（GitHub 仓库）；老配置里仍是该值或留空时自动切到新默认。
   static const legacyHomepageUrl = 'https://github.com/zwdart/deer';
-  static const defaultSponsorUrl = 'https://github.com/sponsors/zwdart';
+  static const defaultSponsorUrl = defaultWebsiteUrl;
   static const defaultDiscoverUrl = 'https://www.dart.xin/pubrss';
 
   double get qrImageScale => switch (qrImageQuality) {

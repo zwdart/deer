@@ -3,15 +3,32 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:mime/mime.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/i18n.dart';
 import '../../core/image_utils.dart';
+import '../../nearby/nearby_controller.dart';
 import '../../services/image_store.dart';
 import '../adaptive.dart';
+
+/// 当前平台能否通过 share_plus 分享本地文件。
+/// Linux 完全不支持；Windows 10 1809 (build 17763) 以下不支持。
+bool _canShareImageFile() {
+  if (AppPlatform.isLinux) return false;
+  if (AppPlatform.isWindows) {
+    final match = RegExp(r'10\.0\.(\d+)').firstMatch(Platform.version);
+    if (match != null) {
+      final build = int.tryParse(match.group(1)!);
+      if (build != null && build < 17763) return false;
+    }
+  }
+  return true;
+}
 
 /// 图片字节加载器，测试里可替换成内存数据，避免真的走网络。
 typedef ImageBytesLoader = Future<Uint8List?> Function(String url);
@@ -43,12 +60,24 @@ class ImageGalleryScreen extends StatefulWidget {
   /// 测试注入；为空时走 [loadImageBytes]（离线仓库 → 缓存 → 网络）。
   final ImageBytesLoader? loader;
 
+  /// 是否显示「分享图片」；为空时按平台能力判断（Linux / 旧 Windows 隐藏）。
+  final bool? canShareFile;
+
+  /// 测试注入「发送到近聊」；为空时走 NearbyController.stageSharedContent。
+  final Future<void> Function(String path)? onSendToNearby;
+
+  /// 测试注入临时目录；为空时走 [getTemporaryDirectory]。
+  final Future<Directory> Function()? tempDirProvider;
+
   const ImageGalleryScreen({
     super.key,
     required this.urls,
     this.initialIndex = 0,
     this.title,
     this.loader,
+    this.canShareFile,
+    this.onSendToNearby,
+    this.tempDirProvider,
   });
 
   @override
@@ -70,6 +99,10 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
   double _dragDx = 0;
   double _dragDy = 0;
   bool _swipeHandled = false;
+
+  /// 多指（捏合缩放）出现时暂停翻页判定，避免捏合时误翻页。
+  final Set<int> _activePointers = <int>{};
+  bool _multiTouch = false;
 
   /// 同一张图可能被查看、保存、分享多次，字节只取一次。
   final Map<String, Uint8List> _bytes = {};
@@ -110,9 +143,15 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
   void _toggleChrome() => setState(() => _chrome = !_chrome);
 
   /// 滑动判定：只跟踪第一根手指 / 鼠标，横向位移超过阈值就翻页。
-  /// 放大状态下不翻页，拖动交给 InteractiveViewer 平移图片。
+  /// 放大状态下不翻页，拖动交给 InteractiveViewer 平移图片；
+  /// 出现第二根手指（捏合缩放）时放弃翻页判定，避免缩放误翻页。
   void _onPointerDown(PointerDownEvent event) {
-    if (_trackPointer != null) return;
+    _activePointers.add(event.pointer);
+    if (_activePointers.length > 1) {
+      _multiTouch = true;
+      _trackPointer = null;
+      return;
+    }
     _trackPointer = event.pointer;
     _dragDx = 0;
     _dragDy = 0;
@@ -120,17 +159,20 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
   }
 
   void _onPointerMove(PointerMoveEvent event) {
+    if (_multiTouch) return;
     if (event.pointer != _trackPointer || _swipeHandled || _zoomed) return;
     _dragDx += event.delta.dx;
     _dragDy += event.delta.dy;
   }
 
   void _onPointerUp(PointerEvent event) {
+    _activePointers.remove(event.pointer);
+    if (_activePointers.length < 2) _multiTouch = false;
     if (event.pointer != _trackPointer) return;
     final dx = _dragDx;
     final dy = _dragDy;
     _trackPointer = null;
-    if (_swipeHandled || _zoomed) return;
+    if (_swipeHandled || _zoomed || _multiTouch) return;
     // 横向位移要明显大于纵向，避免轻微斜拖就翻页。
     if (dx.abs() < 60 || dx.abs() <= dy.abs()) return;
     _swipeHandled = true;
@@ -155,10 +197,17 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
             label: tr('image.save_as'),
             icon: Icons.save_alt,
           ),
+        // 平台不支持文件分享时隐藏，避免必然失败的「分享失败」提示。
+        if (widget.canShareFile ?? _canShareImageFile())
+          AdaptiveSheetAction(
+            value: 'share',
+            label: tr('image.share_image'),
+            icon: Icons.share_outlined,
+          ),
         AdaptiveSheetAction(
-          value: 'share',
-          label: tr('image.share_image'),
-          icon: Icons.share_outlined,
+          value: 'sendNearby',
+          label: tr('image.send_to_nearby'),
+          icon: Icons.devices_other_outlined,
         ),
         AdaptiveSheetAction(
           value: 'copy',
@@ -175,6 +224,8 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
         await _saveAs(url);
       case 'share':
         await _share(url);
+      case 'sendNearby':
+        await _sendToNearby(url);
       case 'copy':
         await _copyLink(url);
     }
@@ -223,6 +274,20 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
     } catch (_) {}
   }
 
+  /// 把图片字节写成临时文件，扩展名优先按内容魔数识别，识别不出再按 URL 猜。
+  /// 系统分享与发送到近聊共用，避免接收方因扩展名与实际格式不符打不开。
+  Future<File> _writeShareTempFile(String url, Uint8List bytes) async {
+    final dir = await (widget.tempDirProvider ?? getTemporaryDirectory)();
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final mime = lookupMimeType('', headerBytes: bytes);
+    final ext = mime == null
+        ? guessImageExt(url)
+        : '.${extensionFromMime(mime) ?? 'png'}';
+    final file = File(p.join(dir.path, 'deer_share_$stamp$ext'));
+    await file.writeAsBytes(bytes);
+    return file;
+  }
+
   Future<void> _share(String url) async {
     final bytes = await _load(url);
     if (!mounted) return;
@@ -231,18 +296,37 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
       return;
     }
     try {
-      final dir = await getTemporaryDirectory();
-      final stamp = DateTime.now().millisecondsSinceEpoch;
-      final file = File(
-        p.join(dir.path, 'deer_share_$stamp${guessImageExt(url)}'),
-      );
-      await file.writeAsBytes(bytes);
+      final file = await _writeShareTempFile(url, bytes);
       await SharePlus.instance.share(
         ShareParams(files: [XFile(file.path)], text: widget.title),
       );
     } catch (_) {
-      // 桌面端没有可用的分享目标时，退化成复制链接，至少能贴到别处。
+      // 没有可用的分享目标时，退化成复制链接，至少能贴到别处。
       await _copyLink(url, message: tr('image.share_failed_link_copied'));
+    }
+  }
+
+  /// 复用近聊的「暂存 → 选设备 → 发送」草稿流程：把图片落盘后交给
+  /// NearbyController.stageSharedContent，它会自动打开近聊页并显示草稿卡。
+  Future<void> _sendToNearby(String url) async {
+    final bytes = await _load(url);
+    if (!mounted) return;
+    if (bytes == null) {
+      _snack(tr('image.download_failed'));
+      return;
+    }
+    try {
+      final file = await _writeShareTempFile(url, bytes);
+      if (!mounted) return;
+      if (widget.onSendToNearby != null) {
+        await widget.onSendToNearby!(file.path);
+      } else {
+        await context.read<NearbyController>().stageSharedContent(
+          files: [file.path],
+        );
+      }
+    } catch (_) {
+      if (mounted) _snack(tr('image.send_to_nearby_failed'));
     }
   }
 
@@ -573,69 +657,65 @@ class _GalleryPageState extends State<_GalleryPage> {
       onLongPress: widget.onLongPress,
       onDoubleTapDown: (details) => _doubleTapAt = details.localPosition,
       onDoubleTap: _toggleZoom,
-      // 未放大时用 IgnorePointer 屏蔽 InteractiveViewer 的手势：
-      // 它的 scale 手势识别器会赢下竞技场，导致 PageView 永远收不到拖动
-      // （鼠标和触摸都一样），翻页就彻底失效了。放大后（双击进入）再打开。
-      child: IgnorePointer(
-        ignoring: !_zoomed,
-        child: InteractiveViewer(
-          transformationController: _transform,
-          minScale: 1,
-          maxScale: 4,
-          // 未放大时把水平拖动让给 PageView 翻页，放大后才允许拖动图片。
-          panEnabled: _zoomed,
-          child: Center(
-            child: FutureBuilder<Uint8List?>(
-              future: _bytes,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
-                  return const SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white38,
+      // 缩放常驻：双指捏合可直接放大，不必先双击。未放大时关闭 pan，
+      // 把单指水平拖动让给外层 Listener 翻页；放大后 panEnabled 打开，
+      // 由 InteractiveViewer 平移图片，外层靠 _zoomed 保护不翻页。
+      child: InteractiveViewer(
+        transformationController: _transform,
+        minScale: 1,
+        maxScale: 4,
+        panEnabled: _zoomed,
+        child: Center(
+          child: FutureBuilder<Uint8List?>(
+            future: _bytes,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white38,
+                  ),
+                );
+              }
+              final bytes = snapshot.data;
+              if (bytes == null) {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.broken_image_outlined,
+                      size: 34,
+                      color: Colors.white30,
                     ),
-                  );
-                }
-                final bytes = snapshot.data;
-                if (bytes == null) {
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.broken_image_outlined,
-                        size: 34,
-                        color: Colors.white30,
+                    const SizedBox(height: 10),
+                    Text(
+                      tr('image.download_failed'),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: Colors.white54,
                       ),
-                      const SizedBox(height: 10),
-                      Text(
-                        tr('image.download_failed'),
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: Colors.white54,
-                        ),
-                      ),
-                    ],
-                  );
-                }
-                // 徽章/logo 的 SVG 不能被位图解码器处理，交给矢量渲染。
-                if (isSvgBytes(bytes)) {
-                  return SvgPicture.memory(
-                    bytes,
-                    fit: BoxFit.contain,
-                    width: MediaQuery.sizeOf(context).width,
-                  );
-                }
-                return Image.memory(
+                    ),
+                  ],
+                );
+              }
+              // 徽章/logo 的 SVG 不能被位图解码器处理，交给矢量渲染。
+              if (isSvgBytes(bytes)) {
+                return SvgPicture.memory(
                   bytes,
                   fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                  // 手机上的超长图按 2048 宽解码，避免原图直接吃光内存。
-                  cacheWidth: 2048,
+                  width: MediaQuery.sizeOf(context).width,
                 );
-              },
-            ),
+              }
+              return Image.memory(
+                bytes,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+                // 手机上的超长图按 2048 宽解码，避免原图直接吃光内存。
+                cacheWidth: 2048,
+              );
+            },
           ),
         ),
       ),
