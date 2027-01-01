@@ -179,6 +179,8 @@ class _DetailImageState extends State<DetailImage> {
   }) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg),
+      duration: const Duration(seconds: 4),
+      persist: false,
       action: actionLabel == null || onAction == null
           ? null
           : SnackBarAction(label: actionLabel, onPressed: onAction),

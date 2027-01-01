@@ -3073,6 +3073,11 @@ void main() {
         controller.groupMessagesOf('g1').single.text,
         '分享文字',
       );
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.text('查看'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets('关闭分享面板视为取消并清理待发内容', (tester) async {

@@ -173,6 +173,7 @@ ThemeData buildAppTheme({
       behavior: SnackBarBehavior.floating,
       backgroundColor: c.text,
       contentTextStyle: TextStyle(color: c.background, fontFamily: family),
+      actionTextColor: c.background,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
     filledButtonTheme: FilledButtonThemeData(

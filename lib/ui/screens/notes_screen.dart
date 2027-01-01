@@ -162,6 +162,8 @@ class _NotesScreenState extends State<NotesScreen> {
       ..showSnackBar(
         SnackBar(
           content: Text(tr('notes.deleted')),
+          duration: const Duration(seconds: 5),
+          persist: false,
           action: SnackBarAction(
             label: tr('ui.undo'),
             onPressed: () => notes.restore(removed),

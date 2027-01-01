@@ -372,6 +372,8 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
       ..showSnackBar(
         SnackBar(
           content: Text(message),
+          duration: const Duration(seconds: 4),
+          persist: false,
           action: actionLabel == null || onAction == null
               ? null
               : SnackBarAction(label: actionLabel, onPressed: onAction),

@@ -83,6 +83,8 @@ Future<void> presentNearbyShareTargets(
     ..showSnackBar(
       SnackBar(
         content: Text(message),
+        duration: const Duration(seconds: 4),
+        persist: false,
         action: SnackBarAction(label: tr('ui.view'), onPressed: openChat),
       ),
     );
