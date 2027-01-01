@@ -742,3 +742,69 @@ class _GroupMemberRow extends StatelessWidget {
     );
   }
 }
+
+
+/// 输入近聊地址（ip:port / deer:// 二维码内容），确认后返回原始文本。
+Future<String?> showNearbyAddressDialog(BuildContext context) {
+  return showDialog<String>(
+    context: context,
+    builder: (_) => const _NearbyAddressDialog(),
+  );
+}
+
+class _NearbyAddressDialog extends StatefulWidget {
+  const _NearbyAddressDialog();
+
+  @override
+  State<_NearbyAddressDialog> createState() => _NearbyAddressDialogState();
+}
+
+class _NearbyAddressDialogState extends State<_NearbyAddressDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = _controller.text.trim();
+    if (value.isEmpty) return;
+    Navigator.pop(context, value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(tr('nearby.enter_address')),
+      content: SizedBox(
+        width: 320,
+        child: TextField(
+          controller: _controller,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _submit(),
+          decoration: InputDecoration(
+            labelText: tr('nearby.address_label'),
+            hintText: tr('nearby.address_hint'),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(tr('ui.cancel')),
+        ),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _controller,
+          builder: (context, value, _) => FilledButton(
+            onPressed: value.text.trim().isEmpty ? null : _submit,
+            child: Text(tr('device.connect')),
+          ),
+        ),
+      ],
+    );
+  }
+}

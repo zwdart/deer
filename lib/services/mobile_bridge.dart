@@ -61,7 +61,7 @@ class MobileBridge {
     }
   }
 
-  /// 把已下载文件另存到公共下载目录 `Download/deer`，返回展示路径。
+  /// 把已下载文件另存到公共下载目录 `Download/xin.dart.deer`，返回展示路径。
   /// Android 10+ 走 MediaStore，无需存储权限；旧系统写入失败时返回 null。
   static Future<String?> saveToPublicDownloads(
     String path,
@@ -93,7 +93,7 @@ class MobileBridge {
     }
   }
 
-  /// 打开接收文件所在目录。Android 打开公共 `Download/deer`，
+  /// 打开接收文件所在目录。Android 打开公共 `Download/xin.dart.deer`，
   /// iOS 打开应用 Documents 目录（需在 Files 中显示）。
   static Future<bool> openFolder(String path) async {
     if (!Platform.isAndroid && !Platform.isIOS) return false;

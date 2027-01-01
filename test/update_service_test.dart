@@ -52,12 +52,24 @@ void main() {
   });
 
   group('UpdateFeedParser', () {
+    test('default release feed points to zouon/deer', () {
+      final service = UpdateService();
+      expect(
+        service.feedUrl,
+        'https://api.github.com/repos/zouon/deer/releases/latest',
+      );
+      expect(
+        UpdateService.githubReleases,
+        'https://api.github.com/repos/zouon/deer/releases',
+      );
+    });
+
     test('parses GitHub release JSON', () {
       final release = UpdateFeedParser.parseRelease({
         'tag_name': 'v1.2.0',
         'name': 'deer 1.2.0',
         'body': 'Fixes and improvements',
-        'html_url': 'https://github.com/zwdart/deer/releases/tag/v1.2.0',
+        'html_url': 'https://github.com/zouon/deer/releases/tag/v1.2.0',
         'published_at': '2026-01-02T03:04:05Z',
         'prerelease': false,
         'assets': [

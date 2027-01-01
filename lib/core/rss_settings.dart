@@ -63,8 +63,6 @@ class RssSettings {
   static const defaultWebsiteUrl = 'https://www.dart.xin';
   static const defaultHomepageUrl = 'https://fone.taobao.com';
 
-  /// 「小店」入口的旧默认值（GitHub 仓库）；老配置里仍是该值或留空时自动切到新默认。
-  static const legacyHomepageUrl = 'https://github.com/zwdart/deer';
   static const defaultSponsorUrl = defaultWebsiteUrl;
   static const defaultDiscoverUrl = 'https://www.dart.xin/pubrss';
 
@@ -163,20 +161,16 @@ class RssSettings {
           _ => d.qrImageQuality,
         },
         websiteUrl: _link(m['websiteUrl'], d.websiteUrl),
-        homepageUrl: _link(
-          m['homepageUrl'],
-          d.homepageUrl,
-          legacy: legacyHomepageUrl,
-        ),
+        homepageUrl: _link(m['homepageUrl'], d.homepageUrl),
         sponsorUrl: _link(m['sponsorUrl'], d.sponsorUrl),
         discoverUrl: _link(m['discoverUrl'], d.discoverUrl),
         updateBaseUrl: asString(m['updateBaseUrl']).trim(),
       );
 
-  /// 空值回退到 [fallback]；等于历史默认值 [legacy] 也视为未自定义，一并切到新默认。
-  static String _link(Object? value, String fallback, {String? legacy}) {
+  /// 空值回退到 [fallback]。
+  static String _link(Object? value, String fallback) {
     final text = asString(value).trim();
-    if (text.isEmpty || (legacy != null && text == legacy)) return fallback;
+    if (text.isEmpty) return fallback;
     return text;
   }
 }

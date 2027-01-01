@@ -21,6 +21,7 @@ import java.io.File
 import java.util.Locale
 
 private const val APK_MIME = "application/vnd.android.package-archive"
+private const val DOWNLOAD_SUBDIR = "xin.dart.deer"
 
 class MainActivity : FlutterActivity() {
     private var multicastLock: WifiManager.MulticastLock? = null
@@ -113,7 +114,7 @@ class MainActivity : FlutterActivity() {
                     try {
                         val uri = DocumentsContract.buildDocumentUri(
                             "com.android.externalstorage.documents",
-                            "primary:Download/deer",
+                            "primary:Download/$DOWNLOAD_SUBDIR",
                         )
                         startActivity(
                             Intent(Intent.ACTION_VIEW).apply {
@@ -196,7 +197,7 @@ class MainActivity : FlutterActivity() {
     /// 2. 安装程序必须能通过 content:// URI 读取文件，file:// 与私有目录直传会被拒绝；
     /// 3. MIME 必须是 application/vnd.android.package-archive。
     ///
-    /// URI 优先取公共 Download/deer 下 MediaStore 的 content://（与文件管理器一致，
+    /// URI 优先取公共 Download/xin.dart.deer 下 MediaStore 的 content://（与文件管理器一致，
     /// 系统可长期读取），退回本应用 FileProvider；找不到安装程序时返回 no_installer。
     private fun installApk(path: String): Map<String, String> {
         val source = File(path)
@@ -255,7 +256,7 @@ class MainActivity : FlutterActivity() {
             MediaStore.Files.getContentUri("external")
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val relativePath = Environment.DIRECTORY_DOWNLOADS + "/deer/"
+            val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/$DOWNLOAD_SUBDIR/"
             queryMediaStoreUri(
                 collection,
                 "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?",
@@ -322,7 +323,7 @@ class MainActivity : FlutterActivity() {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
                 put(MediaStore.MediaColumns.MIME_TYPE, type)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/deer")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$DOWNLOAD_SUBDIR")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
@@ -353,7 +354,7 @@ class MainActivity : FlutterActivity() {
                         savedName = cursor.getString(0) ?: displayName
                     }
                 }
-                "Download/deer/$savedName"
+                "Download/$DOWNLOAD_SUBDIR/$savedName"
             } catch (e: Exception) {
                 resolver.delete(uri, null, null)
                 throw e
@@ -361,7 +362,7 @@ class MainActivity : FlutterActivity() {
         } else {
             val dir = File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "deer",
+                DOWNLOAD_SUBDIR,
             )
             if (!dir.exists() && !dir.mkdirs()) return null
             var target = File(dir, displayName)

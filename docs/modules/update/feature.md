@@ -19,7 +19,7 @@
 
 - 读取本机版本：优先使用调用方传入的版本号/构建号，缺失时用 `package_info_plus` 读取（当前 `pubspec.yaml` 版本 `0.0.2+1`）。
 - 更新源：
-  - **默认 GitHub**：`https://api.github.com/repos/zwdart/deer/releases/latest`；
+  - **默认 GitHub**：`https://api.github.com/repos/zouon/deer/releases/latest`；
   - **自定义更新服务器**：在更新源设置里填写地址后立即生效（无需重启），请求 `{地址}/api/versions/latest?platform=<平台>`；若该服务器返回 404 或当前平台未发布（无 `data`），自动回退 GitHub 官方源。
 - 比较规则（语义化版本）：`major.minor.patch`，仅当双方都带构建号时比较构建号，再比较预发布后缀（`beta.2 > beta.1`，`2.0.0-rc.1 < 2.0.0`）。只有远端版本大于本机才视为有更新。
 - 结果状态：已是最新 / 有新版本 / 有新版本但无当前平台安装包 / 检查失败（展示错误原因）。

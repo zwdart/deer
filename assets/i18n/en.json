@@ -1218,10 +1218,6 @@
   "nearby.invalid_qr": "Invalid QR code",
   "nearby.scan_hint": "Scan a device or group QR code",
   "nearby.qr_scan_hint": "Scan the QR code on the computer to connect",
-  "nearby.draft_files": "Ready to send: %s",
-  "nearby.draft_text": "Text ready to send",
-  "nearby.draft_clear": "Clear",
-  "nearby.draft_hint": "Pick a device to send to",
   "nearby.copy": "Copy address",
   "nearby.copied": "Address copied",
   "nearby.chat_disconnected": "Disconnected",
@@ -1388,5 +1384,11 @@
   "ui.install_apk": "Install APK",
   "update.quit_before_install_title": "Quit and install update",
   "update.quit_before_install_message": "deer needs to quit before the installer opens. Transfers in progress will be interrupted. Reopen deer after installation.",
-  "update.quit_before_install_confirm": "Quit and Install"
+  "update.quit_before_install_confirm": "Quit and Install",
+  "nearby.share_to": "Send to",
+  "nearby.share_files": "Files: %s",
+  "nearby.share_saved": "Saved to %s — you can retry in the chat",
+  "nearby.share_sent": "Sent to %s",
+  "nearby.share_empty": "No groups or devices yet. Scan a code or enter an address to connect.",
+  "image.file_missing": "Image no longer exists"
 }

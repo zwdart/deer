@@ -51,7 +51,7 @@ class ShareIntake {
     if (_isDuplicate(key)) return;
 
     controller
-        .stageSharedContent(text: text, files: files)
+        .beginShare(text: text, files: files)
         .catchError((_) {});
   }
 

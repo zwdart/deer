@@ -23,9 +23,9 @@ typedef UpdateProgress = void Function(int received, int total);
 /// [authorization]); the JSON parser already accepts both field sets.
 class UpdateService {
   static const String githubLatestRelease =
-      'https://api.github.com/repos/zwdart/deer/releases/latest';
+      'https://api.github.com/repos/zouon/deer/releases/latest';
   static const String githubReleases =
-      'https://api.github.com/repos/zwdart/deer/releases';
+      'https://api.github.com/repos/zouon/deer/releases';
 
   final String feedUrl;
   final String userAgent;

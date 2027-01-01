@@ -550,7 +550,7 @@ jobs:
           Release:        1%{?dist}
           Summary:        deer LAN peer-to-peer chat
           License:        MIT
-          URL:            https://github.com/zwdart/deer
+          URL:            https://www.dart.xin
           BuildArch:      ${RPM_ARCH}
           Requires:       gtk3
 

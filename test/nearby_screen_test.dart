@@ -12,6 +12,8 @@ import 'package:deer/ui/screens/nearby_files_screen.dart';
 import 'package:deer/ui/screens/nearby_group_chat_screen.dart';
 import 'package:deer/ui/screens/nearby_info_dialogs.dart';
 import 'package:deer/ui/screens/nearby_screen.dart';
+import 'package:deer/ui/screens/nearby_share_sheet.dart';
+import 'package:deer/ui/screens/fullscreen_image_viewer.dart';
 import 'package:deer/ui/theme.dart';
 import 'package:deer/ui/widgets/about_links.dart';
 import 'package:flutter/gestures.dart';
@@ -3031,4 +3033,158 @@ void main() {
       expect(nearbyAttachmentErrorKey(Exception('boom')), 'nearby.pick_failed');
     });
   });
+  group('分享目标面板', () {
+    testWidgets('分享文字点选群聊后直接发进群聊并释放待发内容', (tester) async {
+      final group = NearbyGroup(id: 'g1', name: '项目群');
+      final controller = _FakeNearby(groups: [group]);
+      addTearDown(controller.dispose);
+      await controller.beginShare(text: '分享文字');
+      expect(controller.pendingShare?.text, '分享文字');
+
+      await tester.pumpWidget(
+        wrap(
+          controller,
+          Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () =>
+                      presentNearbyShareTargets(context, controller),
+                  child: const Text('打开分享面板'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开分享面板'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('发送到'), findsOneWidget);
+      expect(find.text('项目群'), findsOneWidget);
+      expect(find.text('分享文字'), findsOneWidget);
+
+      await tester.tap(find.text('项目群'));
+      await tester.pumpAndSettle();
+
+      expect(controller.pendingShare, isNull);
+      expect(controller.groupSentTexts, ['分享文字']);
+      expect(
+        controller.groupMessagesOf('g1').single.text,
+        '分享文字',
+      );
+    });
+
+    testWidgets('关闭分享面板视为取消并清理待发内容', (tester) async {
+      final controller = _FakeNearby();
+      addTearDown(controller.dispose);
+      await controller.beginShare(text: '不要了');
+
+      await tester.pumpWidget(
+        wrap(
+          controller,
+          Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () =>
+                      presentNearbyShareTargets(context, controller),
+                  child: const Text('打开分享面板'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开分享面板'));
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.text('发送到'))).pop();
+      await tester.pumpAndSettle();
+
+      expect(controller.pendingShare, isNull);
+      expect(controller.groupSentTexts, isEmpty);
+      expect(controller.sentTexts, isEmpty);
+    });
+  });
+
+  group('聊天全屏看图', () {
+    testWidgets('点击图片消息打开全屏看图，可从当前张切换到下一张', (tester) async {
+      final dir = Directory.systemTemp.createTempSync('deer-chat-gallery-');
+      addTearDown(() {
+        try {
+          dir.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final raw = img.Image(width: 20, height: 20);
+      img.fill(raw, color: img.ColorRgb8(80, 160, 220));
+      final bytes = img.encodePng(raw);
+      final first = File('${dir.path}/一.png')..writeAsBytesSync(bytes);
+      final second = File('${dir.path}/二.png')..writeAsBytesSync(bytes);
+      final device = NearbyDevice(id: 'p1', name: '电脑', link: NearbyLink.connected);
+      NearbyMessage imageMsg(String id, File file, int ts) => NearbyMessage(
+        id: id,
+        peerId: 'p1',
+        mine: true,
+        kind: NearbyMessageKind.file,
+        fileName: file.uri.pathSegments.last,
+        fileSize: bytes.length,
+        transferredBytes: bytes.length,
+        filePath: file.path,
+        mime: 'image/png',
+        status: NearbyMessageStatus.sent,
+        ts: ts,
+      );
+      final controller = _FakeNearby(
+        devices: [device],
+        messages: {
+          'p1': [
+            imageMsg('img1', first, 1000),
+            imageMsg('img2', second, 2000),
+          ],
+        },
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        wrap(controller, const NearbyChatScreen(peerId: 'p1')),
+      );
+      await tester.runAsync(() async {
+        for (var i = 0; i < 30; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump();
+          if (find.byType(Image).evaluate().length >= 2) break;
+        }
+      });
+      await tester.pump();
+      expect(find.byType(Image), findsNWidgets(2));
+
+      await tester.tap(find.byKey(const ValueKey('nearby-image-img1')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.runAsync(() async {
+        for (var i = 0; i < 30; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump();
+          if (find.byType(CircularProgressIndicator).evaluate().isEmpty) break;
+        }
+      });
+      await tester.pump();
+
+      expect(find.byType(FullscreenImageViewer), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
+
+      await tester.fling(find.byType(PageView), const Offset(-420, 0), 1200);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.runAsync(() async {
+        for (var i = 0; i < 30; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump();
+          if (find.byType(CircularProgressIndicator).evaluate().isEmpty) break;
+        }
+      });
+      await tester.pump();
+      expect(find.text('2 / 2'), findsOneWidget);
+    });
+  });
+
 }

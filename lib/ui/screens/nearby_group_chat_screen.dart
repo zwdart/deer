@@ -12,6 +12,7 @@ import '../adaptive.dart';
 import '../dialogs/dialogs.dart';
 import '../theme.dart';
 import 'nearby_chat_screen.dart';
+import 'nearby_image_gallery.dart';
 import 'nearby_info_dialogs.dart';
 import 'nearby_message_actions.dart';
 
@@ -243,6 +244,11 @@ class _NearbyGroupChatScreenState extends State<NearbyGroupChatScreen> {
                           key: ValueKey('${m.senderId}-${m.id}'),
                           message: m,
                           onMenu: (pos) => _openMessageMenu(c, m, pos),
+                          onOpenImage: () => openNearbyImageGallery(
+                            context,
+                            messages: messages,
+                            messageId: m.id,
+                          ),
                           senderName: !m.mine && m.senderName.trim().isNotEmpty
                               ? m.senderName
                               : null,

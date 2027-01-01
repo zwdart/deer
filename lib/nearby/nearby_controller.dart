@@ -76,11 +76,11 @@ class NearbyController extends ChangeNotifier {
   /// 当前打开的会话（仅内存），供文件共享页「发送到聊天」等外部入口使用。
   String activeChatId = '';
 
-  /// 系统分享投递进来的待发内容。
-  NearbyDraft? draft;
+  /// 一次分享流程中的临时待发内容；选完目标或取消后立即清空。
+  NearbyPendingShare? pendingShare;
 
-  /// 系统分享需要把界面带到近聊页时回调（由 App 注入导航）。
-  void Function()? onOpenNearby;
+  /// 收到分享、需要弹出目标选择面板时回调（由 App 注入导航）。
+  void Function()? onPresentShareTargets;
 
   bool get initialized => _initialized;
   bool get pageVisible => _pageDepth > 0;
@@ -2480,7 +2480,7 @@ class NearbyController extends ChangeNotifier {
       _storeMessages(inc.msg.peerId);
     }
     _notify();
-    // 手机端把收到的文件另存到公共 Download/deer，文件管理器里能直接找到；
+    // 手机端把收到的文件另存到公共 Download/xin.dart.deer，文件管理器里能直接找到；
     // 语音是应用内播放的临时内容，不往公共目录写。
     if (Platform.isAndroid && !inc.msg.isVoice) {
       unawaited(
@@ -2582,7 +2582,7 @@ class NearbyController extends ChangeNotifier {
     for (final inc in _incoming.values) {
       add(inc.msg);
     }
-    for (final path in draft?.files ?? const <String>[]) {
+    for (final path in pendingShare?.files ?? const <String>[]) {
       if (path.isNotEmpty) refs.add(_normalizePath(path));
     }
     return refs;
@@ -2608,7 +2608,7 @@ class NearbyController extends ChangeNotifier {
         active.add(_normalizePath(inc.msg.filePath));
       }
     }
-    for (final path in draft?.files ?? const <String>[]) {
+    for (final path in pendingShare?.files ?? const <String>[]) {
       if (path.isNotEmpty) active.add(_normalizePath(path));
     }
     return active;
@@ -2806,7 +2806,9 @@ class NearbyController extends ChangeNotifier {
   // ---------------------------------------------------------------------------
   // 系统分享待发内容
 
-  Future<void> stageSharedContent({
+  /// 接收一次分享：文件复制到暂存目录、文字保留，随后弹出目标选择面板。
+  /// 不进入常驻草稿状态；新的分享会替换旧的待发内容并清理旧暂存文件。
+  Future<void> beginShare({
     String text = '',
     List<String> files = const [],
   }) async {
@@ -2829,9 +2831,11 @@ class NearbyController extends ChangeNotifier {
       }
     }
     if (trimmed.isEmpty && copied.isEmpty) return;
-    draft = NearbyDraft(text: trimmed, files: copied);
+    final previous = pendingShare;
+    pendingShare = NearbyPendingShare(text: trimmed, files: copied);
+    if (previous != null) unawaited(_deleteStagedFiles(previous.files));
     _notify();
-    onOpenNearby?.call();
+    onPresentShareTargets?.call();
   }
 
   Future<String> _uniquePathIn(String dir, String name) async {
@@ -2905,12 +2909,13 @@ class NearbyController extends ChangeNotifier {
     return targets.length;
   }
 
-  void clearDraft() {
-    final files = draft?.files ?? const <String>[];
-    if (draft == null) return;
-    draft = null;
+  /// 取消本次分享：释放待发内容并删除暂存副本。
+  void clearPendingShare() {
+    final current = pendingShare;
+    if (current == null) return;
+    pendingShare = null;
     _notify();
-    unawaited(_deleteStagedFiles(files));
+    unawaited(_deleteStagedFiles(current.files));
   }
 
   Future<void> _deleteStagedFiles(Iterable<String> stagedPaths) async {
@@ -2927,16 +2932,40 @@ class NearbyController extends ChangeNotifier {
     }
   }
 
-  Future<void> sendDraftTo(String peerId) async {
-    final d = draft;
-    if (d == null || d.isEmpty) return;
-    draft = null;
-    _notify();
-    if (d.text.trim().isNotEmpty) unawaited(sendText(peerId, d.text));
-    if (d.files.isNotEmpty) {
-      await sendFiles(peerId, d.files);
-      await _deleteStagedFiles(d.files);
+  /// 把当前待发内容发送到指定设备或群聊。
+  /// 目标不存在时保留待发内容并返回 false；选中后立即释放待发状态，
+  /// 发送本身沿用现有单聊/群聊发送逻辑，离线时由现有失败气泡重试。
+  Future<bool> sendPendingShare({
+    String peerId = '',
+    String groupId = '',
+  }) async {
+    final current = pendingShare;
+    if (current == null || current.isEmpty) return false;
+    final toGroup = groupId.isNotEmpty;
+    if (toGroup) {
+      if (group(groupId) == null) return false;
+    } else if (peerId.isEmpty || device(peerId) == null) {
+      return false;
     }
+    pendingShare = null;
+    _notify();
+    final text = current.text.trim();
+    if (text.isNotEmpty) {
+      if (toGroup) {
+        unawaited(sendGroupText(groupId, text));
+      } else {
+        unawaited(sendText(peerId, text));
+      }
+    }
+    if (current.files.isNotEmpty) {
+      if (toGroup) {
+        await sendGroupFiles(groupId, current.files);
+      } else {
+        await sendFiles(peerId, current.files);
+      }
+      await _deleteStagedFiles(current.files);
+    }
+    return true;
   }
 
   /// 消息是否具备转发条件：文字非空；文件需已传输完成且本地源文件仍存在。

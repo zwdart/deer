@@ -192,7 +192,7 @@ void main() {
     expect(find.text('复制链接'), findsOneWidget);
   });
 
-  testWidgets('「发送到近聊」把落盘的图片路径交给近聊草稿流程', (tester) async {
+  testWidgets('「发送到近聊」把落盘的图片路径交给分享流程', (tester) async {
     String? stagedPath;
     await _pumpGallery(
       tester,

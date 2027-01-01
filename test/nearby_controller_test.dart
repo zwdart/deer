@@ -468,14 +468,14 @@ void main() {
       final src = File('${srcDir.path}/photo.bin')
         ..writeAsBytesSync(<int>[1, 2, 3, 4, 5]);
 
-      await a.stageSharedContent(text: '分享文字', files: [src.path]);
-      expect(a.draft, isNotNull);
-      expect(a.draft!.files.single != src.path, isTrue);
-      expect(File(a.draft!.files.single).existsSync(), isTrue);
+      await a.beginShare(text: '分享文字', files: [src.path]);
+      expect(a.pendingShare, isNotNull);
+      expect(a.pendingShare!.files.single != src.path, isTrue);
+      expect(File(a.pendingShare!.files.single).existsSync(), isTrue);
 
       final peerId = await a.connectAddress('127.0.0.1:${b.port}');
-      await a.sendDraftTo(peerId!);
-      expect(a.draft, isNull);
+      expect(await a.sendPendingShare(peerId: peerId!), isTrue);
+      expect(a.pendingShare, isNull);
       await _waitFor(
         () => b.messagesOf(a.selfId).length >= 2 &&
             b.messagesOf(a.selfId).any(
@@ -1276,24 +1276,26 @@ void main() {
       expect(await c.nearbyFilesUsage(), 200);
     });
 
-    test('丢弃草稿或发送草稿后清理分享暂存副本', () async {
-      final (c, paths, _, _) = await makeWithDirs('draft');
-      final srcDir = await Directory.systemTemp.createTemp('deer-draft-src-');
+    test('取消或发送待发内容后清理分享暂存副本', () async {
+      final (c, paths, _, _) = await makeWithDirs('pending');
+      final srcDir = await Directory.systemTemp.createTemp('deer-pending-src-');
       addTearDown(() => srcDir.delete(recursive: true));
       final src = File(p.join(srcDir.path, '分享.txt'))
         ..writeAsStringSync('share me');
 
-      await c.stageSharedContent(files: [src.path]);
-      final staged1 = c.draft!.files.single;
+      await c.beginShare(files: [src.path]);
+      final staged1 = c.pendingShare!.files.single;
       expect(File(staged1).existsSync(), isTrue);
-      c.clearDraft();
+      c.clearPendingShare();
       await _waitFor(() => !File(staged1).existsSync());
 
-      await c.stageSharedContent(files: [src.path]);
-      final staged2 = c.draft!.files.single;
-      await c.sendDraftTo('peer-x');
-      expect(File(staged2).existsSync(), isFalse);
-      final msg = c.messagesOf('peer-x').single;
+      await c.beginShare(files: [src.path]);
+      final staged2 = c.pendingShare!.files.single;
+      final group = c.createGroup(name: '只有自己');
+      expect(await c.sendPendingShare(groupId: group.id), isTrue);
+      expect(c.pendingShare, isNull);
+      await _waitFor(() => !File(staged2).existsSync());
+      final msg = c.groupMessagesOf(group.id).single;
       expect(
         p.isWithin(p.join(paths.nearbyFilesDir, 'outgoing'), msg.filePath),
         isTrue,
@@ -1318,8 +1320,8 @@ void main() {
 
       final draftSrc = File(p.join(cacheDir.path, '待发.txt'))
         ..writeAsStringSync('draft');
-      await c.stageSharedContent(files: [draftSrc.path]);
-      final stagedPath = c.draft!.files.single;
+      await c.beginShare(files: [draftSrc.path]);
+      final stagedPath = c.pendingShare!.files.single;
 
       final files = await c.nearbyManagedFiles();
       final byPath = {for (final f in files) f.path: f};
@@ -1357,8 +1359,8 @@ void main() {
 
       final draftSrc = File(p.join(cacheDir.path, '待发.txt'))
         ..writeAsStringSync('draft');
-      await c.stageSharedContent(files: [draftSrc.path]);
-      final stagedPath = c.draft!.files.single;
+      await c.beginShare(files: [draftSrc.path]);
+      final stagedPath = c.pendingShare!.files.single;
 
       final outsideDir = await Directory.systemTemp.createTemp('deer-outside-');
       addTearDown(() => outsideDir.delete(recursive: true));
@@ -1382,7 +1384,7 @@ void main() {
       expect(File(stagedPath).existsSync(), isTrue);
       expect(outside.existsSync(), isTrue);
       expect(c.groupMessagesOf(group.id).single.filePath, sentPath);
-      expect(c.draft!.files, [stagedPath]);
+      expect(c.pendingShare!.files, [stagedPath]);
       expect(notifications, greaterThan(0));
 
       final after = await c.nearbyManagedFiles();

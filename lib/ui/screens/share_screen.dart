@@ -402,46 +402,15 @@ class ShareScreen extends StatelessWidget {
     final url = c.shareUrl();
     if (url.isEmpty) return;
     final nearby = context.read<NearbyController>();
-    var peerId = nearby.activeChatId;
+    final text =
+        '${L10n.instance.tr('share.i_shared_a_folder_with_zchat')}$url';
+    final peerId = nearby.activeChatId;
     if (peerId.isEmpty) {
-      final devices = nearby.sortedDevices();
-      if (devices.isEmpty) {
-        showAppSnack(
-          context,
-          L10n.instance.tr('chat.open_a_chat_first_2'),
-        );
-        return;
-      }
-      peerId = await showAdaptiveActionSheet<String>(
-            context,
-            title: L10n.instance.tr('chat.send_to_chat'),
-            actions: [
-              for (final d in devices)
-                AdaptiveSheetAction(
-                  value: d.id,
-                  label: d.displayName,
-                  icon: d.isConnected
-                      ? Icons.chat_bubble_outline
-                      : Icons.link,
-                ),
-            ],
-          ) ??
-          '';
-      if (!context.mounted || peerId.isEmpty) return;
-      final device = nearby.device(peerId);
-      if (device != null && !device.isConnected) {
-        peerId = await nearby.connectDevice(device) ?? '';
-        if (!context.mounted) return;
-        if (peerId.isEmpty) {
-          showAppSnack(context, L10n.instance.tr('nearby.connect_failed'));
-          return;
-        }
-      }
+      // 没有当前会话时走统一目标面板，可选设备、群聊或扫码连接。
+      await nearby.beginShare(text: text);
+      return;
     }
-    final ok = await nearby.sendText(
-      peerId,
-      '${L10n.instance.tr('share.i_shared_a_folder_with_zchat')}$url',
-    );
+    final ok = await nearby.sendText(peerId, text);
     if (!context.mounted) return;
     showAppSnack(
       context,

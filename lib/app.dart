@@ -16,6 +16,7 @@ import 'state/update_view_model.dart';
 import 'ui/adaptive.dart';
 import 'ui/navigation.dart';
 import 'ui/screens/home_screen.dart';
+import 'ui/screens/nearby_share_sheet.dart';
 import 'ui/theme.dart';
 import 'ui/widgets/desktop_chrome.dart';
 import 'ui/widgets/launch_intro.dart';
@@ -42,27 +43,34 @@ class DeerApp extends StatefulWidget {
 
 class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
   bool _foreground = true;
+  bool _shareTargetsOpen = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    widget.nearby.onOpenNearby = _openNearby;
+    widget.nearby.onPresentShareTargets = _openShareTargets;
     widget.controller.addListener(_syncKeepAwake);
     widget.nearby.addListener(_syncKeepAwake);
     HardwareKeyboard.instance.addHandler(_onKeyEvent);
     _syncKeepAwake();
   }
 
-  void _openNearby() {
+  Future<void> _openShareTargets() async {
+    if (_shareTargetsOpen) return;
     final context = deerNavigatorKey.currentContext;
     if (context == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _openNearby();
+        if (mounted) unawaited(_openShareTargets());
       });
       return;
     }
-    openNearbyScreen(context);
+    _shareTargetsOpen = true;
+    try {
+      await presentNearbyShareTargets(context, widget.nearby);
+    } finally {
+      _shareTargetsOpen = false;
+    }
   }
 
   void _popToHome() {
@@ -119,7 +127,7 @@ class _DeerAppState extends State<DeerApp> with WidgetsBindingObserver {
     widget.nearby.removeListener(_syncKeepAwake);
     HardwareKeyboard.instance.removeHandler(_onKeyEvent);
     KeepAwakeService.instance.release();
-    widget.nearby.onOpenNearby = null;
+    widget.nearby.onPresentShareTargets = null;
     widget.desktop.dispose();
     super.dispose();
   }

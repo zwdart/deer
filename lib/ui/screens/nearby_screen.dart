@@ -78,12 +78,11 @@ class _NearbyScreenState extends State<NearbyScreen> {
   }
 
   Future<void> _tapDevice(NearbyController c, NearbyDevice device) async {
-    final staged = c.draft != null && !c.draft!.isEmpty;
     final canViewHistory =
         device.hasHistory || c.messagesOf(device.id).isNotEmpty;
     if (device.isConnecting) {
       // 正在连接的历史设备也允许先进入查看记录，连接完成后页面会自动更新。
-      if (canViewHistory && !staged) {
+      if (canViewHistory) {
         await _openChat(device.id);
       }
       return;
@@ -92,7 +91,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     if (!device.isConnected) {
       // 有历史的设备直接进入会话查看记录，同时后台尝试连接一次；
       // 没历史的附近新设备保持“先连接成功再进入”的原有行为。
-      if (canViewHistory && !staged) {
+      if (canViewHistory) {
         unawaited(c.connectDevice(device).catchError((_) => null));
         await _openChat(id);
         return;
@@ -104,7 +103,6 @@ class _NearbyScreenState extends State<NearbyScreen> {
         return;
       }
     }
-    if (staged) unawaited(c.sendDraftTo(id));
     if (!mounted) return;
     await _openChat(id);
   }
@@ -223,15 +221,12 @@ class _NearbyScreenState extends State<NearbyScreen> {
       return;
     }
     if (!await _confirmEnabled(c) || !mounted) return;
-    final staged = c.draft != null && !c.draft!.isEmpty;
     final id = await c.connectAddress(raw);
     if (!mounted) return;
     if (id == null) {
       showAppSnack(context, tr('nearby.connect_failed'));
       return;
     }
-    if (staged) unawaited(c.sendDraftTo(id));
-    if (!mounted) return;
     await _openChat(id);
   }
 
@@ -303,10 +298,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
   }
 
   Future<void> _manualInput(NearbyController c) async {
-    final raw = await showDialog<String>(
-      context: context,
-      builder: (_) => const _AddressDialog(),
-    );
+    final raw = await showNearbyAddressDialog(context);
     if (!mounted || raw == null) return;
     await _connectRaw(c, raw);
   }
@@ -444,10 +436,6 @@ class _NearbyScreenState extends State<NearbyScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
         children: [
-          if (c.draft != null && !c.draft!.isEmpty) ...[
-            const SizedBox(height: 12),
-            _DraftCard(controller: c),
-          ],
           const SizedBox(height: 4),
           _GroupSectionHeader(onCreate: () => _newGroup(c)),
           if (groups.isNotEmpty) ...[
@@ -744,67 +732,6 @@ class _GroupTile extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _DraftCard extends StatelessWidget {
-  final NearbyController controller;
-
-  const _DraftCard({required this.controller});
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = appColors(context);
-    final draft = controller.draft!;
-    final label = draft.files.isNotEmpty
-        ? trf('nearby.draft_files', [
-            trf('nearby.file_count', ['${draft.files.length}']),
-          ])
-        : tr('nearby.draft_text');
-    final detail = draft.summary;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
-      decoration: BoxDecoration(
-        color: colors.accent.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.accent.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.outbox_outlined, size: 18, color: colors.accent),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '$label · ${tr('nearby.draft_hint')}',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: colors.text,
-                  ),
-                ),
-                if (draft.text.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    detail,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: colors.muted),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          TextButton(
-            onPressed: controller.clearDraft,
-            child: Text(tr('nearby.draft_clear')),
-          ),
-        ],
       ),
     );
   }
@@ -1243,63 +1170,6 @@ class _ScanResultDialog extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _AddressDialog extends StatefulWidget {
-  const _AddressDialog();
-
-  @override
-  State<_AddressDialog> createState() => _AddressDialogState();
-}
-
-class _AddressDialogState extends State<_AddressDialog> {
-  final TextEditingController _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final value = _controller.text.trim();
-    if (value.isEmpty) return;
-    Navigator.pop(context, value);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(tr('nearby.enter_address')),
-      content: SizedBox(
-        width: 320,
-        child: TextField(
-          controller: _controller,
-          autofocus: true,
-          keyboardType: TextInputType.url,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _submit(),
-          decoration: InputDecoration(
-            labelText: tr('nearby.address_label'),
-            hintText: tr('nearby.address_hint'),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(tr('ui.cancel')),
-        ),
-        ValueListenableBuilder<TextEditingValue>(
-          valueListenable: _controller,
-          builder: (context, value, _) => FilledButton(
-            onPressed: value.text.trim().isEmpty ? null : _submit,
-            child: Text(tr('device.connect')),
-          ),
-        ),
-      ],
     );
   }
 }

@@ -23,6 +23,7 @@ import '../dialogs/dialogs.dart';
 import '../dialogs/rss_dialogs.dart';
 import '../theme.dart';
 import 'nearby_info_dialogs.dart';
+import 'nearby_image_gallery.dart';
 import 'nearby_message_actions.dart';
 
 class NearbyAttachmentChoice {
@@ -525,6 +526,11 @@ class _NearbyChatScreenState extends State<NearbyChatScreen> {
                         final bubble = NearbyMessageBubble(
                           message: m,
                           onMenu: (pos) => _openMessageMenu(c, m, pos),
+                          onOpenImage: () => openNearbyImageGallery(
+                            context,
+                            messages: messages,
+                            messageId: m.id,
+                          ),
                           onRetry:
                               m.mine &&
                                   m.status == NearbyMessageStatus.failed
@@ -671,6 +677,9 @@ class NearbyMessageBubble extends StatelessWidget {
   final String? senderName;
   final String? failedLabel;
 
+  /// 图片消息点击时打开全屏看图；为空时退回打开所在文件夹。
+  final VoidCallback? onOpenImage;
+
   /// 单聊开启：文件发送时显示速度、剩余时间与更精确的百分比。
   final bool showTransferStats;
   final double? transferSpeed;
@@ -682,6 +691,7 @@ class NearbyMessageBubble extends StatelessWidget {
     this.onMenu,
     this.senderName,
     this.failedLabel,
+    this.onOpenImage,
     this.showTransferStats = false,
     this.transferSpeed,
   });
@@ -779,7 +789,7 @@ class NearbyMessageBubble extends StatelessWidget {
           maxHeight: imgMaxHeight,
           showTransferStats: showTransferStats,
           transferSpeed: transferSpeed,
-          onOpen: () => _openFile(context),
+          onOpen: onOpenImage ?? () => _openFile(context),
           fallback: _buildFileCard(context, colors, maxWidth),
         ),
       );
@@ -1334,6 +1344,7 @@ class _NearbyImageAttachmentState extends State<_NearbyImageAttachment> {
       mainAxisSize: MainAxisSize.min,
       children: [
         GestureDetector(
+          key: ValueKey('nearby-image-${message.id}'),
           behavior: HitTestBehavior.opaque,
           onTap: message.status == NearbyMessageStatus.sent
               ? widget.onOpen

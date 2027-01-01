@@ -341,22 +341,14 @@ class NearbyGroupJoinResult {
   bool get ok => (groupId ?? '').isNotEmpty;
 }
 
-class NearbyDraft {
+/// 一次分享流程中的临时待发内容；选完目标或取消后即释放，不进入持久状态。
+class NearbyPendingShare {
   final String text;
   final List<String> files;
 
-  const NearbyDraft({this.text = '', this.files = const []});
+  const NearbyPendingShare({this.text = '', this.files = const []});
 
   bool get isEmpty => text.trim().isEmpty && files.isEmpty;
-
-  String get summary {
-    final parts = <String>[];
-    if (files.isNotEmpty) parts.add('${files.length}');
-    if (text.trim().isNotEmpty) {
-      parts.add(text.trim().replaceAll('\n', ' '));
-    }
-    return parts.join(' · ');
-  }
 }
 
 class NearbyTarget {

@@ -84,7 +84,7 @@
 
 ### 4.1 构造与请求
 
-- 默认 `feedUrl = 'https://api.github.com/repos/zwdart/deer/releases/latest'`，另有 `githubReleases` 常量。
+- 默认 `feedUrl = 'https://api.github.com/repos/zouon/deer/releases/latest'`，另有 `githubReleases` 常量。
 - 构造参数：`feedUrl`、`userAgent`（默认 `deer-updater`）、`authorization`（可选）、`timeout`（默认 15 秒）、`jsonLoader`（测试或自定义源注入）。
 - `fetchLatest()`：
   - 提供 `jsonLoader` 时直接使用其返回值解析；

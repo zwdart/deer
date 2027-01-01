@@ -15,7 +15,7 @@
 
 #define MyAppName "deer"
 #define MyAppPublisher "deer"
-#define MyAppURL "https://github.com/zwdart/deer"
+#define MyAppURL "https://www.dart.xin"
 #define MyAppExeName "deer.exe"
 
 #ifndef AppVersion

@@ -4,6 +4,6 @@
     <cache-path name="cache" path="." />
     <external-files-path name="external_files" path="." />
     <external-cache-path name="external_cache" path="." />
-    <external-path name="download_deer" path="Download/deer/" />
+    <external-path name="download_deer" path="Download/xin.dart.deer/" />
     <root-path name="root" path="." />
 </paths>
