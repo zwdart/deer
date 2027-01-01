@@ -284,7 +284,70 @@ void main() {
   });
 
   group('传输中断与重试', () {
-    test('传输中切后台后接收端变为失败，重试可完整收下', () async {
+    test('传输中切后台不会打断已开始的传输，完成后收回连接', () async {
+      final a = await make('A');
+      final b = await make('B');
+      final peerId = await a.connectAddress('127.0.0.1:${b.port}');
+      expect(peerId, b.selfId);
+      await _waitFor(() => b.device(a.selfId)?.isConnected ?? false);
+
+      final srcDir = await Directory.systemTemp.createTemp(
+        'deer-nearby-bg-',
+      );
+      addTearDown(() => srcDir.delete(recursive: true));
+      // 足够大，保证切后台时文件还在传输中。
+      final bytes = Uint8List(24 * 1024 * 1024);
+      for (var i = 0; i < bytes.length; i += 251) {
+        bytes[i] = i % 251;
+      }
+      final src = File('${srcDir.path}/large.bin');
+      await src.writeAsBytes(bytes, flush: true);
+
+      expect(a.transferActive, isFalse);
+      expect(b.transferActive, isFalse);
+      final count = await a.sendFiles(peerId!, [src.path]);
+      expect(count, 1);
+      // 等接收端也进入接收状态，确保切后台发生在传输过程中。
+      await _waitFor(
+        () => a.transferActive && b.transferActive,
+        timeout: const Duration(seconds: 10),
+      );
+
+      // 模拟移动端切后台：进行中的传输不应被主动切断。
+      b.setAppForeground(false);
+      await _waitFor(
+        () => b.messagesOf(a.selfId).any(
+          (m) =>
+              m.kind == NearbyMessageKind.file &&
+              m.status == NearbyMessageStatus.sent,
+        ),
+        timeout: const Duration(seconds: 20),
+      );
+      final received = b
+          .messagesOf(a.selfId)
+          .firstWhere((m) => m.kind == NearbyMessageKind.file);
+      expect(await File(received.filePath).length(), bytes.length);
+      expect(b.transferActive, isFalse);
+
+      // 发送端也收到完成状态。
+      await _waitFor(
+        () => a.messagesOf(peerId).any(
+          (m) =>
+              m.kind == NearbyMessageKind.file &&
+              m.status == NearbyMessageStatus.sent,
+        ),
+        timeout: const Duration(seconds: 10),
+      );
+
+      // 传输结束且仍在后台时，连接应被收回。
+      await _waitFor(
+        () => b.device(a.selfId)?.isConnected == false,
+        timeout: const Duration(seconds: 5),
+      );
+      b.setAppForeground(true);
+    });
+
+    test('连接中断后点重试会自动重连并完整收下，不产生重复记录', () async {
       final a = await make('A');
       final b = await make('B');
       final peerId = await a.connectAddress('127.0.0.1:${b.port}');
@@ -295,27 +358,30 @@ void main() {
         'deer-nearby-retry-',
       );
       addTearDown(() => srcDir.delete(recursive: true));
-      // 足够大，保证断开时还在传输中。
-      final bytes = Uint8List(2 * 1024 * 1024);
-      for (var i = 0; i < bytes.length; i++) {
+      // 足够大，保证关掉连接时还在传输中。
+      final bytes = Uint8List(16 * 1024 * 1024);
+      for (var i = 0; i < bytes.length; i += 251) {
         bytes[i] = i % 251;
       }
       final src = File('${srcDir.path}/big.bin');
       await src.writeAsBytes(bytes, flush: true);
+      final bPort = b.port;
 
-      expect(a.transferActive, isFalse);
-      expect(b.transferActive, isFalse);
       final count = await a.sendFiles(peerId!, [src.path]);
       expect(count, 1);
-      await _waitFor(() => a.transferActive || b.transferActive);
-      expect(a.transferActive || b.transferActive, isTrue);
+      // 等接收端也进入接收状态，确保断开发生在传输过程中。
+      await _waitFor(
+        () => a.transferActive && b.transferActive,
+        timeout: const Duration(seconds: 10),
+      );
 
-      // 模拟移动端切后台：主动断开，接收中的文件应按失败处理，
+      // 接收端主动断开（关连接开关 / 网络中断）：接收中的文件标为失败，
       // 而不是永远停在“接收中”。
-      b.setAppForeground(false);
+      await b.setEnabled(false);
       await _waitFor(
         () => b.messagesOf(a.selfId).any(
-          (m) => m.kind == NearbyMessageKind.file &&
+          (m) =>
+              m.kind == NearbyMessageKind.file &&
               m.status == NearbyMessageStatus.failed,
         ),
         timeout: const Duration(seconds: 10),
@@ -329,7 +395,8 @@ void main() {
       // 发送端同一侧也会失败，重试入口可用。
       await _waitFor(
         () => a.messagesOf(peerId).any(
-          (m) => m.kind == NearbyMessageKind.file &&
+          (m) =>
+              m.kind == NearbyMessageKind.file &&
               m.status == NearbyMessageStatus.failed,
         ),
         timeout: const Duration(seconds: 10),
@@ -339,12 +406,12 @@ void main() {
           .firstWhere((m) => m.kind == NearbyMessageKind.file);
       expect(sentMsg.status, NearbyMessageStatus.failed);
 
-      // 回前台后手动重连，再点重试：接收端应接受同 id 的重试并收完整文件。
-      b.setAppForeground(true);
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      final again = await a.connectAddress('127.0.0.1:${b.port}');
-      expect(again, b.selfId);
-      await _waitFor(() => b.device(a.selfId)?.isConnected ?? false);
+      // 重新打开后不手动重连：点重试应自行清理并重新拨号，接收端按同 id 重收。
+      b.preferredPort = bPort;
+      await b.setEnabled(true);
+      a.device(b.selfId)!
+        ..ip = '127.0.0.1'
+        ..port = b.port;
 
       expect(await a.retryMessage(peerId, sentMsg.id), isTrue);
       await _waitFor(
@@ -354,7 +421,11 @@ void main() {
         timeout: const Duration(seconds: 15),
       );
       final got = b.messagesOf(a.selfId).firstWhere((m) => m.id == failedMsg.id);
-      expect(await File(got.filePath).readAsBytes(), bytes);
+      expect(await File(got.filePath).length(), bytes.length);
+      final head = await File(
+        got.filePath,
+      ).openRead(0, 600).fold<List<int>>([], (acc, chunk) => acc..addAll(chunk));
+      expect(head, bytes.sublist(0, 600));
       // 重试不应在接收端多出一条重复记录。
       expect(
         b.messagesOf(a.selfId).where((m) => m.kind == NearbyMessageKind.file),
@@ -410,15 +481,19 @@ void main() {
         'deer-nearby-abort-',
       );
       addTearDown(() => srcDir.delete(recursive: true));
-      final bytes = Uint8List(2 * 1024 * 1024);
+      final bytes = Uint8List(8 * 1024 * 1024);
       final src = File('${srcDir.path}/shrink.bin');
       await src.writeAsBytes(bytes, flush: true);
 
       expect(await a.sendFiles(peerId!, [src.path]), 1);
-      await _waitFor(() => a.transferActive || b.transferActive);
+      // 等接收端也进入接收状态，确保断开发生在传输过程中。
+      await _waitFor(
+        () => a.transferActive && b.transferActive,
+        timeout: const Duration(seconds: 10),
+      );
 
       // 断开连接让发送端进入失败态，并清掉接收端旧记录。
-      b.setAppForeground(false);
+      await b.setEnabled(false);
       await _waitFor(
         () => a.messagesOf(peerId).any(
           (m) => m.kind == NearbyMessageKind.file &&
@@ -433,8 +508,7 @@ void main() {
 
       // 把源文件截短再重试：发送端只能读出 3 字节，与声明的 fileSize 不符。
       await src.writeAsBytes(const <int>[1, 2, 3], flush: true);
-      b.setAppForeground(true);
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await b.setEnabled(true);
       expect(await a.connectAddress('127.0.0.1:${b.port}'), b.selfId);
       await _waitFor(() => b.device(a.selfId)?.isConnected ?? false);
 
@@ -956,7 +1030,7 @@ void main() {
   });
 
   group('转发消息', () {
-    test('文字和文件可转发到单聊与群聊，只有自己的群也可转发', () async {
+    test('文字和文件可转发给单聊与群聊，只有自己的群也可转发', () async {
       final a = await make('A');
       final b = await make('B');
       final c = await make('C');

@@ -168,7 +168,7 @@ void main() {
     expect(find.text('1 / 3'), findsOneWidget);
   });
 
-  testWidgets('长按弹出操作菜单：保存、发送到近聊、复制链接；支持分享时含分享图片', (tester) async {
+  testWidgets('长按弹出操作菜单：保存、发送给朋友、复制链接；支持分享时含分享图片', (tester) async {
     await _pumpGallery(tester, canShareFile: true);
 
     await tester.longPress(find.byType(PageView));
@@ -176,7 +176,7 @@ void main() {
 
     expect(find.text('保存图片到本地'), findsOneWidget);
     expect(find.text('分享图片'), findsOneWidget);
-    expect(find.text('发送到近聊'), findsOneWidget);
+    expect(find.text('发送给朋友'), findsOneWidget);
     expect(find.text('复制链接'), findsOneWidget);
   });
 
@@ -188,11 +188,11 @@ void main() {
 
     expect(find.text('保存图片到本地'), findsOneWidget);
     expect(find.text('分享图片'), findsNothing);
-    expect(find.text('发送到近聊'), findsOneWidget);
+    expect(find.text('发送给朋友'), findsOneWidget);
     expect(find.text('复制链接'), findsOneWidget);
   });
 
-  testWidgets('「发送到近聊」把落盘的图片路径交给分享流程', (tester) async {
+  testWidgets('「发送给朋友」把落盘的图片路径交给近聊草稿流程', (tester) async {
     String? stagedPath;
     await _pumpGallery(
       tester,
@@ -205,7 +205,7 @@ void main() {
 
     await tester.longPress(find.byType(PageView));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('发送到近聊'));
+    await tester.tap(find.text('发送给朋友'));
     // 落盘是真实文件 IO：pump 推进 widget 的 async 链，runAsync 让真实 IO 完成。
     for (var i = 0; i < 30 && stagedPath == null; i++) {
       await tester.pump(const Duration(milliseconds: 20));

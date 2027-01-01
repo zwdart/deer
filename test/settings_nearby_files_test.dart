@@ -104,6 +104,17 @@ void main() {
       for (var i = 0; i < 50; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         await tester.pump();
+        if (find.text('删除缓存文件？').evaluate().isNotEmpty) break;
+      }
+    });
+    await tester.pump();
+    expect(find.text('删除缓存文件？'), findsOneWidget);
+    await tester.tap(find.text('删除'));
+    await tester.pump();
+    await tester.runAsync(() async {
+      for (var i = 0; i < 50; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
         final snackShown = find.text('已清理 2.0 KB').evaluate().isNotEmpty;
         final rowZero = find
             .descendant(of: tile, matching: find.text('0 B'))

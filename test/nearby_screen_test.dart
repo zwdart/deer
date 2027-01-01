@@ -611,10 +611,10 @@ void main() {
       await tester.pump();
 
       expect(find.text('近聊快传'), findsOneWidget);
-      expect(find.text('正在查找附近设备…'), findsOneWidget);
-      expect(find.textContaining('请确认双方都打开 deer 且网络互通'), findsOneWidget);
+      expect(find.text('正在找附近的朋友…'), findsOneWidget);
+      expect(find.textContaining('让对方也打开 deer'), findsOneWidget);
       expect(find.text('地址连接'), findsOneWidget);
-      expect(find.byTooltip('关闭近聊连接'), findsOneWidget);
+      expect(find.byTooltip('关闭附近连接'), findsOneWidget);
       expect(find.byIcon(Icons.wifi), findsWidgets);
       expect(controller.enabled, isTrue);
       // 二维码默认不占页面，收在右上角菜单弹框里。
@@ -630,20 +630,20 @@ void main() {
 
       expect(controller.enabled, isTrue);
       expect(find.byIcon(Icons.wifi), findsWidgets);
-      await tester.tap(find.byTooltip('关闭近聊连接'));
+      await tester.tap(find.byTooltip('关闭附近连接'));
       await tester.pump();
       expect(controller.enabled, isFalse);
       expect(find.byIcon(Icons.wifi_off), findsNWidgets(2));
-      expect(find.byTooltip('开启近聊连接'), findsOneWidget);
-      expect(find.text('近聊连接已关闭'), findsOneWidget);
-      expect(find.text('开启后才能在局域网内被发现和连接'), findsOneWidget);
+      expect(find.byTooltip('开启附近连接'), findsOneWidget);
+      expect(find.text('附近连接已关闭'), findsOneWidget);
+      expect(find.text('开启后，附近的朋友才能找到你'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(FilledButton, '开启近聊连接'));
+      await tester.tap(find.widgetWithText(FilledButton, '开启附近连接'));
       await tester.pump();
       expect(controller.enabled, isTrue);
       expect(find.byIcon(Icons.wifi), findsWidgets);
-      expect(find.byTooltip('关闭近聊连接'), findsOneWidget);
-      expect(find.text('正在查找附近设备…'), findsOneWidget);
+      expect(find.byTooltip('关闭附近连接'), findsOneWidget);
+      expect(find.text('正在找附近的朋友…'), findsOneWidget);
 
       await tester.tap(find.byType(PopupMenuButton<String>));
       for (var i = 0; i < 6; i++) {
@@ -704,7 +704,7 @@ void main() {
       expect(controller.pageVisible, isTrue);
       expect(controller.enabled, isTrue);
       expect(find.byIcon(Icons.wifi), findsOneWidget);
-      expect(find.byTooltip('关闭近聊连接'), findsOneWidget);
+      expect(find.byTooltip('关闭附近连接'), findsOneWidget);
     });
 
     testWidgets('关闭开关后隐藏附近设备但保留最近连接，开启后恢复', (tester) async {
@@ -735,15 +735,15 @@ void main() {
       expect(find.text('在附近'), findsWidgets);
       expect(find.text('附近新设备'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('关闭近聊连接'));
+      await tester.tap(find.byTooltip('关闭附近连接'));
       await tester.pump();
       expect(find.text('在附近'), findsNothing);
       expect(find.text('附近新设备'), findsNothing);
       expect(find.text('最近旧设备'), findsOneWidget);
-      expect(find.text('近聊连接已关闭'), findsOneWidget);
-      expect(find.widgetWithText(TextButton, '开启近聊连接'), findsOneWidget);
+      expect(find.text('附近连接已关闭'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '开启附近连接'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(TextButton, '开启近聊连接'));
+      await tester.tap(find.widgetWithText(TextButton, '开启附近连接'));
       await tester.pump();
       expect(find.text('在附近'), findsWidgets);
       expect(find.text('附近新设备'), findsOneWidget);
@@ -784,7 +784,7 @@ void main() {
       await tester.tap(find.text('小明的电脑'));
       await tester.pumpAndSettle();
       expect(find.byType(NearbyChatScreen), findsOneWidget);
-      expect(find.text('近聊连接已关闭'), findsOneWidget);
+      expect(find.text('附近连接已关闭'), findsOneWidget);
       expect(find.text('开启并重连'), findsOneWidget);
 
       await tester.tap(find.text('开启并重连'));
@@ -825,8 +825,8 @@ void main() {
       await pumpUi(tester);
 
       expect(find.text('关于近聊快传'), findsOneWidget);
-      expect(find.text('局域网内互传文字、图片和文件'), findsOneWidget);
-      expect(find.textContaining('连接开关开启时'), findsOneWidget);
+      expect(find.text('和附近朋友互传文字、图片和文件'), findsOneWidget);
+      expect(find.textContaining('自动寻找附近也打开了 deer 的设备'), findsOneWidget);
       expect(find.textContaining('地址连接'), findsWidgets);
       expect(find.textContaining('不经过服务器'), findsOneWidget);
       expect(find.byType(AboutDeerCard), findsOneWidget);
@@ -920,7 +920,7 @@ void main() {
       await pumpUi(tester);
       expect(find.text('扫描结果'), findsOneWidget);
       expect(find.text('https://example.com/hello'), findsOneWidget);
-      expect(find.text('这不是近聊地址，无法发起聊天'), findsOneWidget);
+      expect(find.text('这不是近聊地址，无法连接'), findsOneWidget);
       expect(find.text('聊天'), findsNothing);
 
       await tester.tap(find.text('关闭'));
@@ -1036,8 +1036,8 @@ void main() {
       expect(controller.connectCalls, 1);
       expect(find.byType(NearbyChatScreen), findsOneWidget);
       expect(find.text('断开前的历史消息'), findsOneWidget);
-      expect(find.text('连接已断开'), findsOneWidget);
-      expect(find.text('连接已断开，重连后可发送'), findsOneWidget);
+      expect(find.text('连接断了'), findsOneWidget);
+      expect(find.text('连接断了，重连后就能发送'), findsOneWidget);
       final field = tester.widget<TextField>(find.byType(TextField));
       expect(field.enabled, isFalse);
       final attach = tester.widget<IconButton>(
@@ -1064,7 +1064,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.connectCalls, 1);
       expect(find.byType(NearbyChatScreen), findsOneWidget);
-      expect(find.text('连接已断开'), findsNothing);
+      expect(find.text('连接断了'), findsNothing);
       expect(find.text('发消息…'), findsWidgets);
       expect(tester.widget<TextField>(find.byType(TextField)).enabled, isTrue);
     });
@@ -1088,7 +1088,7 @@ void main() {
       await pumpUi(tester);
       expect(controller.connectCalls, 1);
       expect(find.byType(NearbyChatScreen), findsNothing);
-      expect(find.text('连不上：对方未打开应用，或双方网络不通'), findsOneWidget);
+      expect(find.text('连不上，请确认对方已打开 deer'), findsOneWidget);
     });
   });
 
@@ -1105,7 +1105,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.text('群聊名称'), findsOneWidget);
-      expect(find.text('不选成员时只有自己，可直接给自己发文字和文件'), findsOneWidget);
+      expect(find.text('不选成员也可以，建好后能给自己传文件'), findsOneWidget);
       expect(find.text('创建'), findsOneWidget);
 
       await tester.tap(find.text('创建'));
@@ -1174,9 +1174,9 @@ void main() {
       expect(find.text('小明的电脑'), findsOneWidget);
       expect(find.text('大家好'), findsOneWidget);
       // 全部成员失败时仍显示通用的失败重试文案。
-      expect(find.text('发送失败，点击重试'), findsOneWidget);
+      expect(find.text('没发出去，点击重试'), findsOneWidget);
 
-      await tester.tap(find.text('发送失败，点击重试'));
+      await tester.tap(find.text('没发出去，点击重试'));
       await tester.pump();
       expect(controller.groupRetried, ['m2']);
     });
@@ -1218,7 +1218,7 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('部分未送达，点击重试'), findsOneWidget);
+      expect(find.text('有人没收到，点击重试'), findsOneWidget);
     });
 
     testWidgets('群聊关于弹框展示成员信息与地址', (tester) async {
@@ -1505,7 +1505,7 @@ void main() {
   });
 
   group('消息操作', () {
-    testWidgets('文字消息可复制全文并转发到其他设备', (tester) async {
+    testWidgets('文字消息可复制全文并转发给其他设备', (tester) async {
       final current = NearbyDevice(
         id: 'p1',
         name: '小明的电脑',
@@ -1564,7 +1564,7 @@ void main() {
       await pumpUi(tester);
       await tester.tap(find.text('转发'));
       await pumpUi(tester);
-      expect(find.text('转发到'), findsOneWidget);
+      expect(find.text('转发给'), findsOneWidget);
       expect(find.text('三人行 · 2 人'), findsOneWidget);
       expect(find.text('旧手机'), findsOneWidget);
       // 当前会话已从目标列表排除，只剩页面标题里的设备名。
@@ -1574,7 +1574,7 @@ void main() {
       await pumpUi(tester);
       expect(controller.forwardedTargets, ['p:p2']);
       expect(controller.forwardedTexts, ['第一段 第二段 第三段']);
-      expect(find.text('已开始转发到 旧手机'), findsOneWidget);
+      expect(find.text('开始转发给 旧手机'), findsOneWidget);
     });
 
     testWidgets('文字消息可选择部分文字复制', (tester) async {
@@ -1973,7 +1973,7 @@ void main() {
       await tester.tap(find.text('转发'));
       await pumpUi(tester);
       expect(find.text('文件已不存在，无法转发'), findsOneWidget);
-      expect(find.text('转发到'), findsNothing);
+      expect(find.text('转发给'), findsNothing);
       expect(controller.forwardedTargets, isEmpty);
     });
 
@@ -2011,7 +2011,7 @@ void main() {
       await tester.tap(find.text('转发'));
       await pumpUi(tester);
       expect(find.text('暂无可转发的设备或群聊'), findsOneWidget);
-      expect(find.text('转发到'), findsNothing);
+      expect(find.text('转发给'), findsNothing);
     });
 
     testWidgets('群聊消息转发排除当前群并显示其他群与设备', (tester) async {
@@ -2060,7 +2060,7 @@ void main() {
       await pumpUi(tester);
       await tester.tap(find.text('转发'));
       await pumpUi(tester);
-      expect(find.text('转发到'), findsOneWidget);
+      expect(find.text('转发给'), findsOneWidget);
       expect(find.text('另一群 · 2 人'), findsOneWidget);
       // 设备作为目标出现，同时群里那条消息的发送者也叫这个名字。
       expect(find.text('小明的电脑'), findsNWidgets(2));
@@ -2071,7 +2071,7 @@ void main() {
       await pumpUi(tester);
       expect(controller.forwardedTargets, ['g:g2']);
       expect(controller.forwardedTexts, ['大家好']);
-      expect(find.text('已开始转发到 另一群'), findsOneWidget);
+      expect(find.text('开始转发给 另一群'), findsOneWidget);
     });
   });
 
@@ -2118,18 +2118,18 @@ void main() {
       expect(find.text('小明的电脑'), findsOneWidget);
       expect(find.text('在吗'), findsOneWidget);
       expect(find.text('发送失败的消息'), findsOneWidget);
-      expect(find.text('连接已断开'), findsOneWidget);
+      expect(find.text('连接断了'), findsOneWidget);
       expect(find.text('重连'), findsOneWidget);
-      expect(find.text('发送失败，点击重试'), findsOneWidget);
+      expect(find.text('没发出去，点击重试'), findsOneWidget);
 
       // 点重连会发起一次连接。
       await tester.tap(find.text('重连'));
       await tester.pump();
       expect(controller.connectCalls, 1);
-      expect(find.text('连接已断开'), findsNothing);
+      expect(find.text('连接断了'), findsNothing);
 
       // 点失败的消息触发重试。
-      await tester.tap(find.text('发送失败，点击重试'));
+      await tester.tap(find.text('没发出去，点击重试'));
       await tester.pump();
       expect(controller.retried, ['m2']);
 
@@ -2174,8 +2174,8 @@ void main() {
       await tester.pump();
 
       expect(find.text('历史记录'), findsOneWidget);
-      expect(find.text('连接已断开'), findsOneWidget);
-      expect(find.text('连接已断开，重连后可发送'), findsOneWidget);
+      expect(find.text('连接断了'), findsOneWidget);
+      expect(find.text('连接断了，重连后就能发送'), findsOneWidget);
       expect(controller.connectCalls, 0);
       expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
       final attach = tester.widget<IconButton>(
@@ -2186,7 +2186,7 @@ void main() {
       await tester.tap(find.text('重连'));
       await tester.pump();
       expect(controller.connectCalls, 1);
-      expect(find.text('连接已断开'), findsNothing);
+      expect(find.text('连接断了'), findsNothing);
       expect(find.text('发消息…'), findsOneWidget);
       expect(tester.widget<TextField>(find.byType(TextField)).enabled, isTrue);
 
@@ -2255,7 +2255,7 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('连接已断开'), findsNothing);
+      expect(find.text('连接断了'), findsNothing);
       expect(find.text('重连'), findsNothing);
     });
 
@@ -2392,8 +2392,8 @@ void main() {
         const NearbyChatScreen(peerId: 'p1'),
       );
 
-      // 不再显示「已送达」「发送中」文字，只保留圆点与时间。
-      expect(find.text('已送达'), findsNothing);
+      // 不再显示「已发送」「发送中」文字，只保留圆点与时间。
+      expect(find.text('已发送'), findsNothing);
       expect(find.text('发送中'), findsNothing);
       expect(find.text('今天'), findsOneWidget);
       expect(find.text('08:01'), findsOneWidget);
@@ -2403,9 +2403,9 @@ void main() {
 
       // 对方消息不显示状态圆点。
       expect(find.byKey(const ValueKey('nearby-status-dot-m1')), findsNothing);
-      expect(find.byTooltip('已送达'), findsOneWidget);
+      expect(find.byTooltip('已发送'), findsOneWidget);
       expect(find.byTooltip('发送中'), findsOneWidget);
-      expect(find.byTooltip('发送失败，点击重试'), findsOneWidget);
+      expect(find.byTooltip('没发出去，点击重试'), findsOneWidget);
 
       Color dotColor(String id) {
         final dot = tester.widget<Container>(
@@ -2418,7 +2418,7 @@ void main() {
       expect(dotColor('m3'), AppColors.light.faint);
       expect(dotColor('m4'), AppColors.light.danger);
 
-      await tester.tap(find.text('发送失败，点击重试'));
+      await tester.tap(find.text('没发出去，点击重试'));
       await tester.pump();
       expect(controller.retried, ['m4']);
     });
@@ -2643,7 +2643,7 @@ void main() {
       );
       await pumpUi(tester);
       expect(controller.droppedPeerFiles, isEmpty);
-      expect(find.text('连接已断开，重连后可发送'), findsWidgets);
+      expect(find.text('连接断了，重连后就能发送'), findsWidgets);
     });
 
     testWidgets('拖入路径为空时忽略，发送结果为空时轻提示', (tester) async {
@@ -2971,7 +2971,7 @@ void main() {
       await tester.tap(find.text('选择文件'));
       await pumpUi(tester);
 
-      expect(find.text('文件选择器正在处理上一个文件，请稍候再试'), findsOneWidget);
+      expect(find.text('还在处理上一个文件，请稍等一下'), findsOneWidget);
       expect(find.textContaining('already_active'), findsNothing);
       expect(sent, isEmpty);
     });
@@ -3018,7 +3018,7 @@ void main() {
       ]);
       expect(small.existsSync(), isTrue);
       expect(big.existsSync(), isFalse);
-      expect(find.text('单个文件不能超过 1 GB，请改用电脑发送'), findsOneWidget);
+      expect(find.text('单个文件最大 1 GB，大文件请用电脑发送'), findsOneWidget);
     });
 
     test('文件选择异常映射到用户能看懂的文案', () {

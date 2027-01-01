@@ -15,6 +15,12 @@ import 'nearby_models.dart';
 import 'nearby_protocol.dart';
 import 'nearby_store.dart';
 
+/// 连接超过这么久没有任何入站数据，视为可能已半开。
+const Duration _nearbyStaleConnTimeout = Duration(seconds: 15);
+
+/// 传输进度刷新间隔：兼顾进度平滑与手机端整页重建的开销。
+const int _nearbyProgressNotifyMs = 250;
+
 class NearbyController extends ChangeNotifier {
   NearbyController(
     this.paths, {
@@ -51,6 +57,9 @@ class NearbyController extends ChangeNotifier {
   final Map<String, _IncomingFile> _incoming = {};
   final Map<String, Future<String?>> _dialing = {};
 
+  /// 正在这条连接上发文件的引用计数（同一连接可能同时发多个文件）。
+  final Map<_PeerConn, int> _busyConns = {};
+
   /// 扫码加入群聊时等待邀请者回执的请求（key 为请求 id）。
   final Map<String, _PendingGroupJoin> _pendingGroupJoins = {};
   Future<NearbyGroupJoinResult>? _joinInFlight;
@@ -73,7 +82,7 @@ class NearbyController extends ChangeNotifier {
 
   String selfId = '';
 
-  /// 当前打开的会话（仅内存），供文件共享页「发送到聊天」等外部入口使用。
+  /// 当前打开的会话（仅内存），供文件共享页「发送给朋友」等外部入口使用。
   String activeChatId = '';
 
   /// 一次分享流程中的临时待发内容；选完目标或取消后立即清空。
@@ -396,7 +405,9 @@ class NearbyController extends ChangeNotifier {
     _foreground = foreground;
     if (!foreground) {
       unawaited(_stopDiscovery());
-      _disconnectAll();
+      // 正在传文件时先保留已有连接，短暂切后台/锁屏回来还能接着传；
+      // 传输结束后若仍在后台，由 _disposeBackgroundConnectionsIfIdle 收回。
+      if (!transferActive) _disconnectAll();
       final server = _server;
       _server = null;
       _port = 0;
@@ -493,7 +504,8 @@ class NearbyController extends ChangeNotifier {
       _lastPing = now;
       for (final entry in _conns.entries.toList()) {
         final conn = entry.value.conn;
-        if (now.difference(conn.lastInbound) > const Duration(seconds: 15)) {
+        if (now.difference(conn.lastInbound) > _nearbyStaleConnTimeout &&
+            !_connBusy(entry.value)) {
           _conns.remove(entry.key);
           final d = _devices[entry.key];
           if (d != null) {
@@ -705,10 +717,15 @@ class NearbyController extends ChangeNotifier {
     final peerId = info.id;
     final existing = _conns[peerId];
     if (existing != null && !existing.conn.closed) {
-      // 双方同时互连时只保留约定的那一条（发起方 id 较小者保留），
-      // 纯内部规则，不暴露成界面状态。
-      final preferOutbound = selfId.compareTo(peerId) < 0;
-      if (outbound != preferOutbound) return null;
+      // 旧连接已明显僵死（长时间无入站且没有传输在进行）时，新连接直接顶掉它，
+      // 避免对方重试/重连时被去重规则挡在门外。
+      final replaceable = !_connBusy(existing) && _isConnStale(existing);
+      if (!replaceable) {
+        // 双方同时互连时只保留约定的那一条（发起方 id 较小者保留），
+        // 纯内部规则，不暴露成界面状态。
+        final preferOutbound = selfId.compareTo(peerId) < 0;
+        if (outbound != preferOutbound) return null;
+      }
       _conns.remove(peerId);
       unawaited(existing.conn.close());
     }
@@ -746,8 +763,11 @@ class NearbyController extends ChangeNotifier {
         final frame = await pc.conn.readFrame();
         await _handleFrame(pc, frame);
       }
-    } catch (_) {
-      // 连接关闭或协议错误，统一走清理。
+    } catch (e) {
+      // 连接关闭或协议错误，统一走清理；调试包留痕，便于定位传输中断原因。
+      if (kDebugMode) {
+        debugPrint('[Nearby] 读取连接结束 peer=${pc.peerId}: $e');
+      }
     } finally {
       _onConnClosed(pc);
     }
@@ -800,6 +820,7 @@ class NearbyController extends ChangeNotifier {
         if (await f.exists()) await f.delete();
       }
     } catch (_) {}
+    _disposeBackgroundConnectionsIfIdle();
   }
 
   void _failPendingGroupJoinsForPeer(String peerId) {
@@ -824,6 +845,12 @@ class NearbyController extends ChangeNotifier {
       unawaited(e.value.conn.close());
     }
     _notify();
+  }
+
+  /// 后台且已没有进行中的传输时收回连接，保持“后台不保持连接”的既有行为。
+  void _disposeBackgroundConnectionsIfIdle() {
+    if (_foreground || transferActive || _disposed) return;
+    _disconnectAll();
   }
 
   /// 点设备连接；成功返回对端 id（可能和请求 id 不同，以握手为准），失败返回 null。
@@ -990,13 +1017,63 @@ class NearbyController extends ChangeNotifier {
 
   Future<_PeerConn?> _ensureConn(String peerId) async {
     if (!_enabled || _disposed) return null;
-    final existing = _conns[peerId];
-    if (existing != null && !existing.conn.closed) return existing;
+    final existing = _usableConn(peerId);
+    if (existing != null) return existing;
     final d = _devices[peerId];
     if (d == null || d.ip.isEmpty || d.port <= 0) return null;
     final id = await connectDevice(d);
     if (id == null) return null;
     return _conns[id];
+  }
+
+  /// 连接上是否有正在进行的文件收发。
+  bool _connBusy(_PeerConn pc) =>
+      (_busyConns[pc] ?? 0) > 0 ||
+      _incoming.values.any((inc) => identical(inc.owner, pc));
+
+  bool _isConnStale(_PeerConn pc) =>
+      DateTime.now().difference(pc.conn.lastInbound) > _nearbyStaleConnTimeout;
+
+  void _beginConnBusy(_PeerConn pc) {
+    _busyConns[pc] = (_busyConns[pc] ?? 0) + 1;
+  }
+
+  void _endConnBusy(_PeerConn pc) {
+    final next = (_busyConns[pc] ?? 0) - 1;
+    if (next <= 0) {
+      _busyConns.remove(pc);
+    } else {
+      _busyConns[pc] = next;
+    }
+  }
+
+  /// 取可立即复用的连接；已关闭或疑似半开的连接会被丢弃，返回 null 触发重新拨号。
+  _PeerConn? _usableConn(String peerId) {
+    final existing = _conns[peerId];
+    if (existing == null) return null;
+    if (existing.conn.closed) {
+      _conns.remove(peerId);
+      return null;
+    }
+    if (!_connBusy(existing) && _isConnStale(existing)) {
+      _dropConn(existing);
+      return null;
+    }
+    return existing;
+  }
+
+  /// 丢弃一条连接并同步界面状态；读循环结束后仍会走 [_onConnClosed] 做幂等清理。
+  void _dropConn(_PeerConn pc) {
+    final wasCurrent = identical(_conns[pc.peerId], pc);
+    if (wasCurrent) _conns.remove(pc.peerId);
+    unawaited(pc.conn.close());
+    if (wasCurrent) {
+      final d = _devices[pc.peerId];
+      if (d != null && d.link != NearbyLink.disconnected) {
+        d.link = NearbyLink.disconnected;
+      }
+    }
+    _notify();
   }
 
   // ---------------------------------------------------------------------------
@@ -1216,10 +1293,12 @@ class NearbyController extends ChangeNotifier {
       _notify();
       return false;
     }
+    _beginConnBusy(pc);
     RandomAccessFile? raf;
     try {
       // 先打开文件再发 file-meta：文件不存在或不可读时不会让接收端开始接收。
-      raf = await File(msg.filePath).open();
+      final handle = await File(msg.filePath).open();
+      raf = handle;
       await pc.conn.sendFrame({
         't': 'file-meta',
         'id': msg.id,
@@ -1230,23 +1309,32 @@ class NearbyController extends ChangeNotifier {
       });
       final meter = NearbyTransferMeter();
       _transferMeters[msg.id] = meter;
+      final chunkHeader = <String, dynamic>{'t': 'file-chunk', 'id': msg.id};
       var sent = 0;
+      var sinceFlush = 0;
       var lastNotify = DateTime.now();
       while (sent < msg.fileSize) {
         final remain = msg.fileSize - sent;
-        final chunk = await raf.read(
-          remain < nearbyChunkSize ? remain : nearbyChunkSize,
+        final want = remain < nearbyChunkSize ? remain : nearbyChunkSize;
+        // 负载直接读进帧缓冲，不再先读一块再整帧拷贝。
+        final read = await pc.conn.sendPayloadFrame(
+          chunkHeader,
+          want,
+          (buffer, offset) => handle.readInto(buffer, offset, offset + want),
+          flush: false,
         );
-        if (chunk.isEmpty) break;
-        await pc.conn.sendFrame(
-          {'t': 'file-chunk', 'id': msg.id},
-          Uint8List.fromList(chunk),
-        );
-        sent += chunk.length;
+        if (read <= 0) break;
+        sent += read;
+        sinceFlush += read;
         msg.transferredBytes = sent;
         final now = DateTime.now();
         meter.update(sent, now);
-        if (now.difference(lastNotify).inMilliseconds >= 120 ||
+        if (sinceFlush >= nearbyFlushThreshold) {
+          sinceFlush = 0;
+          await pc.conn.flush();
+        }
+        if (now.difference(lastNotify).inMilliseconds >=
+                _nearbyProgressNotifyMs ||
             sent >= msg.fileSize) {
           lastNotify = now;
           _notify();
@@ -1262,7 +1350,7 @@ class NearbyController extends ChangeNotifier {
       _storeMessages(msg.peerId);
       _notify();
       return true;
-    } catch (_) {
+    } catch (e) {
       // 通知接收端中止，避免对端一直停在“接收中”。
       if (!pc.conn.closed) {
         unawaited(
@@ -1271,16 +1359,25 @@ class NearbyController extends ChangeNotifier {
               .catchError((_) {}),
         );
       }
+      if (kDebugMode) {
+        debugPrint(
+          '[Nearby] 发送文件失败 id=${msg.id} peer=${msg.peerId} '
+          'sent=${msg.transferredBytes}/${msg.fileSize}: $e',
+        );
+      }
       msg.status = NearbyMessageStatus.failed;
       _saveDevices();
       _storeMessages(msg.peerId);
-      _notify();
+      // 出错连接不再复用：界面如实显示已断开，下次重试重新拨号。
+      _dropConn(pc);
       return false;
     } finally {
+      _endConnBusy(pc);
       _transferMeters.remove(msg.id);
       try {
         await raf?.close();
       } catch (_) {}
+      _disposeBackgroundConnectionsIfIdle();
     }
   }
 
@@ -1305,6 +1402,16 @@ class NearbyController extends ChangeNotifier {
       msg.status = NearbyMessageStatus.failed;
       _notify();
       return false;
+    }
+    // 失败后可能残留半开连接：重试前先清掉并重新拨号，避免写进坏连接。
+    if (_usableConn(peerId) == null) {
+      final reconnected = await reconnectDevice(peerId);
+      if (reconnected == null) {
+        msg.status = NearbyMessageStatus.failed;
+        _storeMessages(peerId);
+        _notify();
+        return false;
+      }
     }
     return _deliverFile(msg);
   }
@@ -1715,8 +1822,8 @@ class NearbyController extends ChangeNotifier {
   Future<_PeerConn?> _ensureGroupMemberConn(
     NearbyGroupMember member,
   ) async {
-    final existing = _conns[member.id];
-    if (existing != null && !existing.conn.closed) return existing;
+    final existing = _usableConn(member.id);
+    if (existing != null) return existing;
     var d = _devices[member.id];
     if (d == null) {
       if (member.ip.isEmpty || member.port <= 0) return null;
@@ -1846,9 +1953,11 @@ class NearbyController extends ChangeNotifier {
       );
       return;
     }
+    _beginConnBusy(pc);
     RandomAccessFile? raf;
     try {
-      raf = await File(msg.filePath).open();
+      final handle = await File(msg.filePath).open();
+      raf = handle;
       await pc.conn.sendFrame({
         't': 'file-meta',
         'id': msg.id,
@@ -1863,23 +1972,35 @@ class NearbyController extends ChangeNotifier {
         () => {for (final m in group.members) m.id: 0},
       );
       progress[member.id] = 0;
+      final chunkHeader = <String, dynamic>{
+        't': 'file-chunk',
+        'id': msg.id,
+        'gid': group.id,
+      };
       var sent = 0;
+      var sinceFlush = 0;
       var lastNotify = DateTime.now();
       while (sent < msg.fileSize) {
         final remain = msg.fileSize - sent;
-        final chunk = await raf.read(
-          remain < nearbyChunkSize ? remain : nearbyChunkSize,
+        final want = remain < nearbyChunkSize ? remain : nearbyChunkSize;
+        final read = await pc.conn.sendPayloadFrame(
+          chunkHeader,
+          want,
+          (buffer, offset) => handle.readInto(buffer, offset, offset + want),
+          flush: false,
         );
-        if (chunk.isEmpty) break;
-        await pc.conn.sendFrame(
-          {'t': 'file-chunk', 'id': msg.id, 'gid': group.id},
-          Uint8List.fromList(chunk),
-        );
-        sent += chunk.length;
+        if (read <= 0) break;
+        sent += read;
+        sinceFlush += read;
         progress[member.id] = sent;
         _recalcGroupProgress(msg);
         final now = DateTime.now();
-        if (now.difference(lastNotify).inMilliseconds >= 120 ||
+        if (sinceFlush >= nearbyFlushThreshold) {
+          sinceFlush = 0;
+          await pc.conn.flush();
+        }
+        if (now.difference(lastNotify).inMilliseconds >=
+                _nearbyProgressNotifyMs ||
             sent >= msg.fileSize) {
           lastNotify = now;
           _notify();
@@ -1901,7 +2022,7 @@ class NearbyController extends ChangeNotifier {
         member.id,
         NearbyMessageStatus.sent,
       );
-    } catch (_) {
+    } catch (e) {
       if (!pc.conn.closed) {
         unawaited(
           pc.conn
@@ -1913,16 +2034,25 @@ class NearbyController extends ChangeNotifier {
               .catchError((_) {}),
         );
       }
+      if (kDebugMode) {
+        debugPrint(
+          '[Nearby] 群文件发送失败 id=${msg.id} gid=${group.id} '
+          'member=${member.id}: $e',
+        );
+      }
       _setGroupMemberStatus(
         group.id,
         msg,
         member.id,
         NearbyMessageStatus.failed,
       );
+      _dropConn(pc);
     } finally {
+      _endConnBusy(pc);
       try {
         await raf?.close();
       } catch (_) {}
+      _disposeBackgroundConnectionsIfIdle();
     }
   }
 
@@ -2268,11 +2398,10 @@ class NearbyController extends ChangeNotifier {
             id,
             senderId: peerId,
           );
+          final incomingKey = _incomingKey(id, gid: gid, senderId: peerId);
+          await _abortForeignIncoming(incomingKey, pc);
           if (existingGroupMsg != null &&
-              !_canRestartIncoming(
-                existingGroupMsg,
-                _incomingKey(id, gid: gid, senderId: peerId),
-              )) {
+              !_canRestartIncoming(existingGroupMsg, incomingKey)) {
             break;
           }
           final groupD = _devices[peerId];
@@ -2293,8 +2422,10 @@ class NearbyController extends ChangeNotifier {
           break;
         }
         final existingMsg = _findMessage(peerId, id);
+        final incomingKey = _incomingKey(id);
+        await _abortForeignIncoming(incomingKey, pc);
         if (existingMsg != null &&
-            !_canRestartIncoming(existingMsg, _incomingKey(id))) {
+            !_canRestartIncoming(existingMsg, incomingKey)) {
           break;
         }
         _ensurePeerDevice(peerId);
@@ -2326,12 +2457,16 @@ class NearbyController extends ChangeNotifier {
           if (inc.received >= inc.msg.fileSize) {
             await _finishIncoming(key, inc);
           } else {
-            if (now.difference(inc.lastNotify).inMilliseconds >= 120) {
+            if (now.difference(inc.lastNotify).inMilliseconds >=
+                _nearbyProgressNotifyMs) {
               inc.lastNotify = now;
               _notify();
             }
           }
-        } catch (_) {
+        } catch (e) {
+          if (kDebugMode) {
+            debugPrint('[Nearby] 接收文件块失败 id=$id: $e');
+          }
           _incoming.remove(key);
           await _abortIncoming(inc);
         }
@@ -2363,12 +2498,21 @@ class NearbyController extends ChangeNotifier {
     return gid.isEmpty ? id : 'g:$gid:$senderId:$id';
   }
 
+  /// 同一文件若还在另一条连接上接收，说明旧连接残留；以新连接为准中止旧接收。
+  Future<void> _abortForeignIncoming(String incomingKey, _PeerConn pc) async {
+    final inc = _incoming[incomingKey];
+    if (inc == null || identical(inc.owner, pc)) return;
+    _incoming.remove(incomingKey);
+    await _abortIncoming(inc);
+  }
+
   /// 同 id 已存在时能否按“对端重试”重新接收。
-  /// 仅接受：接收端自己记录、文件类、失败态、且当前不在接收中。
+  /// 接受：接收端自己记录、文件类、失败或已无活动接收的旧记录，且当前不在接收中。
   bool _canRestartIncoming(NearbyMessage msg, String incomingKey) {
     return !msg.mine &&
         msg.kind == NearbyMessageKind.file &&
-        msg.status == NearbyMessageStatus.failed &&
+        (msg.status == NearbyMessageStatus.failed ||
+            msg.status == NearbyMessageStatus.sending) &&
         !_incoming.containsKey(incomingKey);
   }
 
@@ -2399,6 +2543,25 @@ class NearbyController extends ChangeNotifier {
       await f.parent.create(recursive: true);
       sink = await f.open(mode: FileMode.write);
     } catch (_) {
+      return;
+    }
+    // 打开文件期间连接可能已断开（如切后台、关闭开关），此时不能再挂起接收，
+    // 否则这条文件会永远停在“接收中”。
+    if (pc.conn.closed || !identical(_conns[peerId], pc)) {
+      try {
+        await sink.close();
+      } catch (_) {}
+      await _deleteFileQuietly(savedPath);
+      if (reuse != null && reuse.status == NearbyMessageStatus.sending) {
+        reuse.status = NearbyMessageStatus.failed;
+        if (gid.isEmpty) {
+          _storeMessages(peerId);
+        } else {
+          _storeGroupMessages(gid);
+          _saveGroups();
+        }
+        _notify();
+      }
       return;
     }
     final resolvedMime = mime.isEmpty
@@ -2480,6 +2643,7 @@ class NearbyController extends ChangeNotifier {
       _storeMessages(inc.msg.peerId);
     }
     _notify();
+    _disposeBackgroundConnectionsIfIdle();
     // 手机端把收到的文件另存到公共 Download/xin.dart.deer，文件管理器里能直接找到；
     // 语音是应用内播放的临时内容，不往公共目录写。
     if (Platform.isAndroid && !inc.msg.isVoice) {
@@ -3089,6 +3253,7 @@ class NearbyController extends ChangeNotifier {
     }
     _incoming.clear();
     _transferMeters.clear();
+    _busyConns.clear();
     super.dispose();
   }
 }

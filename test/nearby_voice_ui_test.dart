@@ -67,7 +67,7 @@ void main() {
 
     await tester.tap(find.byTooltip('切换到语音'));
     await tester.pump();
-    expect(find.text('按住 说话'), findsOneWidget);
+    expect(find.text('按住说话'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     expect(find.byTooltip('切换到键盘'), findsOneWidget);
 
@@ -299,7 +299,7 @@ void main() {
     expect(gestures.where((g) => g.onTap != null), isEmpty);
     await tester.tap(find.text('3″'), warnIfMissed: false);
     await tester.pump();
-    expect(find.text('语音播放失败，请检查耳机或扬声器是否已连接后重试'), findsNothing);
+    expect(find.text('播放失败，请检查耳机或扬声器后重试'), findsNothing);
     expect(NearbyVoicePlayer.instance.playingId, isNull);
   }, skip: !Platform.isLinux);
 }

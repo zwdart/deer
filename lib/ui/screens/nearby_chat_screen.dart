@@ -629,7 +629,7 @@ class _DisconnectedBar extends StatelessWidget {
   }
 }
 
-/// 群聊页「近聊连接已关闭」提示条，提供一键开启入口。
+/// 群聊页「附近连接已关闭」提示条，提供一键开启入口。
 class NearbyConnectionOffBar extends StatelessWidget {
   final VoidCallback? onEnable;
 

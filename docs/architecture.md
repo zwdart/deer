@@ -112,7 +112,7 @@ lib/
 
 | 模块 | 依赖 | 被谁使用 |
 | --- | --- | --- |
-| 近聊快传 | `core`（路径、helpers）、`services`（语音、MobileBridge） | 文件共享页「发送到聊天」、Android 分享接入、托盘/菜单入口 |
+| 近聊快传 | `core`（路径、helpers）、`services`（语音、MobileBridge） | 文件共享页「发送给朋友」、Android 分享接入、托盘/菜单入口 |
 | 文件共享 | `core`、`L10n`（页面文案）、`ChatController` | 设置页/共享页；旧附件兜底 |
 | 二维码 | `core`（qr_style/helpers） | 二维码工具、RSS 扫码、共享扫码、近聊扫码/二维码海报 |
 | 记事本 | `core`（paths/helpers） | 「我的」入口、RSS 文章「写笔记」 |

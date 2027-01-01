@@ -24,7 +24,7 @@ Future<void> openImageGallery(
   );
 }
 
-/// RSS 网络图片看图入口：在通用看图核心上启用网络图操作（复制链接、发送到近聊）。
+/// RSS 网络图片看图入口：在通用看图核心上启用网络图操作（复制链接、发送给朋友）。
 class ImageGalleryScreen extends StatelessWidget {
   final List<String> urls;
   final int initialIndex;
@@ -38,7 +38,7 @@ class ImageGalleryScreen extends StatelessWidget {
   /// 是否显示「分享图片」；为空时按平台能力判断（Linux / 旧 Windows 隐藏）。
   final bool? canShareFile;
 
-  /// 测试注入「发送到近聊」；为空时交给 NearbyController.beginShare。
+  /// 测试注入「发送给朋友」；为空时交给 NearbyController.beginShare。
   final Future<void> Function(String path)? onSendToNearby;
 
   /// 测试注入临时目录；为空时走 [getTemporaryDirectory]。

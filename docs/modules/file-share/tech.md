@@ -89,11 +89,11 @@
 - `ShareScreen`：
   - 标题「文件共享」，关于按钮；移动端额外显示扫码按钮；
   - 主开关卡片：状态文案、是否可达/说明、移动端显示仅桌面端可用；
-  - 运行时展示二维码（`urls.first`）、地址列表（点击复制）、「在浏览器打开」、「发送到聊天」；
+  - 运行时展示二维码（`urls.first`）、地址列表（点击复制）、「在浏览器打开」、「发送给朋友」；
   - 共享文件夹 / 上传文件夹两行：选择目录、清空目录，未配置时显示占位说明；
   - 服务设置卡片：共享端口（点击弹窗输入，校验 1024–65535，失败提示）、本地地址、运行状态；
   - 扫码：`QrScannerScreen` → 结果 `http/https` 打开 `_ScanResultScreen`（可复制、分享、浏览器打开），否则按地址文本走旧的手动连接逻辑。
-- 「发送到聊天」`_sendLinkToChat`：优先发给 `nearby.activeChatId` 当前会话；否则从近聊设备中选一个（未连接先连接），通过 `nearby.sendText` 发送含地址的文本（文案 `share.i_shared_a_folder_with_zchat`），失败给提示。
+- 「发送给朋友」`_sendLinkToChat`：优先发给 `nearby.activeChatId` 当前会话；否则从近聊设备中选一个（未连接先连接），通过 `nearby.sendText` 发送含地址的文本（文案 `share.i_shared_a_folder_with_zchat`），失败给提示。
 
 ## 6. 测试覆盖
 
